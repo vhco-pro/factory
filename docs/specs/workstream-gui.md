@@ -891,6 +891,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T42 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Bind explicit pull request links to their own dated report assertions and reject source links that identify a different pull request (AC-01, AC-09).
       Evidence: Both new cases failed before the change. All 32 report and Markdown reader tests then passed. A comparison and a foreign correction leave the locally sourced merge intact. A mismatched source in either repository does not produce a delivery. Grouped local sources retain their separate evidence URLs.
 
+- [x] T43 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Bind cited corrections and follow-up state to the local repository, select the same evidence URL across report orderings, and preserve the common channel when exact reply text includes a channel phrase (AC-01, AC-03, AC-09).
+      Evidence: Four new cases failed before the change. All 36 report and Markdown reader tests passed after the change.
+
 ## Open Questions
 
 None.

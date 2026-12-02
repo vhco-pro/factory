@@ -544,6 +544,67 @@ test("a generic explicit source must identify the claimed pull request", () => {
   expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-46", source: "https://github.com/example/work/pull/46#event-2" }));
 });
 
+test("dated open corrections with a source retract only the named repository's merge", () => {
+  const reports = [
+    "- 2026-11-27: PR #41 merged. PR #42 merged.",
+    "- 2026-11-28: Correction: PR #41 remains open ([source](https://github.com/example/work/pull/41#audit)). " +
+      "Correction: PR #42 remains open ([source](https://github.com/example/other/pull/42#audit)).",
+  ];
+  const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    "## Reports\n" + reports.join("\n") + "\n\n## Owner decisions")
+    .replace("working | wait", "PR #41 remains open. PR #42 remains open. | wait");
+  const { deliveries, references } = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(deliveries.map(({ id }: { id: string }) => id)).toEqual(["pr-42"]);
+  expect(references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 41, state: "open" }, { kind: "pull-request", number: 42, state: "merged" },
+  ]));
+});
+
+test("foreign comparison links and their follow-up state leave the local merge intact", () => {
+  const local = "https://github.com/example/work/pull/41#event-3";
+  const foreign = "[PR #41](https://github.com/example/other/pull/41)";
+  for (const reports of [
+    `PR #41 merged ([source](${local})). Compare ${foreign}. It remains open.`,
+    `PR #41 merged ([source](${local}); compare ${foreign}).`,
+  ]) {
+    const doc = markdown.replace("PR #20 merged.", reports);
+    const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-41", title: "PR #41 merged", source: local }));
+  }
+});
+
+test("repeated merge assertions use the same evidence tie-break inside and across bullets", () => {
+  const source = "https://github.com/example/work/pull/41#event-";
+  const assertions = ["a", "z"].map((suffix) => `PR #41 merged ([source](${source}${suffix})).`);
+  for (const ordered of [assertions, [...assertions].reverse()]) {
+    for (const separator of [" ", "\n- 2026-11-28: "]) {
+      const report = prepared(markdown.replace("PR #20 merged.", ordered.join(separator)),
+        ["--markdown", "--workspace", "local", "--workstream", "mac",
+          "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+      expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-41", source: source + "z" }));
+    }
+  }
+});
+
+test("literal reply fields inside exact answers do not change the common channel", () => {
+  const exact = 'Reply in "Other": continue  with tests';
+  const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.",
+    '  A: Keep going. Reply in "Owner": ' + "\x60" + exact + "\x60.",
+    '  B: Park the work. Reply in "Owner": "park  the work".',
+  ].join("\n"));
+  const report = prepared(body, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  const legacyBody = body.replace(/^- \*\*Cookie wait [^\n]+\n/m, "");
+  const legacy = readMarkdownLedger({ title: "Mac status", body: legacyBody, updatedAt: observedAt }, "mac", ledgerUrl);
+  for (const question of [report.questions[2], legacy.asks?.find(({ title }) => title === "Which next step?")]) {
+    expect(question).toMatchObject({ channel: "Owner", options: [{ reply: exact }, { reply: "park  the work" }] });
+    expect(question?.options?.map(({ replyChannel }: { replyChannel?: string }) => replyChannel)).toEqual([undefined, undefined]);
+  }
+});
+
 test("qualified State assertions use their same-repository Markdown destination", () => {
   const args = ["--markdown", "--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];

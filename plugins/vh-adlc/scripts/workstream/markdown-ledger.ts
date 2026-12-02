@@ -143,8 +143,10 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
     }
     const destination = /(?:\*\*)?\bReply[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60)(?:\*\*)?:(?:\*\*)?\s*/gi;
     const validChannel = (name: string) => name.trim() && name.length <= 500 && !/[\x00-\x1f\x7f]/.test(name);
-    const channels = [...new Set([...questionText.matchAll(destination)].map((match) => match[1] ?? match[2] ?? match[3]))]
-      .filter(validChannel);
+    const replyFields = ledgerReplyFields(questionText);
+    const channels = [...new Set([...questionText.matchAll(destination)]
+      .filter(({ index }) => replyFields.every((reply) => index <= reply.index || index >= reply.index + reply[0].length))
+      .map((match) => match[1] ?? match[2] ?? match[3]))].filter(validChannel);
     const parsed = decisionChoices(questionText);
     const replyChoices = parsed.choices.filter(({ reply }) => reply);
     const channel = channels.length === 1 &&
@@ -195,12 +197,12 @@ const unconfirmedMerge = new RegExp(
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:(?:never|not) merged\b|merged (?:only|just) (?:in|for) (?:(?:an?|the) )?` +
     exampleEvent + String.raw`\b)|(?:the )?(?:owner|orchestrator) (?:did not|never) merge (?:PR )?#(\d+)\b)` +
-    String.raw`|^Correction:\s*(?:PR|pull request) #(\d+) (?:still|remains) open(?=$|[.;](?: |$))`,
+    String.raw`|^Correction:\s*(?:PR|pull request) #(\d+) (?:still|remains) open(?: \([^()]+\))?(?=$|[.;](?: |$))`,
   "i",
 );
 const stillOpen = /\b(?:still|remains) open\b/i;
 const reportPunctuation = new RegExp(inlineLink.source + "|" +
-  String.raw`"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'|\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|, (?:but|while) )`, "gi");
+  String.raw`"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'|\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 
 function recordedPullRequests(markdown: string, repository?: string) {
   if (repository) {
@@ -225,15 +227,13 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const retraction = retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(clause)) {
         const targets = retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references.length ? references : previous;
-        let validated = false;
-        for (const number of targets) {
-          if (!pullEvidence(raw, repository, number, targets)) continue;
-          validated = true;
+        const localTargets = targets.filter((number) => pullEvidence(raw, repository, number, targets));
+        for (const number of localTargets) {
           if (retraction) retractions.add(number);
           if (retraction || stillOpen.test(clause)) events.get(number)?.delete("merged");
           else events.delete(number);
         }
-        if (validated && references.length) previous = references;
+        if (references.length) previous = localTargets;
         continue;
       }
 
@@ -250,13 +250,15 @@ function recordedPullRequests(markdown: string, repository?: string) {
         const source = pullEvidence(raw, repository, number, targets);
         if (!source) continue;
         const existing = events.get(number) ?? new Map<string, string>();
-        existing.set(event, source);
+        if (source.localeCompare(existing.get(event) ?? "") > 0) existing.set(event, source);
         events.set(number, existing);
         verified.push(number);
         if (event === "merged") retractions.delete(number);
       }
       if (verified.length) previous = verified;
-      else if (!claims.length && references.length) previous = references;
+      else if (references.length) {
+        previous = claims.length ? [] : references.filter((number) => pullEvidence(raw, repository, number, references, true));
+      }
     }
     return {
       claims: [...events].flatMap(([number, kinds]) => [...kinds].map(([event, source]) => ({ number, event, source }))),
@@ -268,11 +270,14 @@ function recordedPullRequests(markdown: string, repository?: string) {
   return { claims: number ? [{ number, event: "merged", source: undefined }] : [], retractions: [] };
 }
 
-function pullEvidence(markdown: string, repository: string, number: string, targets: string[]) {
+const comparisonLink = /\b(?:compare(?: with| to)?|versus|vs\.?|cf\.?|see also)\s*:?\s*$/i;
+
+function pullEvidence(markdown: string, repository: string, number: string, targets: string[], establishingContext = false) {
   const canonical = `${repository}/pull/${number}`;
   const pr = new URL(canonical);
   let source: string | undefined;
-  for (const [, label, href] of markdown.matchAll(inlineLink)) {
+  for (const { index, 1: label, 2: href } of markdown.matchAll(inlineLink)) {
+    if (!establishingContext && comparisonLink.test(markdown.slice(0, index))) continue;
     const url = URL.parse(href);
     const destinationNumber = url?.hostname === "github.com"
       ? /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/.exec(url.pathname)?.[1] : undefined;
