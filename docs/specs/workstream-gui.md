@@ -913,6 +913,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T44 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Ignore code examples as facts, resolve descriptive comparison links by destination, recognize spelled-out merge claims, select evidence consistently, and retain replies delimited by matching backtick runs (AC-01, AC-03, AC-09).
       Evidence: All five new parser cases failed before the change. All 41 report and Markdown reader tests passed with the fixes.
 
+- [x] T45 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Retain cited deliveries, ignore quoted and dry-run examples when inferring GitHub states, and preserve the rendered bytes of padded code-span replies (AC-01, AC-03, AC-09).
+      Evidence: The three new cases failed before the change, then all 44 report and Markdown reader tests passed.
+
 ## Open Questions
 
 None.

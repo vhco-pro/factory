@@ -177,8 +177,8 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
 }
 
 // A leading merge assertion may carry PR notes or group several completed PRs.
-const mergeAnnotation = String.raw`(?: \([^()]+\))?`;
-const mergeReference = String.raw`(?:(?:PR|pull request) )?#\d+` + mergeAnnotation;
+const reportAnnotation = String.raw`(?: \([^()]+\))?`;
+const mergeReference = String.raw`(?:(?:PR|pull request) )?#\d+` + reportAnnotation;
 const mergeDestination = String.raw`(?: into [\w./-]+(?: after (?:the )?checks passed)?)?`;
 const reportedMergeList = new RegExp(
   String.raw`^(?:the )?(?:owner|orchestrator) merged (` + mergeReference +
@@ -186,15 +186,15 @@ const reportedMergeList = new RegExp(
     String.raw`(?=$|\.(?: |$)|; |, accepted | and accepted | on its [^,.]+ reviews and green CI(?:[,.]|$))`,
   "i",
 );
-const reportedMerge = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?merged` + mergeDestination + mergeAnnotation + String.raw`\.?$`, "i");
-const reportedDelivery = /^(?:Delivered (?:(?:PR|pull request) )?#(\d+)|(?:PR|pull request) #(\d+) (?:was )?delivered)(?: to (?:the )?workstream)?\.?$/i;
+const reportedMerge = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?merged` + mergeDestination + reportAnnotation + String.raw`\.?$`, "i");
+const reportedDelivery = new RegExp(
+  String.raw`^(?:Delivered (?:(?:PR|pull request) )?#(\d+)|(?:PR|pull request) #(\d+) (?:was )?delivered)(?: to (?:the )?workstream)?` +
+    reportAnnotation + String.raw`\.?$`, "i");
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
-const unconfirmedMerge = new RegExp(
-  String.raw`\b(?:correction\s*:|(?:still|remains) open\b|` +
-    String.raw`(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )(?:(?:an?|the) )?` + exampleEvent +
-    String.raw`\b|` + exampleEvent + String.raw` only\b)`,
-  "i",
-);
+const exampleQualifier = new RegExp(
+  String.raw`\b(?:(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )(?:(?:an?|the) )?` + exampleEvent +
+    String.raw`\b|` + exampleEvent + String.raw` only\b)`, "i");
+const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + exampleQualifier.source, "i");
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:(?:never|not) merged\b|merged (?:only|just) (?:in|for) (?:(?:an?|the) )?` +
     exampleEvent + String.raw`\b)|(?:the )?(?:owner|orchestrator) (?:did not|never) merge (?:PR )?#(\d+)\b)` +
@@ -202,8 +202,9 @@ const retractedMerge = new RegExp(
   "i",
 );
 const stillOpen = /\b(?:still|remains) open\b/i;
-const reportPunctuation = new RegExp(inlineLink.source + "|" +
-  String.raw`"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'|\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
+const quotedNote = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
+const reportPunctuation = new RegExp(inlineLink.source + "|" + quotedNote.source + "|" +
+  String.raw`\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 
 function recordedPullRequests(markdown: string, repository?: string) {
   if (repository) {
@@ -375,12 +376,12 @@ function observedReferences(repository: string, lines: string[], activities: str
       }
     }
   }
-  const stateAssertions = activities.map((activity) => plain(activity.replace(codeSpan, "[code]").replace(inlineLink, (_full, _label, href) => {
+  const stateAssertions = activities.map((activity) => plain(activity.replace(codeSpan, "[code]").replace(quotedNote, "[quote]").replace(inlineLink, (_full, _label, href) => {
     const reference = referenceAt(repository, href);
     if (!reference) return "[unverified link]";
     return (reference.kind === "issue" ? "issue #" : "PR #") + reference.number;
   }), Infinity)).flatMap((activity) => activity.split(/(?<=[.!?;]) +/))
-    .filter((clause) => !clause.endsWith("?") && !/\b(?:if|unless|when)\b/i.test(clause))
+    .filter((clause) => !clause.endsWith("?") && !/\b(?:if|unless|when)\b/i.test(clause) && !exampleQualifier.test(clause))
     .flatMap((clause) => clause.split(/(?<=,) +/));
   for (const detail of stateAssertions) {
     for (const [, id] of detail.matchAll(/^draft (?:PR|pull request) #([1-9]\d*)\b/gi)) {

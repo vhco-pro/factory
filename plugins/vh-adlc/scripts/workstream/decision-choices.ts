@@ -32,9 +32,11 @@ export function ledgerReplyFields(detail: string) {
 }
 
 export function decisionChoices(detail: string) {
-  const replies = ledgerReplyFields(detail).map((match) => ({
-    start: match.index, exact: match[4] ?? match[5] ?? match.groups!.code, channel: match[1] ?? match[2] ?? match[3],
-  }));
+  const replies = ledgerReplyFields(detail).map((match) => {
+    const code = match.groups!.code;
+    const unpadded = code?.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code) ? code.slice(1, -1) : code;
+    return { start: match.index, exact: match[4] ?? match[5] ?? unpadded, channel: match[1] ?? match[2] ?? match[3] };
+  });
   const replyDetails = ({ exact, channel }: (typeof replies)[number]) =>
     ({ reply: exact, ...(channel ? { replyChannel: channel } : {}) });
   const body = detail.replace(replyField, (reply) => " ".repeat(reply.length));

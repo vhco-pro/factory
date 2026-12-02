@@ -665,6 +665,50 @@ test("matching code-span delimiters preserve literal backticks in a choice reply
   }
 });
 
+test("dated deliveries preserve a validated attached pull request citation", () => {
+  const source = "https://github.com/example/work/pull/41#event";
+  const reports = `PR #41 was delivered ([Source](${source})). ` +
+    "Delivered PR #42 ([Source](https://github.com/example/other/pull/42)).";
+  const { deliveries } = prepared(markdown.replace("PR #20 merged.", reports),
+    ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(deliveries).toContainEqual(expect.objectContaining({ id: "pr-41", title: "PR #41 delivered", source,
+    recordedAt: "2026-11-28T00:00:00.000Z" }));
+  expect(deliveries).not.toContainEqual(expect.objectContaining({ id: "pr-42" }));
+});
+
+test("quoted examples and qualified dry runs do not establish State facts", () => {
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  const repository = "https://github.com/example/work";
+  const document = markdown.replace("working | wait", 'Waiting. The summary quotes "Example output. PR #41 merged. End of output.". ' +
+    "PR #42 merged only in the dry run. PR #43 merged. PR #44 remains open. | wait");
+  for (const [mode, input] of [["--markdown", document], ["--markdown-observations", JSON.stringify({
+    repository, markdown: document, references: [{ kind: "pull-request", number: 43, state: "open" }],
+  })]]) {
+    const { references } = prepared(input, [mode, ...args]);
+    expect(references).not.toContainEqual({ kind: "pull-request", number: 41, state: "merged" });
+    expect(references).not.toContainEqual({ kind: "pull-request", number: 42, state: "merged" });
+    expect(references).toContainEqual({ kind: "pull-request", number: 43, state: mode === "--markdown" ? "merged" : "open" });
+    expect(references).toContainEqual({ kind: "pull-request", number: 44, state: "open" });
+  }
+});
+
+test("Markdown code-span padding does not change exact replies in either reader", () => {
+  const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.",
+    '  A: Run the tests. Reply in "Owner": ' + "\x60\x60 \x60go  test\x60 \x60\x60.",
+    '  B: Park the work. Reply in "Owner": " park  it ".',
+  ].join("\n"));
+  const report = prepared(body, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  const legacyBody = body.replace(/^- \*\*Cookie wait [^\n]+\n/m, "");
+  const legacy = readMarkdownLedger({ title: "Mac status", body: legacyBody, updatedAt: observedAt }, "mac", ledgerUrl);
+  for (const question of [report.questions[2], legacy.asks?.find(({ title }) => title === "Which next step?")]) {
+    expect(question).toMatchObject({ channel: "Owner", options: [{ reply: "\x60go  test\x60" }, { reply: " park  it " }] });
+  }
+});
+
 test("qualified State assertions use their same-repository Markdown destination", () => {
   const args = ["--markdown", "--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
