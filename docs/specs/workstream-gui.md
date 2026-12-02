@@ -1,8 +1,8 @@
 ---
 status: in-progress
-status_description: "The revised Mac milestone is accepted and implemented. Independent implementation review and the remaining native rehearsals are open."
+status_description: "The Mac dashboard is in implementation review. The separate-account rerun, signed-in chat handoffs and physical sleep proofs remain open."
 branch: prototype/workstream-page
-issue: 259
+issue: https://github.com/michielvha/vh-adlc/issues/259
 goal: "An owner opens a private Mac dashboard, sees the orchestrator's current workstream report and choices, and can open the local Codex chat or Claude chat the owner verified for a decision."
 covers:
   - .agents/plugins/marketplace.json
@@ -77,7 +77,8 @@ Mac preview published the real ledger and 69 checked GitHub states through
 the verified owner copy. The owner verified transfer and access boundaries with separate Mac UIDs at
 `66f89da4`. Signed-in Claude and the selected Codex desktop chat remain open for
 direct confirmation.
-The owner left the physical sleep check open.
+The owner left the physical sleep checks open. Completion still requires either
+evidence from both checks or separate owner approval to track them as residual work.
 
 ### Background
 
@@ -398,7 +399,9 @@ precedence over inferred states for the same number throughout the report,
 including a session's primary reference. Infer a fallback state only from the
 session's State cell or a recorded completed merge. A State assertion starts
 a clause with the item and its recorded state, such as `PR #42 is open` or
-`Draft PR #42`. Questions and checks posed in any cell keep an unknown state.
+`Draft PR #42`. Questions, conditions and rehearsal-only claims do not establish state.
+If recorded fallback states disagree for the same item, show unknown until a current
+checked observation supplies the state. Keep dated delivery history visible independently.
 Mentions in titles or next steps can identify the kind of item.
 Preparation only reads the supplied input. The existing opt-in, byte-limit and owner-confirmed publication rules
 apply in both Markdown modes.
@@ -422,7 +425,8 @@ such a merge directive, leave a bare number as text. For an explicit matching
 repository URL, keep its literal path. If its kind conflicts with the report's
 kind, show a neutral icon beside that explicit link. Apply the same status rule
 to Source links. Preserve a decision target's explicit repository in the
-prepared report and render a foreign target as text.
+prepared report. Keep a foreign target and its revision as text. For an explicit
+foreign GitHub item link whose label omits the repository, show the repository beside it.
 
 Decisions have their own ID, date and recorded source when available. Create a
 delivery only from a completed delivery recorded in status facts. The Mac
@@ -454,7 +458,9 @@ recommendation if recorded. In the Mac ledger, record the requested action as
 the question's heading or context. Put `Authorization: <what this allows>`
 on its own indented line or after a full stop, exclamation mark, question mark
 or semicolon, before the choice's optional `Reply` field.
-Copy that authorization beside the choice.
+Copy that authorization beside the choice. Markdown preparation refuses a choice
+field that exceeds the typed report's limit and names the field. The owner can
+edit the source before preparing again.
 
 For an exact reply, prefer its `replyChannel` and use the question channel as
 a fallback. Markdown preparation records a common channel when every named
@@ -554,7 +560,9 @@ refusal, `terminal_required` for missing controlling terminal,
 `unsupported_api` for protocol mismatch, `state_unavailable` for inaccessible
 local state, and `conflict` for stale state or an ID reused with changed request
 fields. A failed transfer authentication check uses `bad_credentials` only when
-the hub actually rejects credentials. Invalid input or file checks use `invalid_report`.
+the hub actually rejects credentials. Invalid report input in prepare and publish
+uses `invalid_report`. Format checks report a question or choice field where
+known, such as a duplicate question ID or an overlong choice reply.
 After the flushed `attempt`, if the CLI can prove no publication request bytes
 were sent, emit `refused` with those three IDs and `transport_unavailable`, exit 2.
 That is the only result for a post-flush timeout with proven zero bytes sent.
@@ -1114,6 +1122,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [x] T63 `plugins/vh-adlc/scripts/workstream/{dashboard,decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/{hub-report.test.ts,fixtures/hub-browser.mjs}` - Apply grouped affirmative status and explanatory corrections, preserve quoted Unicode prose, and identify a foreign decision target by repository (AC-01, AC-03, AC-09).
       Evidence: The three preparation assertions and the trusted Chromium foreign-target assertion failed before the change. All 85 focused report tests then passed. Both Markdown inputs preserve confirmed GitHub states and the real choice authorization. Conditional and question forms leave prior deliveries intact.
+
+- [x] T64 `plugins/vh-adlc/scripts/workstream/`, `tests/vh-adlc/workstream/` - Preserve descriptive PR links, dated denials, scoped status and archive markers, and complete formatted choices. Refuse invalid choice fields with their locations and keep foreign revisions from pointing at the local repository (AC-01, AC-02, AC-03, AC-09).
+      Evidence: The report and store tests reproduced the issues before repair and all 106 focused tests passed afterward. The browser fixture checks a colliding foreign target, a long option at 320 by 568 and 844 by 390, and its exact reachable reply.
 
 ## Open Questions
 

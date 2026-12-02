@@ -557,7 +557,7 @@ test("dated open corrections with a source retract only the named repository's m
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
   expect(deliveries.map(({ id }: { id: string }) => id)).toEqual(["pr-42"]);
   expect(references).toEqual(expect.arrayContaining([
-    { kind: "pull-request", number: 41, state: "open" }, { kind: "pull-request", number: 42, state: "merged" },
+    { kind: "pull-request", number: 41, state: "open" }, { kind: "pull-request", number: 42, state: "unknown" },
   ]));
 });
 
@@ -716,7 +716,7 @@ test("rehearsal annotations apply to their own pull request in grouped reports",
       "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
     expect(report.deliveries.map(({ id }: { id: string }) => id)).toEqual(["pr-24", "pr-41", "pr-44"]);
     expect(report.references).toEqual(expect.arrayContaining([
-      { kind: "pull-request", number: 41, state: "merged" }, { kind: "pull-request", number: 45, state: "unknown" },
+      { kind: "pull-request", number: 41, state: "unknown" }, { kind: "pull-request", number: 45, state: "unknown" },
     ]));
   }
 });
@@ -1339,5 +1339,101 @@ test("invalid history bounds identify the field without echoing report contents"
     expect(result.exitCode).toBe(2);
     expect(JSON.parse(result.stdout.toString())).toMatchObject({ reason: "invalid_report", field: "historyRange" });
     expect(result.stdout.toString() + result.stderr.toString()).not.toContain("private-fixture-value");
+  }
+});
+
+test("descriptive PR subjects, dated denials, and staging-only state retain distinct evidence", () => {
+  const body = markdown.replace("working | wait",
+    "PR #41 is open. PR #43 is open only in the staging rehearsal. PR #44 is closed. | wait")
+    .replace(/## Reports[\s\S]*?## Owner decisions/,
+      "## Reports\n- 2026-11-26: The owner merged [Dashboard proof](https://github.com/example/work/pull/42).\n" +
+      "- 2026-11-26: [Different repository](https://github.com/example/other/pull/45) was merged.\n" +
+      "- 2026-11-27: PR #41 was merged.\n- 2026-11-28: PR #41 was delivered.\n" +
+      "- 2026-11-29: Correction: PR #41 has not been merged.\n\n## Owner decisions");
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const report = prepared(body, ["--markdown", ...args]);
+  expect(report.deliveries.map(({ title }: { title: string }) => title)).toEqual(["PR #41 delivered", "PR #42 merged"]);
+  expect(report.references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 41, state: "open" }, { kind: "pull-request", number: 42, state: "merged" },
+    { kind: "pull-request", number: 43, state: "unknown" }, { kind: "pull-request", number: 44, state: "closed" },
+  ]));
+  const verified = { kind: "pull-request", number: 43, state: "draft" };
+  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [verified] },
+    ["--markdown-observations", ...args]);
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toContainEqual(verified);
+});
+
+test("nested and bold lettered choices preserve authorization and quoted reply text", () => {
+  for (const [first, second] of [["**A:**", "**B:**"], ["- A:", "- B:"]]) {
+    const indent = "    ";
+    const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+      "**Which next step?** Choose the next action.",
+      `  ${first} Publish the note.`,
+      `${indent}Authorization: Update docs.`,
+      indent + String.raw`Reply in "Worker": "say \"ship\"  now".`,
+      `  ${second} Park the work.`,
+      `${indent}Authorization: Keep the branch.`,
+      indent + 'Reply in "Orchestrator": ' + "`yes",
+      indent + "later`.",
+    ].join("\n"));
+    const args = ["--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+    const report = prepared(body, ["--markdown", ...args]);
+    const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [] },
+      ["--markdown-observations", ...args]);
+    expect(observed.questions).toEqual(report.questions);
+    expect(report.questions[2].options).toMatchObject([
+      { label: "A", authorization: "Update docs", reply: 'say "ship"  now', replyChannel: "Worker" },
+      { label: "B", authorization: "Keep the branch", reply: "yes later", replyChannel: "Orchestrator" },
+    ]);
+  }
+});
+
+test("archive markers after a state are explicit and future archive plans remain visible", () => {
+  const body = markdown.replace("working | wait", "stopped; archived on Saturday | wait")
+    .replace("done | inspect history", "stopped; will be archived later | inspect history");
+  const report = prepared(body, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.sessions[0]).toMatchObject({ archived: true, state: "done" });
+  expect(report.sessions[1].archived).toBeUndefined();
+});
+
+test("conflicting ledger fallbacks stay unknown regardless of row order", () => {
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  for (const [first, second] of [["open", "closed"], ["closed", "open"]]) {
+    const body = markdown.replace("working | wait", `PR #41 is ${first}. PR #24 is open. | wait`)
+      .replace("done | inspect history", `PR #41 is ${second}. | inspect history`);
+    const report = prepared(body, ["--markdown", ...args]);
+    expect(report.references).toEqual(expect.arrayContaining([24, 41].map((number) =>
+      ({ kind: "pull-request", number, state: "unknown" }))));
+    expect(report.deliveries).toEqual(expect.arrayContaining([expect.objectContaining({ title: "PR #24 merged" })]));
+    const checkedState = { kind: "pull-request", number: 41, state: "closed" };
+    const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [checkedState] },
+      ["--markdown-observations", ...args]);
+    expect(observed.references).toContainEqual(checkedState);
+  }
+});
+
+test("overlong Markdown choice effects and replies fail without truncating their meaning", () => {
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const cases = [
+    ["detail", "  A: " + "Keep the branch. ".repeat(35) + "Do not merge."],
+    ["reply", '  A: Keep the branch. Reply in "Worker": "' + "x".repeat(501) + '".'],
+  ];
+  for (const [field, option] of cases) {
+    const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".',
+      "**Which next step?** Choose the next action.\n" + option);
+    for (const result of [run(body, ["--markdown", ...args]), run({
+      repository: "https://github.com/example/work", markdown: body, references: [],
+    }, ["--markdown-observations", ...args])]) {
+      expect(result.exitCode).toBe(2);
+      expect(JSON.parse(result.stdout.toString())).toMatchObject({
+        status: "refused", reason: "invalid_report", field: "questions.2.options.0." + field,
+      });
+    }
   }
 });

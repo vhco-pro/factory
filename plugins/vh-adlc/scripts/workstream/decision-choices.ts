@@ -2,12 +2,16 @@ type Choice = { label: string; detail: string; recommended?: boolean; authorizat
 
 export const codeSpan = /(?<!\x60)(\x60+)(?!\x60)(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))*?(?<!\x60)\1(?!\x60)/g;
 const wordCharacter = String.raw`[\p{L}\p{M}\p{N}_]`;
+const doubleQuotedText = /(?:\\["\\]|\\(?!["\\])|[^"\\\r\n])+/;
 export const quotedNote = new RegExp(
-  `"[^"]*"|“[^”]*”|‘(?:[^’]|’(?=${wordCharacter}))*’(?!${wordCharacter})|` +
+  `"(?:${doubleQuotedText.source})?"|“[^”]*”|‘(?:[^’]|’(?=${wordCharacter}))*’(?!${wordCharacter})|` +
   `(?<!${wordCharacter})'(?:[^']|'(?=${wordCharacter}))*'(?!${wordCharacter})`, "gu");
 const literalSpan = new RegExp(codeSpan.source + "|" + quotedNote.source, quotedNote.flags);
-const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+\*\*([^*\n]+)\*\*[ \t]*:?|([A-Z]|Narrow|Keep going|Replace|Park|Others):)/g;
-const replyField = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”|(?<delimiter>\x60+)(?!\x60)(?<code>[^\r\n]+?)(?<!\x60)\k<delimiter>(?!\x60))(?:\*\*)?\.?(?=[\s,;!?]|$)/gi;
+const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+\*\*([^*\n]+)\*\*[ \t]*:?|(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\*\*([A-Z])(?::\*\*|\*\*:)|([A-Z]|Narrow|Keep going|Replace|Park|Others):))/g;
+const replyPrefix = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*/;
+const replySuffix = /(?:\*\*)?\.?(?=[\s,;!?]|$)/;
+const codeReply = /(?<delimiter>\x60+)(?!\x60)(?<code>(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))+?)(?<!\x60)\k<delimiter>(?!\x60)/;
+const replyField = new RegExp(replyPrefix.source + `(?:"(${doubleQuotedText.source})"|“([^”\r\n]+)”|${codeReply.source})` + replySuffix.source, "gi");
 const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/gi;
 const recommendationMark = /(?:\*\*)?\bRecommendation(?:\*\*)?:(?:\*\*)?/gi;
 
@@ -50,12 +54,16 @@ export function ledgerReplyFields(detail: string) {
   return fieldsOutsideLiterals(detail, replyField);
 }
 
-export function decisionChoices(detail: string) {
+export function decisionChoices(detail: string, maximumReplyLength = 500) {
   const replyFields = ledgerReplyFields(detail);
   const replies = replyFields.map((match) => {
-    const code = match.groups!.code;
+    const lineStart = detail.lastIndexOf("\n", match.index - 1) + 1;
+    const indentation = /^[ \t]*/.exec(detail.slice(lineStart, match.index))![0];
+    const code = match.groups!.code?.replace(/\r?\n([ \t]*)/g, (_line, spaces: string) =>
+      " " + (spaces.startsWith(indentation) ? spaces.slice(indentation.length) : spaces));
     const unpadded = code?.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code) ? code.slice(1, -1) : code;
-    return { start: match.index, exact: match[4] ?? match[5] ?? unpadded, channel: match[1] ?? match[2] ?? match[3] };
+    const exact = match[4]?.replace(/\\(["\\])/g, "$1") ?? match[5] ?? unpadded;
+    return { start: match.index, exact, channel: match[1] ?? match[2] ?? match[3] };
   });
   const replyDetails = ({ exact, channel }: (typeof replies)[number]) =>
     ({ reply: exact, ...(channel ? { replyChannel: channel } : {}) });
@@ -84,14 +92,14 @@ export function decisionChoices(detail: string) {
       recommended = value.replace(/\.$/, "") || undefined;
       continue;
     }
-    const label = mark[1]?.trim().replace(/[:.]$/, "") ?? mark[2];
+    const label = mark[1]?.trim().replace(/[:.]$/, "") ?? mark[2] ?? mark[3];
     if (mark[1] || label !== "Others") {
       let reply: (typeof replies)[number] | undefined;
       const onOwnLine = mark.index === 0 || detail[mark.index] === "\n";
       const boundedChoice = marks[index + 1] !== undefined || choices.length > 0;
       while (nextReply < replies.length && replies[nextReply].start < end) {
         const item = replies[nextReply++];
-        if (reply || item.start < start || item.exact.length > 500) continue;
+        if (reply || item.start < start || item.exact.length > maximumReplyLength) continue;
         const lineStart = detail.lastIndexOf("\n", item.start) + 1;
         const indented = lineStart > start && /^[ \t]/.test(detail.slice(lineStart, item.start));
         if (indented || (lineStart <= start && (mark[1] || onOwnLine || boundedChoice || replies.length > 1))) {
@@ -126,7 +134,7 @@ export function decisionChoices(detail: string) {
     choices.push(selected);
   }
   if (selected) selected.recommended = true;
-  const separate = replies.find((reply) => !assigned.has(reply.start) && reply.exact.length <= 500);
+  const separate = replies.find((reply) => !assigned.has(reply.start) && reply.exact.length <= maximumReplyLength);
   if (separate && !choices.some(({ reply }) => reply === separate.exact)) {
     if (selected && !selected.reply) Object.assign(selected, replyDetails(separate));
     else choices.push({ label: "Reply recorded in the ledger", detail: "", ...replyDetails(separate) });

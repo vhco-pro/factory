@@ -52,7 +52,7 @@ function cells(line: string) {
 }
 
 function sessionState(description: string): SessionState {
-  if (/^(?:done|archived|merged|delivered|finished|stopped and archived)\b/i.test(description)) return "done";
+  if (/^(?:done|merged|delivered|finished)\b/i.test(description) || archivedActivity(description)) return "done";
   if (/^(?:failed|error)\b/i.test(description)) return "failed";
   if (/\b(?:blocked|waits? (?:on|for)|waiting (?:on|for)|on hold)\b/i.test(description)) return "blocked";
   if (/\b(?:working|running|active|in progress|review|revision|building|accepted|draft pr)\b/i.test(description)) return "active";
@@ -129,6 +129,7 @@ function listItems(lines: string[]) {
 
 function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, repository?: string) {
   const display = (value: string) => plain(value, 500, repository);
+  const displayChoice = (value: string) => plain(value, repository ? Infinity : 500, repository);
   const questions = listItems(lines)
     .filter((source) => !/^(?:none|no (?:open|pending) (?:decisions|questions))[.!]?$/i.test(plain(source)));
   return questions.map((source) => {
@@ -155,7 +156,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
     const channels = [...new Set(fieldsOutsideLiterals(questionText, destination)
       .filter(({ index }) => replyFields.every((reply) => index <= reply.index || index >= reply.index + reply[0].length))
       .map((match) => match[1] ?? match[2] ?? match[3]))].filter(validChannel);
-    const parsed = decisionChoices(questionText);
+    const parsed = decisionChoices(questionText, repository ? Infinity : undefined);
     const replyChoices = parsed.choices.filter(({ reply }) => reply);
     const channel = channels.length === 1 &&
       replyChoices.every(({ replyChannel }) => replyChannel === channels[0])
@@ -173,7 +174,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
       ...(revision ? { targetRevision: revision } : {}),
       channel,
       options: parsed.choices.map(({ authorization, replyChannel, ...choice }) => ({
-        ...choice, label: display(choice.label), detail: display(choice.detail),
+        ...choice, label: displayChoice(choice.label), detail: displayChoice(choice.detail),
         ...(authorization ? { authorization: plain(authorization, Infinity, repository) } : {}),
         ...(replyChannel && validChannel(replyChannel) && replyChannel !== channel ? { replyChannel } : {}),
       })),
@@ -204,10 +205,11 @@ const reportedPassiveDeliveryList = new RegExp("^(" + groupOfCompletions + Strin
   deliveryDestination, "i");
 const reportedDelivery = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?delivered` + deliveryDestination, "i");
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
+const exampleContext = String.raw`(?:(?:an?|the) )?(?:(?:staging|test|sandbox|QA) )?` + exampleEvent;
 const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|(?:pending|awaiting) (?:verification|confirmation|validation))`;
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const nonFactualQualifier = new RegExp(
-  String.raw`\b(?:(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )(?:(?:an?|the) )?` + exampleEvent +
+  String.raw`\b(?:(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )` + exampleContext +
     String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*` +
     String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)` +
     String.raw`|\b` + uncertainty + " " + reportNoun + String.raw`\b|\(\s*(?:(?:all|both)(?: (?:are|were))? )?` +
@@ -223,17 +225,19 @@ const retractedMerge = new RegExp(
     String.raw`\b|^Correction:\s*(` + completionList + ") " + openPredicate + openCorrectionEnd, "i");
 const standaloneOpen = new RegExp("^" + completionList + " " + openPredicate + openCorrectionEnd, "i");
 const completionSubjectsOnly = new RegExp(String.raw`^(?:Correction:\s*)?` + completionList + "$", "i");
+const deniedCompletion = String.raw`(?:(?:was|were) )?(?:never|not) |(?:has|have|had) (?:never|not) been `;
 const groupedRetraction = new RegExp(
-  String.raw`^(?:Correction:\s*)?(?:(` + completionList + String.raw`) (?:(?:was|were) )?(?:never|not) (merged|delivered)` +
+  String.raw`^(?:Correction:\s*)?(?:(` + completionList + ") (?:" + deniedCompletion + ")(merged|delivered)" +
     String.raw`|(?:the )?(?:owner|orchestrator) (?:did not|never) (merge|deliver) (` + completionList + String.raw`))\b`, "i");
-const completionTiming = /\b(?:never|not) (?:merge(?:d)?|deliver(?:ed)?)\b.*?\b(?:until|before)\b/i;
+const completionTiming = /\b(?:never|not) (?:been )?(?:merge(?:d)?|deliver(?:ed)?)\b.*?\b(?:until|before)\b/i;
 const stillOpen = /\b(?:still|remains) open\b/i;
 const reportPunctuation = new RegExp(inlineLink.source + "|" +
   String.raw`\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
-const completionSubject = String.raw`(?:(?:(?:PR|pull request) )?#\d+|\[(?:(?:PR|pull request) )?#\d+\]\([^\s)]+\))`;
+const completionSubject = String.raw`(?:(?:(?:PR|pull request) )?#\d+|\[(?:(?:PR|pull request) )?#\d+\]\([^\s)]+\)|\[[^\]]+\]\(https://github\.com/[^/]+/[^/]+/pull/\d+[^\s)]*\))`;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
 const nextCompletion = new RegExp(String.raw`(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:Correction:\s*)?` + completionSubjectList +
-  String.raw` (?:(?:(?:was|were) )?(?:(?:never|not|only|just) )?(?:merged|delivered)|` + openPredicate + String.raw`)\b` +
+  String.raw` (?:(?:(?:was|were) )?(?:(?:only|just) )?(?:merged|delivered)|(?:` + deniedCompletion +
+  ")(?:merged|delivered)|" + openPredicate + String.raw`)\b` +
   String.raw`|(?:(?:the )?(?:owner|orchestrator) )?(?:merged|delivered) (?:` + completionSubject +
   String.raw`|#\d+|\[#\d+\]\([^\s)]+\)))`, "i");
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "gu");
@@ -278,6 +282,13 @@ function assertionText(markdown: string) {
   return markdown.replace(codeSpan, "[code]").replace(linkOrQuote, (token, _label, _href, quote) => quote ? "[quote]" : token);
 }
 
+function completionText(markdown: string) {
+  return plain(markdown.replace(inlineLink, (full, label, href) => {
+    const number = pullRequestNumber(URL.parse(href));
+    return number && !/#\d+/.test(label) ? "PR #" + number : full;
+  }), Infinity);
+}
+
 function recordedPullRequests(markdown: string, repository?: string) {
   if (repository) {
     const assertions = assertionText(markdown);
@@ -287,7 +298,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
     let correctionContinues = false;
     const clauses: string[] = [];
     const addClause = (raw: string, boundary?: string) => {
-      const clause = plain(raw, Infinity);
+      const clause = completionText(raw);
       if (boundary !== "?") {
         clauses.push(correctionContinues && standaloneOpen.test(clause) ? "Correction: " + raw.trimStart() : raw);
       }
@@ -305,15 +316,15 @@ function recordedPullRequests(markdown: string, repository?: string) {
     const retractions = new Set<string>();
     let previous: string[] = [];
     const completions = clauses.flatMap((raw) => {
-      const clause = plain(raw, Infinity);
+      const clause = completionText(raw);
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalState.test(clause))) return [];
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly);
       return /^Correction:\s*/i.test(clause)
-        ? parts.map((part, index) => index > 0 && standaloneOpen.test(plain(part, Infinity)) ? "Correction: " + part : part)
+        ? parts.map((part, index) => index > 0 && standaloneOpen.test(completionText(part)) ? "Correction: " + part : part)
         : parts;
     });
     for (const raw of completions) {
-      const clause = plain(raw, Infinity);
+      const clause = completionText(raw);
       const references = [...clause.matchAll(/#(\d+)/g)].map((match) => match[1]);
       const mergeList = reportedMergeList.exec(clause)?.[1] ?? reportedPassiveMergeList.exec(clause)?.[1];
       const deliveryList = reportedDeliveryList.exec(clause)?.[1] ?? reportedPassiveDeliveryList.exec(clause)?.[1];
@@ -464,6 +475,13 @@ function workstreamSections(body: string) {
 
 function observedReferences(repository: string, lines: string[], activities: string[], merged: Set<string>) {
   const references = new Map<number, ForgeReference>();
+  const states = new Map<number, Set<ForgeReference["state"]>>();
+  function recordState(number: number, kind: ForgeReference["kind"], state: ForgeReference["state"]) {
+    const recorded = states.get(number) ?? new Set();
+    recorded.add(state);
+    states.set(number, recorded);
+    references.set(number, { number, kind, state: recorded.size === 1 ? state : "unknown" });
+  }
   const fields = lines.filter((line) => /^\s*\|.*\|\s*$/.test(line)).slice(2).flatMap(cells);
   for (const field of fields) {
     for (const [, , href] of field.matchAll(inlineLink)) {
@@ -490,13 +508,15 @@ function observedReferences(repository: string, lines: string[], activities: str
       const predicate = assertion.slice(draftId[0].length).trim();
       const notCurrent = /\b(?:(?:never|not(?: yet)?)(?: been)?|(?:will|would|may|might|could) be|yet to be) (?:created|opened|filed|drafted)\b/i.test(predicate) ||
         /^(?:(?:is|was) )?(?:planned|scheduled|proposed|expected)\b/i.test(predicate);
-      const number = Number(draftId[1]);
       if (notCurrent) continue;
-      if (Number.isSafeInteger(number)) references.set(number, { kind: "pull-request", number, state: "draft" });
     }
     const detail = draftId ? assertion.slice("draft ".length) : assertion;
     const stated = statedState.exec(detail);
-    if (!stated) continue;
+    if (!stated) {
+      const number = Number(draftId?.[1]);
+      if (Number.isSafeInteger(number)) recordState(number, "pull-request", "draft");
+      continue;
+    }
     const subjects = [...stated[1].matchAll(/(?:(PR|pull request|issue) )?#([1-9]\d*)/gi)];
     const namedKinds = new Set(subjects.flatMap(([, prefix]) => prefix
       ? [prefix.toLowerCase() === "issue" ? "issue" as const : "pull-request" as const] : []));
@@ -506,15 +526,15 @@ function observedReferences(repository: string, lines: string[], activities: str
       const number = Number(id);
       if (!Number.isSafeInteger(number)) continue;
       const kind = prefix ? (prefix.toLowerCase() === "issue" ? "issue" : "pull-request") : references.get(number)?.kind ?? groupKind;
-      if (kind === "issue" && (state === "open" || state === "closed")) references.set(number, { kind, number, state });
+      if (kind === "issue" && (state === "open" || state === "closed")) recordState(number, kind, state);
       if (kind === "pull-request" && (state === "open" || state === "closed" || state === "merged" || state === "draft")) {
-        references.set(number, { kind, number, state });
+        recordState(number, kind, state);
       }
     }
   }
   for (const id of merged) {
     const number = Number(id);
-    if (Number.isSafeInteger(number) && number > 0) references.set(number, { kind: "pull-request", number, state: "merged" });
+    if (Number.isSafeInteger(number) && number > 0) recordState(number, "pull-request", "merged");
   }
   return references;
 }

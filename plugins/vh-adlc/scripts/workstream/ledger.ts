@@ -96,23 +96,26 @@ function distinctIds(rows: readonly { id: string }[], label: string) {
   return rows;
 }
 
-function hubQuestion(input: unknown, sessions: ReadonlySet<string>) {
+function hubQuestion(input: unknown, sessions: ReadonlySet<string>, questionField: string) {
   const row = requireFields(input, ["id", "sessionId", "title", "reason", "options"], "Question",
     ["target", "targetRevision", "channel", "recommendation", "source"]);
   const sessionId = row.sessionId === null ? null : identifier(row.sessionId, "Question session ID");
   if (!Array.isArray(row.options)) throw new Error("Question options must be a list");
-  const options = row.options.map((input) => {
-    const option = requireFields(input, ["id", "label", "detail"], "Option", ["authorization", "reply", "recommended", "replyChannel"]);
+  const options = row.options.map((input, index) => {
+    const optionField = `${questionField}.options.${index}`;
+    const option = atReportField(optionField, () =>
+      requireFields(input, ["id", "label", "detail"], "Option", ["authorization", "reply", "recommended", "replyChannel"]));
+    const optionLine = (key: string, label: string) => atReportField(`${optionField}.${key}`, () => line(option[key], label));
     if (option.recommended !== undefined && typeof option.recommended !== "boolean") {
       throw new Error("Option recommendation must be a boolean");
     }
     if (option.replyChannel !== undefined && option.reply === undefined) throw new Error("An option channel requires an exact reply");
     return {
-      id: identifier(option.id, "Option"), label: line(option.label, "Option label"),
-      detail: option.detail === "" ? "" : line(option.detail, "Option effect"),
-      ...(option.authorization === undefined ? {} : { authorization: line(option.authorization, "Option authorization") }),
-      ...(option.reply === undefined ? {} : { reply: line(option.reply, "Exact reply") }),
-      ...(option.replyChannel === undefined ? {} : { replyChannel: line(option.replyChannel, "Option reply channel") }),
+      id: identifier(option.id, "Option"), label: optionLine("label", "Option label"),
+      detail: option.detail === "" ? "" : optionLine("detail", "Option effect"),
+      ...(option.authorization === undefined ? {} : { authorization: optionLine("authorization", "Option authorization") }),
+      ...(option.reply === undefined ? {} : { reply: optionLine("reply", "Exact reply") }),
+      ...(option.replyChannel === undefined ? {} : { replyChannel: optionLine("replyChannel", "Option reply channel") }),
       ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
     };
   });
@@ -156,8 +159,20 @@ function reportOutcomes(input: unknown, observedAt: string, deliveries: boolean)
   });
 }
 
-export class HistoryRangeError extends Error {
-  constructor() { super("Invalid historyRange"); }
+export class ReportFieldError extends Error {
+  constructor(readonly field: string, message: string) { super(message); }
+}
+
+export class HistoryRangeError extends ReportFieldError {
+  constructor() { super("historyRange", "Invalid historyRange"); }
+}
+
+function atReportField<T>(field: string, validate: () => T): T {
+  try { return validate(); }
+  catch (error) {
+    if (error instanceof ReportFieldError) throw error;
+    throw new ReportFieldError(field, error instanceof Error ? error.message : "Invalid report field");
+  }
 }
 
 function historyBounds(value: unknown) {
@@ -192,9 +207,15 @@ export function validateHubReport(input: unknown) {
   const observedAt = reportInstant(row.observedAt, "Observation time");
   const sessions = sessionList(row.sessions, observedAt);
   const sessionIds = new Set(sessions.map(({ id }) => id));
-  if (!Array.isArray(row.questions)) throw new Error("Questions must be a list");
-  const questions = row.questions.map((question) => hubQuestion(question, sessionIds));
-  distinctIds(questions, "question");
+  const questions = atReportField("questions", () => {
+    if (!Array.isArray(row.questions)) throw new Error("Questions must be a list");
+    const validated = row.questions.map((question, index) => {
+      const field = `questions.${index}`;
+      return atReportField(field, () => hubQuestion(question, sessionIds, field));
+    });
+    distinctIds(validated, "question");
+    return validated;
+  });
   const coverage = row.historyCoverage;
   if (coverage !== "complete" && coverage !== "partial" && coverage !== "unknown") {
     throw new Error("historyCoverage must be complete, partial or unknown");
@@ -256,7 +277,7 @@ export function forgeReferences(input: unknown) {
 }
 
 export function archivedActivity(activity: string) {
-  return /^(?:(?:done|finished|merged|delivered)[,; ]+)?(?:stopped and )?archived\b/i.test(activity);
+  return /(?:^|[,;]\s*)(?:(?:done|finished|merged|delivered)[,; ]+)?(?:stopped and )?archived\b(?!\s+(?:if|when|later|next)\b)/i.test(activity);
 }
 
 function sessionRecord(input: unknown) {

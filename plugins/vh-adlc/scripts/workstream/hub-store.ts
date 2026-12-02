@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { advanceEffectiveClock, type ClockSample, type HubClock } from "./hub-clock";
 import { parsePrepared } from "./hub-transfer";
-import { HistoryRangeError, maxHubReportBytes, queueFactsVersion, reportInstant, type HubReport } from "./ledger";
+import { ReportFieldError, maxHubReportBytes, queueFactsVersion, reportInstant, type HubReport } from "./ledger";
 import { isNativeChatProvider, nativeChatProviders, nativeChatUrl, pairingProtocol } from "./native-chat";
 
 export type HubBinding = Pick<HubReport, "workspaceId" | "workstreamId" | "source"> & { repository?: string };
@@ -273,7 +273,7 @@ export class HubStore {
       let report: HubReport;
       try { report = parsePrepared(input.prepared); }
       catch (error) {
-        const field = error instanceof HistoryRangeError ? "historyRange" : "report";
+        const field = error instanceof ReportFieldError ? error.field : "report";
         throw new HubFault(422, "invalid_report", field);
       }
       if (report.workspaceId !== this.#binding.workspaceId) throw new HubFault(422, "scope_mismatch", "workspaceId");

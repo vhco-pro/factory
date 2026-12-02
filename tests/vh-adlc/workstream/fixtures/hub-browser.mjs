@@ -15,7 +15,7 @@ function prepareMarkdown() {
 - **Cookie wait (#163).**
   Target: PR #163 at 9d51f135.
   Choose a path for the wait.
-  A: Keep the test.
+  A: Keep the test. ${"Retain the current owner review and outcome history. ".repeat(7)}Preserve the exact decision.
     Authorization: Update docs.
     **Reply in "Worker":** "cookie:  keep".
   B: Park the work.
@@ -23,6 +23,7 @@ function prepareMarkdown() {
   **Recommendation:** A.
 - **Foreign target.** Target: [PR #163](https://github.com/example/other/pull/163) at deadbeef.
 - **Evidence only.** Review [the evidence](https://github.com/example/dashboard-fixture/pull/313).
+- **Qualified foreign target.** Target: example/other#163 at abc1234.
 
 ## Reports
 - 2026-11-25: [PR #201](https://github.com/example/dashboard-fixture/pull/201#event-42) was merged into main after the checks passed. PR #207 remains open.
@@ -330,7 +331,7 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       await publish(call, 120_000, { deliveries: markdown.deliveries, references: markdown.references,
         referenceRepository: markdown.referenceRepository, sessions: markdown.sessions,
         questions: [{ ...markdown.questions[0], id: "cookie" }, markdown.questions[1],
-          { ...markdown.questions[2], reason: "Read the recorded evidence." }] });
+          { ...markdown.questions[2], reason: "Read the recorded evidence." }, markdown.questions[3]] });
       await refresh();
       await deliveryEvidence.waitFor({ state: "detached" });
       assert.equal(await page.evaluate(() => document.activeElement?.id), "sessions-title");
@@ -344,6 +345,9 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       const foreignRevision = page.locator('[data-hub-question="question-2"] .question-facts dd').nth(1);
       assert.equal(await foreignRevision.innerText(), "deadbeef");
       assert.equal(await foreignRevision.locator("a").count(), 0);
+      const qualified = page.locator('[data-hub-question="question-4"] .question-facts');
+      assert.deepEqual((await qualified.locator("dd").allTextContents()).slice(0, 2), ["example/other#163", "abc1234"]);
+      assert.equal(await qualified.locator("a").count(), 0);
       const sourceOnly = page.locator('[data-hub-question="question-3"]').getByRole("link", { name: /Source/ });
       assert.equal(await sourceOnly.getAttribute("href"), repository + "/pull/313");
       assert.equal(await sourceOnly.locator(".reference-icon").getAttribute("aria-label"), "Open pull request");
@@ -360,6 +364,21 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.equal(await page.locator(".session").count(), 0);
       await page.getByRole("button", { name: "Needs you" }).click();
       await recordedQuestion.waitFor({ state: "visible" });
+      for (const size of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+        await page.setViewportSize(size);
+        const choice = recordedQuestion.locator(".recommended-option");
+        const reply = choice.locator("code");
+        await reply.scrollIntoViewIfNeeded();
+        assert.ok(await reply.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+        }));
+        assert.equal(await reply.innerText(), "cookie:  keep");
+        assert.match(await choice.locator(".choice-summary").innerText(), /Preserve the exact decision\./);
+        assert.equal(await choice.locator(".option-authority").innerText(), "Allows Update docs");
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      await page.setViewportSize(viewport);
 
       await page.getByRole("button", { name: "Archived", exact: true }).click();
       const sessionSummary = page.locator(".session summary").first();
@@ -369,7 +388,8 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
         referenceRepository: undefined, references: markdown.references,
         sessions: [{ ...previousSession, name: "Different session #163", state: "done", archived: true }],
         questions: [{ ...markdown.questions[0], id: "cookie", channel: "Fallback",
-          options: markdown.questions[0].options.map((option, index) => ({...option, replyChannel: index === 1 ? undefined : "Worker"})) }],
+          options: markdown.questions[0].options.map((option, index) => ({...option, replyChannel: index === 1 ? undefined : "Worker"})) },
+          markdown.questions[1]],
       });
       await refresh();
       await page.locator(".session-name strong").filter({ hasText: "Different session #163" }).waitFor();
@@ -379,6 +399,8 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.equal(await page.locator('#built-outcomes a[href$="/pull/163"], #built-outcomes a[href*="/commit/"]').count(), 0);
       await page.getByRole("button", { name: "Needs you" }).click();
       assert.deepEqual(await recordedQuestion.locator(".choice-channel").allTextContents(), ["Reply in Worker", "Reply in Fallback"]);
+      assert.equal(await foreignTarget.innerText(), "PR #163 (example/other)");
+      assert.equal(await foreignTarget.locator("a").count(), 0);
 
       const expiring = await publish(call, 4_000);
       await refresh();

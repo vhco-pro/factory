@@ -420,6 +420,7 @@ type BrowserConfig = { scope: string; repository?: string };
 const forgeMention = new RegExp([
   String.raw`\[(?<label>[^\[\]]+)\]\((?<href>[^\s)]+)\)`,
   String.raw`(?<url>https?://[^\s<>"'\x60]+)`,
+  String.raw`(?<![\w./-])(?<qualifiedRepository>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?<qualifiedNumber>[1-9]\d*)\b`,
   String.raw`(?<![\w/#-])(?:(?<kind>PR|pull request|issue)(?:\s+#?\s*|\s*#\s*)|#)(?<number>[1-9]\d*)\b`,
   String.raw`\b(?<directive>merge|accept|close)\s+(?:(?<directiveKind>PR|pull request|issue)(?:\s+#?\s*|\s*#\s*)|#?)(?<directiveNumber>[1-9]\d*)(?<directiveSeparator>\s+at\s+)(?<directiveQuote>\x60?)(?<directiveRevision>[0-9a-f]{7,40})\b\k<directiveQuote>`,
   String.raw`(?<!\x60)\x60(?<codeRevision>[0-9a-f]{7,40})\x60(?!\x60)`,
@@ -427,6 +428,9 @@ const forgeMention = new RegExp([
 ].join("|"), "gi");
 
 function privateDashboard(config: BrowserConfig) {
+  const configuredRepository = config.repository && URL.parse(config.repository);
+  const forgeOrigin = configuredRepository ? configuredRepository.origin : "https://github.com";
+  const repositoryName = configuredRepository ? configuredRepository.pathname.slice(1).toLowerCase() : undefined;
   const deliveryTime = new Intl.DateTimeFormat(undefined, {
     year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", timeZoneName: "short",
   });
@@ -467,8 +471,9 @@ function privateDashboard(config: BrowserConfig) {
       const { index } = match;
       const [full] = match;
       const { label, href, url, kind, number, directive, directiveKind, directiveNumber,
-        directiveSeparator, directiveQuote, directiveRevision, codeRevision, commit, sha } = match.groups!;
-      const id = Number(number ?? directiveNumber);
+        directiveSeparator, directiveQuote, directiveRevision, codeRevision, commit, sha,
+        qualifiedRepository, qualifiedNumber } = match.groups!;
+      const id = Number(number ?? directiveNumber ?? qualifiedNumber);
       markup += text(value.slice(start, index));
       start = index + full.length;
       if (href || url) {
@@ -480,13 +485,14 @@ function privateDashboard(config: BrowserConfig) {
             (url ? text(url.slice(address.length)) : "");
         } else {
           const foreign = context === "target" && href && URL.parse(address);
-          const sameForge = foreign && foreign.origin === URL.parse(config.repository ?? "")?.origin;
+          const sameForge = foreign && foreign.origin === forgeOrigin;
           const foreignRepository = sameForge && !foreign.username && !foreign.password &&
             /^\/([^/]+\/[^/]+)\/(?:pull|issues|commit)\/[^/]+\/?$/.exec(foreign.pathname)?.[1];
           markup += text(label && foreignRepository && !label.toLowerCase().includes(foreignRepository.toLowerCase())
             ? `${label} (${foreignRepository})` : label ?? full);
         }
-      } else if (repository && Number.isSafeInteger(id)) {
+      } else if (repository && Number.isSafeInteger(id) &&
+          (!qualifiedRepository || qualifiedRepository.toLowerCase() === repositoryName)) {
         const known = references.get(id);
         const qualifiedKind = kind ?? directiveKind;
         const targetKind = known?.kind ?? (qualifiedKind ? (qualifiedKind.toLowerCase() === "issue" ? "issue" : "pull-request") :
@@ -570,7 +576,9 @@ function privateDashboard(config: BrowserConfig) {
       const perChoice = question.options.some(({ replyChannel }) => replyChannel !== undefined && replyChannel !== question.channel);
       const foreignTarget = [...(question.target ?? "").matchAll(forgeMention)].some(({ groups }) => {
         const address = groups?.href ?? groups?.url;
-        return address !== undefined && !repositoryLink(config.repository, address);
+        const qualified = groups?.qualifiedRepository;
+        return (address !== undefined && !repositoryLink(config.repository, address)) ||
+          (qualified !== undefined && qualified.toLowerCase() !== repositoryName);
       });
       return `<article class="ask hub-question" data-hub-question="${text(question.id)}">
       <div class="ask-heading">

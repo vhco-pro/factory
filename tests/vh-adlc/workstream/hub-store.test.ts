@@ -435,6 +435,12 @@ test("the two publication requests accept equivalent UTC offsets and distinguish
     const target = { ...grant, baseRevision: 0, observedAt: "2026-11-30T14:00:00+02:00", eventId: "offset-event" };
     fault(() => hub.publish(admin, "["), 400, "invalid_report");
     fault(() => hub.publish(admin, "[]"), 422, "invalid_report", "body");
+    const invalid = JSON.parse(prepared());
+    invalid.report.questions.push(invalid.report.questions[0]);
+    const duplicate = hub.issueAttempt(admin, target);
+    fault(() => hub.publish(admin, JSON.stringify({
+      ...target, attemptId: duplicate.attemptId, prepared: JSON.stringify(invalid) + "\n",
+    })), 422, "invalid_report", "questions");
     expect(hub.view(browser)).toMatchObject({ revision: before.revision, report: before.report });
     expect(hub.receipt(admin, target)).toBeNull();
     const confirmedAt = "2026-11-30T11:59:58.000Z";

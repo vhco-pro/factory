@@ -5,7 +5,7 @@ import { githubSource } from "./github";
 import { isOwnerCommand, runOwner } from "./hub-publisher";
 import { defaultSettingsDir, namedStoreDir, requireInstalledDashboard, startHub } from "./hub-server";
 import { copyReport, finalizeReport, readPreparation } from "./hub-transfer";
-import { HistoryRangeError, initializeLedger, maxHubReportBytes, prepareHubReport, publishLedger, readSnapshot } from "./ledger";
+import { ReportFieldError, initializeLedger, maxHubReportBytes, prepareHubReport, publishLedger, readSnapshot } from "./ledger";
 import { prepareMarkdownReport, prepareObservedMarkdownReport } from "./markdown-ledger";
 import { startReader, type WorkstreamSource } from "./reader";
 import { claudeChat, claudeChatLink, replyDelivery } from "./replies";
@@ -83,7 +83,7 @@ async function prepare(args: string[]) {
   } catch (error) {
     console.error("Could not prepare the workstream report. Check the report fields, format and size.");
     console.log(JSON.stringify({ schemaVersion: 1, command: "prepare", status: "refused", reason: "invalid_report",
-      ...(error instanceof HistoryRangeError ? { field: "historyRange" } : {}) }));
+      ...(error instanceof ReportFieldError ? { field: error.field } : {}) }));
     process.exitCode = 2;
   }
 }
