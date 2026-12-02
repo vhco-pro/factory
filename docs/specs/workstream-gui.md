@@ -1049,6 +1049,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T57 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Bind bare-number completions in both conjunction orders, apply explicit draft predicates, and keep dated delivery retractions separate from merge facts (AC-01, AC-09).
       Evidence: The three cases failed before the change, then all 73 report and Markdown reader tests passed.
 
+- [x] T58 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Preserve comma-separated completions, scope grouped delivery denials, retain timing-only corrections, and ignore choice markers inside code examples (AC-01, AC-03, AC-09).
+      Evidence: The four cases failed before the change. All 77 report and Markdown reader tests then passed. Explicit closed predicates also override a leading draft label.
+
 ## Open Questions
 
 None.

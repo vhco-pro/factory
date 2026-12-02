@@ -1,5 +1,6 @@
 type Choice = { label: string; detail: string; recommended?: boolean; authorization?: string; reply?: string; replyChannel?: string };
 
+export const codeSpan = /(?<!\x60)(\x60+)(?!\x60)[^\r\n]*?(?<!\x60)\1(?!\x60)/g;
 const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+\*\*([^*\n]+)\*\*[ \t]*:?|([A-Z]|Narrow|Keep going|Replace|Park|Others):)/g;
 const replyField = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”|(?<delimiter>\x60+)(?!\x60)(?<code>[^\r\n]+?)(?<!\x60)\k<delimiter>(?!\x60))(?:\*\*)?\.?(?=[\s,;!?]|$)/gi;
 const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/i;
@@ -28,22 +29,30 @@ function sentence(value: string) {
 }
 
 export function ledgerReplyFields(detail: string) {
-  return [...detail.matchAll(replyField)];
+  const literals = [...detail.matchAll(codeSpan)];
+  return [...detail.matchAll(replyField)].filter(({ index }) =>
+    literals.every((span) => index < span.index || index >= span.index + span[0].length));
 }
 
 export function decisionChoices(detail: string) {
-  const replies = ledgerReplyFields(detail).map((match) => {
+  const replyFields = ledgerReplyFields(detail);
+  const replies = replyFields.map((match) => {
     const code = match.groups!.code;
     const unpadded = code?.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code) ? code.slice(1, -1) : code;
     return { start: match.index, exact: match[4] ?? match[5] ?? unpadded, channel: match[1] ?? match[2] ?? match[3] };
   });
   const replyDetails = ({ exact, channel }: (typeof replies)[number]) =>
     ({ reply: exact, ...(channel ? { replyChannel: channel } : {}) });
-  const body = detail.replace(replyField, (reply) => " ".repeat(reply.length));
+  let body = detail;
+  for (const field of replyFields.toReversed()) {
+    body = body.slice(0, field.index) + " ".repeat(field[0].length) + body.slice(field.index + field[0].length);
+  }
+  const literals = [...detail.matchAll(codeSpan)];
   const marks = [
     ...[...detail.matchAll(choiceMark)].map((match) => ({ match, recommendation: false })),
     ...[...detail.matchAll(recommendationMark)].map((match) => ({ match, recommendation: true })),
-  ].filter(({ match }) => body.slice(match.index, match.index + match[0].length).trim())
+  ].filter(({ match }) => body.slice(match.index, match.index + match[0].length).trim() &&
+    literals.every((span) => match.index + match[0].length <= span.index || match.index >= span.index + span[0].length))
     .sort((a, b) => a.match.index - b.match.index);
   const choices: Choice[] = [];
   const assigned = new Set<number>();

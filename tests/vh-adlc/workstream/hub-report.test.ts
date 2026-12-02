@@ -1072,6 +1072,54 @@ test("a dated delivery retraction preserves an independent merge and removes the
   expect(report.references).toContainEqual({ kind: "pull-request", number: 42, state: "merged" });
 });
 
+test("comma-separated completions retain history, exact evidence, and merged states", () => {
+  const base = "https://github.com/example/work/pull/";
+  const doc = markdown.replace("PR #20 merged.", `[PR #42](${base}42#merge) was merged, PR #43 was delivered, and PR #44 was merged. ` +
+    "PR #45 was merged, and the owner delivered #46 to the workstream.");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries.map(({ id }: { id: string }) => id)).toEqual(["pr-24", "pr-42", "pr-43", "pr-44", "pr-45", "pr-46"]);
+  expect(report.deliveries[1].source).toBe(base + "42#merge");
+  expect(report.references).toEqual(expect.arrayContaining([42, 44, 45].map((number) => ({ kind: "pull-request", number, state: "merged" }))));
+});
+
+test("grouped delivery denials retract their own events while timing corrections retain them", () => {
+  for (const denial of ["Correction: PR #42 was never delivered and PR #43 was never delivered.",
+    "Correction: PR #42 and PR #43 were never delivered."]) {
+    const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+      "## Reports\n- 2026-11-26: PR #42 was merged.\n- 2026-11-27: PR #42 was delivered. PR #43 was delivered. PR #44 was delivered.\n" +
+      `- 2026-11-28: ${denial} Correction: PR #44 was not delivered until after the checks passed.\n\n## Owner decisions`);
+    const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.deliveries).toMatchObject([{ id: "pr-44", title: "PR #44 delivered" }, { id: "pr-42", title: "PR #42 merged" }]);
+    expect(report.references).toContainEqual({ kind: "pull-request", number: 42, state: "merged" });
+  }
+});
+
+test("closed state predicates override draft labels with current or past wording", () => {
+  const doc = markdown.replace("working | wait", "Draft PR #61 is now closed. PR #62 is now closed. " +
+    "Draft PR #63 has been closed. PR #64 has been closed. | wait");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.references).toEqual(expect.arrayContaining([61, 62, 63, 64].map((number) => ({ kind: "pull-request", number, state: "closed" }))));
+});
+
+test("choice markers inside code spans leave the real authorization and reply intact", () => {
+  const sample = "\x60defaults. B: enabled\x60";
+  const doc = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.", `  A: Check ${sample}.`,
+    `    Authorization: Document the sample ${sample} in the guide.`,
+    '    Reply in "Worker": "keep  now".', '  B: Park the work. Reply in "Owner": "park".',
+  ].join("\n"));
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.questions[2]).toMatchObject({ channel: null, options: [
+    { label: "A", detail: "Check defaults. B: enabled.", authorization: "Document the sample defaults. B: enabled in the guide",
+      reply: "keep  now", replyChannel: "Worker" },
+    { label: "B", detail: "Park the work.", reply: "park", replyChannel: "Owner" },
+  ] });
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",

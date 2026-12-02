@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
-import { decisionChoices, ledgerReplyFields } from "./decision-choices";
+import { codeSpan, decisionChoices, ledgerReplyFields } from "./decision-choices";
 import { referenceAt, repositoryLink } from "./forge";
 import { archivedActivity, forgeReferences, validateHubReport, validateSnapshot, type ForgeReference, type Outcome, type SessionState } from "./ledger";
 
 export type MarkdownLedger = { body: string; title: string; updatedAt: string };
 
 const inlineLink = /!?\[([^\]]+)\]\(([^\s)]+)\)/g;
-const codeSpan = /(?<!\x60)(\x60+)(?!\x60)[^\r\n]*?(?<!\x60)\1(?!\x60)/g;
 
 function plain(value: string, limit = 500, repository?: string) {
   const text = value.replace(inlineLink, (full, label) => repository ? full : label)
@@ -213,13 +212,16 @@ const retractedMerge = new RegExp(
     String.raw`|^Correction:\s*(?:PR|pull request) #(\d+) (?:is|still|remains) open(?: \([^()]+\))?(?=$|[.;](?: |$))`,
   "i",
 );
-const retractedDelivery = /^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:never|not) delivered|(?:the )?(?:owner|orchestrator) (?:did not|never) deliver (?:PR )?#(\d+))\b/i;
+const retractedDelivery = new RegExp(
+  String.raw`^(?:Correction:\s*)?(?:(` + completionList + String.raw`) (?:(?:was|were) )?(?:never|not) delivered` +
+    String.raw`|(?:the )?(?:owner|orchestrator) (?:did not|never) deliver (` + completionList + String.raw`))\b`, "i");
+const deliveryTiming = /\b(?:never|not) deliver(?:ed)?\b.*?\b(?:until|before)\b/i;
 const stillOpen = /\b(?:still|remains) open\b/i;
 const quotedNote = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
 const reportPunctuation = new RegExp(inlineLink.source + "|" +
   String.raw`\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 const completionSubject = String.raw`(?:(?:PR|pull request) #\d+|\[(?:PR|pull request) #\d+\]\([^\s)]+\))`;
-const nextCompletion = new RegExp(String.raw`\s+and\s+(?=` + completionSubject + String.raw` (?:was )?(?:merged|delivered)\b` +
+const nextCompletion = new RegExp(String.raw`(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:Correction:\s*)?` + completionSubject + String.raw` (?:(?:was|were) )?(?:(?:never|not) )?(?:merged|delivered)\b` +
   String.raw`|(?:(?:the )?(?:owner|orchestrator) )?(?:merged|delivered) (?:` + completionSubject +
   String.raw`|#\d+|\[#\d+\]\([^\s)]+\)))`, "i");
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "g");
@@ -270,7 +272,11 @@ function recordedPullRequests(markdown: string, repository?: string) {
     const completions = clauses.flatMap((raw) => {
       const clause = plain(raw, Infinity);
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalState.test(clause))) return [];
-      return raw.split(nextCompletion);
+      const parts = raw.split(nextCompletion);
+      if (parts.length === 1 || !retractedDelivery.test(clause)) return parts;
+      let first = parts.shift()!;
+      while (parts.length && !retractedDelivery.test(plain(first, Infinity))) first += " and " + parts.shift();
+      return [first, ...parts];
     });
     for (const raw of completions) {
       const clause = plain(raw, Infinity);
@@ -279,12 +285,15 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const deliveryList = reportedDeliveryList.exec(clause)?.[1];
       const list = mergeList ?? deliveryList;
       const deliveryRetraction = retractedDelivery.exec(clause);
+      if (deliveryRetraction && deliveryTiming.test(clause)) continue;
       const retraction = deliveryRetraction ?? retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
         const event = deliveryRetraction ? "delivered" : "merged";
         const followUp = followsPreviousClaim.test(clause);
         if (!retraction && !followUp && !stillOpen.test(clause)) continue;
-        const targets = retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references;
+        const targets = deliveryRetraction
+          ? [...(deliveryRetraction[1] ?? deliveryRetraction[2]).matchAll(/#(\d+)/g)].map((match) => match[1])
+          : retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references;
         if (!targets.length && followUp) targets.push(...previous);
         const localTargets = targets.filter((number) => pullEvidence(raw, repository, number, targets));
         for (const number of localTargets) {
@@ -453,7 +462,7 @@ function observedReferences(repository: string, lines: string[], activities: str
       if (Number.isSafeInteger(number)) references.set(number, { kind: "pull-request", number, state: "draft" });
     }
     const detail = draftId ? assertion.slice("draft ".length) : assertion;
-    for (const [, prefix, id, label] of detail.matchAll(/^(?:(PR|pull request|issue) )?#([1-9]\d*) (?:(?:is|was|stays?|remains?) )?(open|closed|merged|draft)\b(?!\s+(?:if|when|later)\b)/gi)) {
+    for (const [, prefix, id, label] of detail.matchAll(/^(?:(PR|pull request|issue) )?#([1-9]\d*) (?:(?:has been|have been|had been|is|was|stays?|remains?) )?(?:(?:now|already|currently) )?(open|closed|merged|draft)\b(?!\s+(?:if|when|later)\b)/gi)) {
       const number = Number(id);
       if (!Number.isSafeInteger(number)) continue;
       const state = label.toLowerCase();
