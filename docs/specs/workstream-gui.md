@@ -902,6 +902,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T43 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Bind cited corrections and follow-up state to the local repository, select the same evidence URL across report orderings, and preserve the common channel when exact reply text includes a channel phrase (AC-01, AC-03, AC-09).
       Evidence: Four new cases failed before the change. All 36 report and Markdown reader tests passed after the change.
 
+- [x] T44 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Ignore code examples as facts, resolve descriptive comparison links by destination, recognize spelled-out merge claims, select evidence consistently, and retain replies delimited by matching backtick runs (AC-01, AC-03, AC-09).
+      Evidence: All five new parser cases failed before the change. All 41 report and Markdown reader tests passed with the fixes.
+
 ## Open Questions
 
 None.

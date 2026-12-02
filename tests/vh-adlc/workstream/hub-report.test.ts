@@ -605,6 +605,66 @@ test("literal reply fields inside exact answers do not change the common channel
   }
 });
 
+test("follow-up state uses the target of a descriptively labelled comparison", () => {
+  const local = "https://github.com/example/work/pull/41#event";
+  const doc = markdown.replace("PR #20 merged.",
+    `PR #41 merged ([source](${local})). Compare [Related PR](https://github.com/example/other/pull/41). It remains open.`);
+  const { deliveries } = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(deliveries).toContainEqual(expect.objectContaining({ id: "pr-41", source: local }));
+});
+
+test("inline code examples do not assert delivery or State facts", () => {
+  const code = "\x60Output follows. PR #41 merged. End of output.\x60";
+  const stateCode = "\x60\x60Output follows. PR #42 merged. Use \x60git status\x60.\x60\x60";
+  const doc = markdown.replace("PR #20 merged.", `Report scheduling ${code}. PR #43 merged.`)
+    .replace("working | wait", `${stateCode}. PR #44 is open. | wait`);
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries).not.toContainEqual(expect.objectContaining({ id: "pr-41" }));
+  expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-43" }));
+  expect(report.references).not.toContainEqual({ kind: "pull-request", number: 42, state: "merged" });
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 44, state: "open" });
+});
+
+test("spelled-out pull request merge assertions match abbreviated reports", () => {
+  const doc = markdown.replace("PR #20 merged.",
+    "Pull request #41 was merged. The owner merged pull request #42 and PR #43.");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  for (const number of [41, 42, 43]) {
+    expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-" + number }));
+    expect(report.references).toContainEqual({ kind: "pull-request", number, state: "merged" });
+  }
+});
+
+test("reversing multiple citations inside a merge assertion preserves its evidence URL", () => {
+  const source = "https://github.com/example/work/pull/41#event-";
+  const citations = ["a", "z"].map((suffix) => `[source](${source}${suffix})`);
+  for (const ordered of [citations, [...citations].reverse()]) {
+    const report = prepared(markdown.replace("PR #20 merged.", `PR #41 merged (${ordered.join(", ")}).`),
+      ["--markdown", "--workspace", "local", "--workstream", "mac",
+        "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-41", source: source + "z" }));
+  }
+});
+
+test("matching code-span delimiters preserve literal backticks in a choice reply", () => {
+  const exact = "run \x60go test\x60 now";
+  const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.",
+    '  A: Keep going. Reply in "Owner": ' + "\x60\x60" + exact + "\x60\x60.",
+    '  B: Park the work. Reply in "Owner": "park".',
+  ].join("\n"));
+  const report = prepared(body, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  const legacyBody = body.replace(/^- \*\*Cookie wait [^\n]+\n/m, "");
+  const legacy = readMarkdownLedger({ title: "Mac status", body: legacyBody, updatedAt: observedAt }, "mac", ledgerUrl);
+  for (const question of [report.questions[2], legacy.asks?.find(({ title }) => title === "Which next step?")]) {
+    expect(question).toMatchObject({ channel: "Owner", options: [{ label: "A", reply: exact }, { label: "B", reply: "park" }] });
+  }
+});
+
 test("qualified State assertions use their same-repository Markdown destination", () => {
   const args = ["--markdown", "--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];

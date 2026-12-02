@@ -1,7 +1,7 @@
 type Choice = { label: string; detail: string; recommended?: boolean; authorization?: string; reply?: string; replyChannel?: string };
 
 const choiceMark = /(?:^|\n|(?<=[.!?;]) +)(?:(?:[-*]|\d+[.)]) \*\*([^*\n]+)\*\*[ \t]*:?|([A-Z]|Narrow|Keep going|Replace|Park|Others):)/g;
-const replyField = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60)(?:\*\*)?\.?(?=[\s,;!?]|$)/gi;
+const replyField = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”|(?<delimiter>\x60+)(?!\x60)(?<code>[^\r\n]+?)(?<!\x60)\k<delimiter>(?!\x60))(?:\*\*)?\.?(?=[\s,;!?]|$)/gi;
 const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*$/i;
 const recommendationMark = /(?:\*\*)?\bRecommendation(?:\*\*)?:(?:\*\*)?/gi;
 
@@ -33,7 +33,7 @@ export function ledgerReplyFields(detail: string) {
 
 export function decisionChoices(detail: string) {
   const replies = ledgerReplyFields(detail).map((match) => ({
-    start: match.index, exact: match[4] ?? match[5] ?? match[6], channel: match[1] ?? match[2] ?? match[3],
+    start: match.index, exact: match[4] ?? match[5] ?? match.groups!.code, channel: match[1] ?? match[2] ?? match[3],
   }));
   const replyDetails = ({ exact, channel }: (typeof replies)[number]) =>
     ({ reply: exact, ...(channel ? { replyChannel: channel } : {}) });

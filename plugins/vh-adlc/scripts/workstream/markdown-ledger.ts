@@ -6,6 +6,7 @@ import { archivedActivity, forgeReferences, validateHubReport, validateSnapshot,
 export type MarkdownLedger = { body: string; title: string; updatedAt: string };
 
 const inlineLink = /!?\[([^\]]+)\]\(([^\s)]+)\)/g;
+const codeSpan = /(?<!\x60)(\x60+)(?!\x60)[^\r\n]*?(?<!\x60)\1(?!\x60)/g;
 
 function plain(value: string, limit = 500, repository?: string) {
   const text = value.replace(inlineLink, (full, label) => repository ? full : label)
@@ -89,7 +90,7 @@ function workItems(lines: string[], repository?: string) {
         if (reference) issues.add(String(reference.number));
       }
     }
-    return { issues, session: {
+    return { issues, rawActivity, session: {
       id: repository ? "work-" + (index + 1) : "work-" + key(name),
       name,
       state: phase,
@@ -177,7 +178,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
 
 // A leading merge assertion may carry PR notes or group several completed PRs.
 const mergeAnnotation = String.raw`(?: \([^()]+\))?`;
-const mergeReference = String.raw`(?:PR )?#\d+` + mergeAnnotation;
+const mergeReference = String.raw`(?:(?:PR|pull request) )?#\d+` + mergeAnnotation;
 const mergeDestination = String.raw`(?: into [\w./-]+(?: after (?:the )?checks passed)?)?`;
 const reportedMergeList = new RegExp(
   String.raw`^(?:the )?(?:owner|orchestrator) merged (` + mergeReference +
@@ -185,7 +186,7 @@ const reportedMergeList = new RegExp(
     String.raw`(?=$|\.(?: |$)|; |, accepted | and accepted | on its [^,.]+ reviews and green CI(?:[,.]|$))`,
   "i",
 );
-const reportedMerge = new RegExp(String.raw`^PR #(\d+) (?:was )?merged` + mergeDestination + mergeAnnotation + String.raw`\.?$`, "i");
+const reportedMerge = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?merged` + mergeDestination + mergeAnnotation + String.raw`\.?$`, "i");
 const reportedDelivery = /^(?:Delivered (?:(?:PR|pull request) )?#(\d+)|(?:PR|pull request) #(\d+) (?:was )?delivered)(?: to (?:the )?workstream)?\.?$/i;
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
 const unconfirmedMerge = new RegExp(
@@ -206,17 +207,18 @@ const reportPunctuation = new RegExp(inlineLink.source + "|" +
 
 function recordedPullRequests(markdown: string, repository?: string) {
   if (repository) {
+    const assertions = markdown.replace(codeSpan, "[code]");
     // Keep the original links with each assertion. Only clause boundaries outside
     // links, quotes and parentheses can start a different assertion.
     let start = 0;
     const clauses: string[] = [];
-    for (const match of markdown.matchAll(reportPunctuation)) {
+    for (const match of assertions.matchAll(reportPunctuation)) {
       const boundary = match.groups?.boundary;
       if (!boundary) continue;
-      if (boundary !== "?") clauses.push(markdown.slice(start, match.index));
+      if (boundary !== "?") clauses.push(assertions.slice(start, match.index));
       start = match.index + boundary.length;
     }
-    clauses.push(markdown.slice(start));
+    clauses.push(assertions.slice(start));
 
     const events = new Map<string, Map<string, string>>();
     const retractions = new Set<string>();
@@ -256,8 +258,15 @@ function recordedPullRequests(markdown: string, repository?: string) {
         if (event === "merged") retractions.delete(number);
       }
       if (verified.length) previous = verified;
-      else if (references.length) {
-        previous = claims.length ? [] : references.filter((number) => pullEvidence(raw, repository, number, references, true));
+      else if (claims.length) previous = [];
+      else {
+        const subjects = new Set(references);
+        for (const [, , href] of raw.matchAll(inlineLink)) {
+          const number = pullRequestNumber(URL.parse(href));
+          if (number) subjects.add(number);
+        }
+        const numbers = [...subjects];
+        if (numbers.length) previous = numbers.filter((number) => pullEvidence(raw, repository, number, numbers, true));
       }
     }
     return {
@@ -272,6 +281,10 @@ function recordedPullRequests(markdown: string, repository?: string) {
 
 const comparisonLink = /\b(?:compare(?: with| to)?|versus|vs\.?|cf\.?|see also)\s*:?\s*$/i;
 
+function pullRequestNumber(url: URL | null) {
+  return url?.hostname === "github.com" ? /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/.exec(url.pathname)?.[1] : undefined;
+}
+
 function pullEvidence(markdown: string, repository: string, number: string, targets: string[], establishingContext = false) {
   const canonical = `${repository}/pull/${number}`;
   const pr = new URL(canonical);
@@ -279,8 +292,7 @@ function pullEvidence(markdown: string, repository: string, number: string, targ
   for (const { index, 1: label, 2: href } of markdown.matchAll(inlineLink)) {
     if (!establishingContext && comparisonLink.test(markdown.slice(0, index))) continue;
     const url = URL.parse(href);
-    const destinationNumber = url?.hostname === "github.com"
-      ? /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/.exec(url.pathname)?.[1] : undefined;
+    const destinationNumber = pullRequestNumber(url);
     const labelled = [...label.matchAll(/#(\d+)/g)].map((match) => match[1]);
     // The label binds a link to a claim before the destination is validated.
     if (!labelled.includes(number) && labelled.some((id) => targets.includes(id))) continue;
@@ -288,7 +300,7 @@ function pullEvidence(markdown: string, repository: string, number: string, targ
       (destinationNumber ? !targets.includes(destinationNumber) : /^(?:source|evidence)$/i.test(plain(label)));
     if (!explicit) continue;
     if (!url || url.origin !== pr.origin || url.pathname !== pr.pathname || url.username || url.password) return null;
-    source ??= href;
+    if (!source || href.localeCompare(source) > 0) source = href;
   }
   return source ?? canonical;
 }
@@ -363,11 +375,11 @@ function observedReferences(repository: string, lines: string[], activities: str
       }
     }
   }
-  const stateAssertions = activities.map((activity) => activity.replace(inlineLink, (_full, _label, href) => {
+  const stateAssertions = activities.map((activity) => plain(activity.replace(codeSpan, "[code]").replace(inlineLink, (_full, _label, href) => {
     const reference = referenceAt(repository, href);
     if (!reference) return "[unverified link]";
     return (reference.kind === "issue" ? "issue #" : "PR #") + reference.number;
-  })).flatMap((activity) => activity.split(/(?<=[.!?;]) +/))
+  }), Infinity)).flatMap((activity) => activity.split(/(?<=[.!?;]) +/))
     .filter((clause) => !clause.endsWith("?") && !/\b(?:if|unless|when)\b/i.test(clause))
     .flatMap((clause) => clause.split(/(?<=,) +/));
   for (const detail of stateAssertions) {
@@ -425,7 +437,7 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
   }));
   const cutoff = new Date(observedAt).toISOString();
   const history = recorded(entries, cutoff, ledgerUrl, true);
-  const references = observedReferences(repository, subSessions, items.map(({ session }) => session.activity), history);
+  const references = observedReferences(repository, subSessions, items.map(({ rawActivity }) => rawActivity), history);
   for (const reference of observations ?? []) references.set(reference.number, reference);
   const sessions = items.map(({ session, issues }) => {
     const reference = references.get(Number([...issues][0]));
