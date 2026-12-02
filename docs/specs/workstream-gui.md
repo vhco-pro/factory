@@ -1133,6 +1133,7 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [x] T64 `plugins/vh-adlc/scripts/workstream/`, `tests/vh-adlc/workstream/` - Preserve descriptive PR links, dated denials, scoped status and archive markers, and complete formatted choices. Refuse invalid choice fields with their locations and keep foreign revisions from pointing at the local repository (AC-01, AC-02, AC-03, AC-09).
       Evidence: The report and store tests reproduced the issues before repair and all 106 focused tests passed afterward. The browser fixture checks a colliding foreign target, a long option at 320 by 568 and 844 by 390, and its exact reachable reply.
+      Evidence: The installed candidate at `13b6e773` passed 150 tests, both marketplace installs, strict TypeScript, both bundles and the trusted Chromium desktop and Firefox phone journeys. A disposable status and dated-answer rehearsal preserved the legacy output byte-for-byte, wrote nothing with preparation disabled and published the exact owner-confirmed bytes through the Unix socket. Read-only preparation of the current Mac ledger returned 20 sessions, five archived, nine deliveries and two open questions with two choices and one recommendation each. The independent reviews and the remaining account, native and physical sleep proofs are recorded separately.
 
 ## Open Questions
 

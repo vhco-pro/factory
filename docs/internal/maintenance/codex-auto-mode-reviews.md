@@ -262,3 +262,11 @@ in the affected launchers. Check the pinned binary and documentation revision
 again. The Claude plugin cache has its own version and does not supply these
 paths. Repeat the fresh Auto-mode checks with a known commit while keeping
 vh-adlc's reviewer Seatbelt profile enabled.
+
+On 2026-12-02, the dashboard's owner-only launchers were repinned to Codex
+vh-adlc 0.44.0 plus the active-client version check from `566382d9`. A fresh
+command-line Auto session ran `fetch`, `context` and the implementation
+review launcher without an approval prompt. Git wrote `FETCH_HEAD`, context
+reported `plugin.stale: false`, and the Seatbelt review returned `ready` with
+`gpt-6.2-sol` attested at `13b6e77335f5801d9973f08e1deb9fd79e45c930`.
+The existing allow rules still match the same launcher paths and verbs.
