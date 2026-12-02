@@ -73,6 +73,23 @@ test("authorization and scope precede version and data access", () => fixture(({
   expect(hub.view(browser).state).toBe("empty");
 }));
 
+test("looking up a prior grant receipt leaves current grant state byte-identical", () => fixture(({ hub, activate, issue, clock, path }) => {
+  const old = activate();
+  const request = issue(old, crypto.randomUUID());
+  const receipt = hub.publish(admin, JSON.stringify(request));
+  const current = activate();
+  expect(current.grantId).not.toBe(old.grantId);
+  const inspection = new Database(path, { readonly: true });
+  try {
+    const state = inspection.query<{ value: string }, []>("SELECT value FROM state WHERE singleton = 1");
+    const before = state.get()!.value;
+    clock.wallMs += 3_000;
+    clock.continuousMs += 3_000;
+    expect(hub.receipt(admin, request)).toEqual(receipt);
+    expect(state.get()!.value).toBe(before);
+  } finally { inspection.close(); }
+}));
+
 test("publication is atomic, exact retry survives a newer revision, and grant retirement wins", () => fixture(({ hub, activate, issue, path }) => {
   const grant = activate();
   const first = issue(grant, "event-1");

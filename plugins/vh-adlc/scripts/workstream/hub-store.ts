@@ -302,14 +302,15 @@ export class HubStore {
   }
 
   receipt(access: HubAccess, input: Input) {
-    return this.#run(access, "admin", (state): PublicationReceipt | null => {
+    this.#authorize(access, "admin");
+    return this.#db.transaction((): PublicationReceipt | null => {
+      const state = this.#state();
       this.#store(state, input);
-      this.#advanceClock(state);
       const row = this.#db.query<{ value: string }, [string, string]>(
         "SELECT value FROM publication_receipts WHERE grant_id = ? AND event_id = ?",
       ).get(id(input, "grantId"), id(input, "eventId"));
       return row ? JSON.parse(row.value) : null;
-    });
+    }).deferred();
   }
 
   #remainingView(state: State) {

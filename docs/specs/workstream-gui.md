@@ -1005,6 +1005,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T53 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Ignore negated drafts and explicit uncertainty, retain actor-first completions, and extract indented decision metadata (AC-01, AC-03, AC-09).
       Evidence: The three cases failed before the change. They passed after the parser preserved dated source links and separated target and revision metadata from question context.
 
+- [x] T54 `plugins/vh-adlc/scripts/workstream/hub-store.ts`, `tests/vh-adlc/workstream/hub-store.test.ts` - Keep a scoped historical publication receipt lookup read-only (AC-04, AC-06).
+      Evidence: The new test reproduced a changed persisted clock sample on the current grant. After the fix, the earlier receipt remained retrievable and the exact state record stayed byte-identical. All 78 focused report, ledger and store tests passed with T53 and T54.
+
 ## Open Questions
 
 None.
