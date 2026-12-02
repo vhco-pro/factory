@@ -947,6 +947,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
       Evidence: The grouped rehearsal case failed before the change. All 46 report and Markdown reader tests then passed, including both dry-run and staging rehearsal annotations in a group with an actual merge.
       Evidence: At `39fb5f2f`, 100 tests and both installed browser journeys passed. A separate disposable rehearsal returned byte-identical ordinary status and dated-answer output with preparation enabled and disabled. Only the enabled run prepared a bundle. The owner copy was byte-identical and a terminal confirmation committed revision one with a retrievable receipt.
 
+- [x] T48 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Protect quoted report text from correction inference and scope each State qualifier to its own factual assertion (AC-01, AC-09).
+      Evidence: Both new cases failed before the change, then all 48 report and Markdown reader tests passed. A quoted rehearsal leaves the completed merge intact. Both State clause orders retain the actual open status and the conditional and rehearsal states stay unknown.
+
 ## Open Questions
 
 None.

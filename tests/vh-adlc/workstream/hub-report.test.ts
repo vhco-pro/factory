@@ -721,6 +721,29 @@ test("rehearsal annotations apply to their own pull request in grouped reports",
   }
 });
 
+test("a quoted rehearsal cannot retract a completed live merge", () => {
+  const doc = markdown.replace("PR #20 merged.",
+    'PR #41 was merged (live). The owner quoted "PR #41 was merged (staging rehearsal)" as an example.');
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-41", title: "PR #41 merged" }));
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 41, state: "merged" });
+});
+
+test("State rehearsal qualifiers apply only to their own comma-separated assertion", () => {
+  for (const value of ["PR #41 is open, PR #42 was merged (staging rehearsal).",
+    "PR #42 was merged (dry run), PR #41 is open."]) {
+    const doc = markdown.replace("working | wait", `${value} PR #43 is open, if checks pass. | wait`);
+    const report = prepared(JSON.stringify({ repository: "https://github.com/example/work", markdown: doc, references: [] }),
+      ["--markdown-observations", "--workspace", "local", "--workstream", "mac",
+        "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 41, state: "open" }, { kind: "pull-request", number: 42, state: "unknown" },
+      { kind: "pull-request", number: 43, state: "unknown" },
+    ]));
+  }
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",

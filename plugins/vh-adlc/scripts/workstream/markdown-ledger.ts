@@ -204,12 +204,19 @@ const retractedMerge = new RegExp(
 );
 const stillOpen = /\b(?:still|remains) open\b/i;
 const quotedNote = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
-const reportPunctuation = new RegExp(inlineLink.source + "|" + quotedNote.source + "|" +
+const reportPunctuation = new RegExp(inlineLink.source + "|" +
   String.raw`\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
+const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "g");
+const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
+const nextStateClaim = /(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b)/i;
+
+function assertionText(markdown: string) {
+  return markdown.replace(codeSpan, "[code]").replace(linkOrQuote, (token, _label, _href, quote) => quote ? "[quote]" : token);
+}
 
 function recordedPullRequests(markdown: string, repository?: string) {
   if (repository) {
-    const assertions = markdown.replace(codeSpan, "[code]");
+    const assertions = assertionText(markdown);
     // Keep the original links with each assertion. Only clause boundaries outside
     // links, quotes and parentheses can start a different assertion.
     let start = 0;
@@ -231,7 +238,8 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const list = reportedMergeList.exec(clause)?.[1];
       const retraction = retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
-        const targets = retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references.length ? references : previous;
+        const targets = retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references;
+        if (!targets.length && followsPreviousClaim.test(clause)) targets.push(...previous);
         const localTargets = targets.filter((number) => pullEvidence(raw, repository, number, targets));
         for (const number of localTargets) {
           if (retraction) retractions.add(number);
@@ -378,13 +386,14 @@ function observedReferences(repository: string, lines: string[], activities: str
       }
     }
   }
-  const stateAssertions = activities.map((activity) => plain(activity.replace(codeSpan, "[code]").replace(quotedNote, "[quote]").replace(inlineLink, (_full, _label, href) => {
+  const stateAssertions = activities.map((activity) => plain(assertionText(activity).replace(inlineLink, (_full, _label, href) => {
     const reference = referenceAt(repository, href);
     if (!reference) return "[unverified link]";
     return (reference.kind === "issue" ? "issue #" : "PR #") + reference.number;
   }), Infinity)).flatMap((activity) => activity.split(/(?<=[.!?;]) +/))
-    .filter((clause) => !clause.endsWith("?") && !/\b(?:if|unless|when)\b/i.test(clause) && !exampleQualifier.test(clause))
-    .flatMap((clause) => clause.split(/(?<=,) +/));
+    .filter((clause) => !clause.endsWith("?"))
+    .flatMap((clause) => clause.split(nextStateClaim))
+    .filter((clause) => !/\b(?:if|unless|when)\b/i.test(clause) && !exampleQualifier.test(clause));
   for (const detail of stateAssertions) {
     for (const [, id] of detail.matchAll(/^draft (?:PR|pull request) #([1-9]\d*)\b/gi)) {
       const number = Number(id);
