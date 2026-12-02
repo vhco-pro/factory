@@ -1206,6 +1206,47 @@ test("a multiline code example leaves actual replies in their common channel", (
   }
 });
 
+test("passive grouped completions preserve each explicit PR source", () => {
+  const root = "https://github.com/example/work/pull/";
+  const doc = markdown.replace("PR #20 merged.", `[PR #41](${root}41#a) and [PR #42](${root}42#b) were merged. ` +
+    "PR #43 and PR #44 were delivered to the workstream.");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries.slice(1)).toMatchObject([
+    { id: "pr-41", title: "PR #41 merged", recordedAt: "2026-11-28T00:00:00.000Z", source: root + "41#a" },
+    { id: "pr-42", title: "PR #42 merged", recordedAt: "2026-11-28T00:00:00.000Z", source: root + "42#b" },
+    { id: "pr-43", title: "PR #43 delivered" }, { id: "pr-44", title: "PR #44 delivered" },
+  ]);
+});
+
+test("independent open and shorthand clauses both retract the prior merge", () => {
+  for (const second of ["PR #42 is still open", "#42 was never merged"]) {
+    const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+      "## Reports\n- 2026-11-26: The owner merged PR #41 and PR #42.\n- 2026-11-27: PR #42 was delivered.\n" +
+      `- 2026-11-28: Correction: PR #41 was never merged and ${second}.\n\n## Owner decisions`)
+      .replace("working | wait", "PR #41 is still open. PR #42 is still open. PR #43 is still open? | wait");
+    const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.deliveries).toMatchObject([{ id: "pr-42", title: "PR #42 delivered" }]);
+    expect(report.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 41, state: "open" }, { kind: "pull-request", number: 42, state: "open" },
+      { kind: "pull-request", number: 43, state: "unknown" },
+    ]));
+  }
+});
+
+test("quoted samples cannot supply a choice authorization", () => {
+  const doc = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.", '  A: Document the sample “A. Authorization: Example only”.',
+    "    Authorization: Update docs.", '    Reply in "Worker": "keep  now".',
+  ].join("\n"));
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.questions[2]).toMatchObject({ channel: "Worker", options: [
+    { label: "A", detail: 'Document the sample “A. Authorization: Example only”.', authorization: "Update docs", reply: "keep  now" },
+  ] });
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",

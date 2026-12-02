@@ -1,6 +1,8 @@
 type Choice = { label: string; detail: string; recommended?: boolean; authorization?: string; reply?: string; replyChannel?: string };
 
 export const codeSpan = /(?<!\x60)(\x60+)(?!\x60)(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))*?(?<!\x60)\1(?!\x60)/g;
+export const quotedNote = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
+const literalSpan = new RegExp(codeSpan.source + "|" + quotedNote.source, "g");
 const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+\*\*([^*\n]+)\*\*[ \t]*:?|([A-Z]|Narrow|Keep going|Replace|Park|Others):)/g;
 const replyField = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”|(?<delimiter>\x60+)(?!\x60)(?<code>[^\r\n]+?)(?<!\x60)\k<delimiter>(?!\x60))(?:\*\*)?\.?(?=[\s,;!?]|$)/gi;
 const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/gi;
@@ -28,8 +30,8 @@ function sentence(value: string) {
   return text ? text[0].toUpperCase() + text.slice(1) : "";
 }
 
-export function fieldsOutsideCode(detail: string, field: RegExp) {
-  const literals = [...detail.matchAll(codeSpan)];
+export function fieldsOutsideLiterals(detail: string, field: RegExp) {
+  const literals = [...detail.matchAll(literalSpan)];
   const scan = new RegExp(field);
   const fields: RegExpExecArray[] = [];
   for (let match = scan.exec(detail); match; match = scan.exec(detail)) {
@@ -42,7 +44,7 @@ export function fieldsOutsideCode(detail: string, field: RegExp) {
 }
 
 export function ledgerReplyFields(detail: string) {
-  return fieldsOutsideCode(detail, replyField);
+  return fieldsOutsideLiterals(detail, replyField);
 }
 
 export function decisionChoices(detail: string) {
@@ -58,7 +60,7 @@ export function decisionChoices(detail: string) {
   for (const field of replyFields.toReversed()) {
     body = body.slice(0, field.index) + " ".repeat(field[0].length) + body.slice(field.index + field[0].length);
   }
-  const literals = [...detail.matchAll(codeSpan)];
+  const literals = [...detail.matchAll(literalSpan)];
   const marks = [
     ...[...detail.matchAll(choiceMark)].map((match) => ({ match, recommendation: false })),
     ...[...detail.matchAll(recommendationMark)].map((match) => ({ match, recommendation: true })),
@@ -94,8 +96,8 @@ export function decisionChoices(detail: string) {
         }
       }
       if (reply) assigned.add(reply.start);
-      const authorization = (reply && fieldsOutsideCode(body.slice(start, reply.start), authorizationField)[0]) ??
-        fieldsOutsideCode(rawValue, authorizationField)[0];
+      const authorization = (reply && fieldsOutsideLiterals(body.slice(start, reply.start), authorizationField)[0]) ??
+        fieldsOutsideLiterals(rawValue, authorizationField)[0];
       const effect = authorization
         ? (rawValue.slice(0, authorization.index) + rawValue.slice(authorization.index + authorization[0].length)).trim()
         : value;

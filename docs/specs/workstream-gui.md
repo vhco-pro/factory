@@ -1082,6 +1082,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T60 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Preserve successive grouped merge corrections and find real authorization and reply fields after literal code examples (AC-01, AC-03, AC-09).
       Evidence: The three cases failed before the change. All 83 report and Markdown reader tests then passed, including a multiline code example and both grouped correction forms.
 
+- [x] T61 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Preserve passive grouped completions and explicit open corrections with shorthand PR numbers. Keep quoted authorization examples inside the choice text (AC-01, AC-03, AC-09).
+      Evidence: The three cases failed before the change. All 86 report and Markdown reader tests then passed, including explicit open predicates and preservation of the separately recorded delivery.
+
 ## Open Questions
 
 None.
