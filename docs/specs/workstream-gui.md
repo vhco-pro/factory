@@ -1038,6 +1038,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T56 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Preserve grouped and conjoined completions with their evidence, recognize both placements of a dated rehearsal correction, exclude unopened drafts, and scope inline authorization to the exact reply (AC-01, AC-03, AC-09).
       Evidence: The four new cases failed before the change. All 70 report and Markdown reader tests then passed.
 
+- [x] T57 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Bind bare-number completions in both conjunction orders, apply explicit draft predicates, and keep dated delivery retractions separate from merge facts (AC-01, AC-09).
+      Evidence: The three cases failed before the change, then all 73 report and Markdown reader tests passed.
+
 ## Open Questions
 
 None.

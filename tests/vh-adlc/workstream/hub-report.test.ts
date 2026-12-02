@@ -1039,6 +1039,39 @@ test("an inline authorization stops at its exact reply field", () => {
   ] });
 });
 
+test("conjoined actor-first deliveries allow bare pull request numbers", () => {
+  const root = "https://github.com/example/work/pull/";
+  const assertion = "PR #42 was merged";
+  const delivery = "the owner delivered #43 to the workstream";
+  for (const clauses of [[assertion, delivery], [delivery, assertion]]) {
+    const doc = markdown.replace("PR #20 merged.", clauses.join(" and ") + ".");
+    const { deliveries } = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(deliveries.map(({ title }: { title: string }) => title)).toEqual(["PR #24 merged", "PR #42 merged", "PR #43 delivered"]);
+    expect(deliveries.slice(1).map(({ source }: { source: string }) => source)).toEqual([root + "42", root + "43"]);
+  }
+});
+
+test("a draft label defers to the state actually asserted about the PR", () => {
+  const doc = markdown.replace("working | wait", "Draft PR #61. Draft PR #62 was closed. Draft PR #63 is planned for tomorrow. | wait");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 61, state: "draft" }, { kind: "pull-request", number: 62, state: "closed" },
+    { kind: "pull-request", number: 63, state: "unknown" },
+  ]));
+});
+
+test("a dated delivery retraction preserves an independent merge and removes the invalid delivery", () => {
+  const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    "## Reports\n- 2026-11-26: PR #42 was merged.\n- 2026-11-27: PR #42 was delivered. PR #43 was delivered.\n" +
+    "- 2026-11-28: Correction: PR #42 was never delivered. Correction: PR #43 was never delivered.\n\n## Owner decisions");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries).toMatchObject([{ id: "pr-42", title: "PR #42 merged" }]);
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 42, state: "merged" });
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",

@@ -213,13 +213,15 @@ const retractedMerge = new RegExp(
     String.raw`|^Correction:\s*(?:PR|pull request) #(\d+) (?:is|still|remains) open(?: \([^()]+\))?(?=$|[.;](?: |$))`,
   "i",
 );
+const retractedDelivery = /^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:never|not) delivered|(?:the )?(?:owner|orchestrator) (?:did not|never) deliver (?:PR )?#(\d+))\b/i;
 const stillOpen = /\b(?:still|remains) open\b/i;
 const quotedNote = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
 const reportPunctuation = new RegExp(inlineLink.source + "|" +
   String.raw`\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 const completionSubject = String.raw`(?:(?:PR|pull request) #\d+|\[(?:PR|pull request) #\d+\]\([^\s)]+\))`;
 const nextCompletion = new RegExp(String.raw`\s+and\s+(?=` + completionSubject + String.raw` (?:was )?(?:merged|delivered)\b` +
-  String.raw`|(?:(?:the )?(?:owner|orchestrator) )?(?:merged|delivered) ` + completionSubject + ")", "i");
+  String.raw`|(?:(?:the )?(?:owner|orchestrator) )?(?:merged|delivered) (?:` + completionSubject +
+  String.raw`|#\d+|\[#\d+\]\([^\s)]+\)))`, "i");
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "g");
 const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
 const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b`;
@@ -276,16 +278,18 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const mergeList = reportedMergeList.exec(clause)?.[1];
       const deliveryList = reportedDeliveryList.exec(clause)?.[1];
       const list = mergeList ?? deliveryList;
-      const retraction = retractedMerge.exec(clause);
+      const deliveryRetraction = retractedDelivery.exec(clause);
+      const retraction = deliveryRetraction ?? retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
+        const event = deliveryRetraction ? "delivered" : "merged";
         const followUp = followsPreviousClaim.test(clause);
         if (!retraction && !followUp && !stillOpen.test(clause)) continue;
         const targets = retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references;
         if (!targets.length && followUp) targets.push(...previous);
         const localTargets = targets.filter((number) => pullEvidence(raw, repository, number, targets));
         for (const number of localTargets) {
-          if (retraction) retractions.add(number);
-          events.get(number)?.delete("merged");
+          if (retraction) retractions.add(`${event}:${number}`);
+          events.get(number)?.delete(event);
         }
         if (references.length) previous = localTargets;
         continue;
@@ -309,7 +313,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
         if (source.localeCompare(existing.get(event) ?? "") > 0) existing.set(event, source);
         events.set(number, existing);
         verified.push(number);
-        if (event === "merged") retractions.delete(number);
+        retractions.delete(`${event}:${number}`);
       }
       if (verified.length) previous = verified;
       else if (claims.length) previous = [];
@@ -380,8 +384,8 @@ function recorded(entries: Map<string, string[]>, publishedAt: string, ledgerUrl
       const recordedAt = date.toISOString();
       const { claims, retractions: corrected } = localReport
         ? recordedPullRequests(note[2], repoUrl) : recordedPullRequests(detail);
-      for (const number of corrected) {
-        if (recordedAt > (retractions.get(number) ?? "")) retractions.set(number, recordedAt);
+      for (const claim of corrected) {
+        if (recordedAt > (retractions.get(claim) ?? "")) retractions.set(claim, recordedAt);
       }
       for (const { number, event, source = `${repoUrl}/pull/${number}` } of claims) {
         completions.push({ number, event, outcome: { id: "pr-" + number, kind: "built",
@@ -392,10 +396,8 @@ function recorded(entries: Map<string, string[]>, publishedAt: string, ledgerUrl
   const completed = new Map<string, Outcome>();
   const merged = new Set<string>();
   for (const { number, event, outcome } of completions) {
-    if (event === "merged") {
-      if ((retractions.get(number) ?? "") >= outcome.recordedAt) continue;
-      merged.add(number);
-    }
+    if ((retractions.get(`${event}:${number}`) ?? "") >= outcome.recordedAt) continue;
+    if (event === "merged") merged.add(number);
     const previous = completed.get(number);
     if (!previous) {
       completed.set(number, outcome);
@@ -440,12 +442,17 @@ function observedReferences(repository: string, lines: string[], activities: str
     return (reference.kind === "issue" ? "issue #" : "PR #") + reference.number;
   }), Infinity)).flatMap((activity) => activity.split(/(?<=[.!?;]) +/))
     .flatMap(stateClauses);
-  for (const detail of stateAssertions) {
-    const draftId = /^draft (?:PR|pull request) #([1-9]\d*)\b/i.exec(detail)?.[1];
-    if (draftId && !/\b(?:(?:never|not(?: yet)?)(?: been)?|(?:will|would|may|might|could) be|yet to be) (?:created|opened|filed|drafted)\b/i.test(detail)) {
-      const number = Number(draftId);
+  for (const assertion of stateAssertions) {
+    const draftId = /^draft (?:PR|pull request) #([1-9]\d*)\b/i.exec(assertion);
+    if (draftId) {
+      const predicate = assertion.slice(draftId[0].length).trim();
+      const notCurrent = /\b(?:(?:never|not(?: yet)?)(?: been)?|(?:will|would|may|might|could) be|yet to be) (?:created|opened|filed|drafted)\b/i.test(predicate) ||
+        /^(?:(?:is|was) )?(?:planned|scheduled|proposed|expected)\b/i.test(predicate);
+      const number = Number(draftId[1]);
+      if (notCurrent) continue;
       if (Number.isSafeInteger(number)) references.set(number, { kind: "pull-request", number, state: "draft" });
     }
+    const detail = draftId ? assertion.slice("draft ".length) : assertion;
     for (const [, prefix, id, label] of detail.matchAll(/^(?:(PR|pull request|issue) )?#([1-9]\d*) (?:(?:is|was|stays?|remains?) )?(open|closed|merged|draft)\b(?!\s+(?:if|when|later)\b)/gi)) {
       const number = Number(id);
       if (!Number.isSafeInteger(number)) continue;
