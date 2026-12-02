@@ -910,6 +910,38 @@ test("numbered choices retain their fields and exclude an indented code sibling"
   }
 });
 
+test("explicit not-verified and negated draft statements stay unrecorded", () => {
+  const doc = markdown.replace("PR #20 merged.", "PR #42 merged (not verified). PR #43 merged.")
+    .replace("working | wait", "Draft PR #41 was never created. PR #46 is open (not verified). PR #47 is closed. | wait");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries.map(({ id }: { id: string }) => id)).toEqual(["pr-24", "pr-43"]);
+  expect(report.references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 41, state: "unknown" }, { kind: "pull-request", number: 46, state: "unknown" },
+    { kind: "pull-request", number: 43, state: "merged" }, { kind: "pull-request", number: 47, state: "closed" },
+  ]));
+});
+
+test("actor-first reports retain unambiguous dated work completions", () => {
+  const doc = markdown.replace("PR #20 merged.", "The owner delivered PR #44 to the workstream. " +
+    "The owner merged PR #45 after the checks passed. The owner will deliver PR #46. " +
+    "The owner merged PR #47 (not verified).");
+  const { deliveries } = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(deliveries.map(({ title }: { title: string }) => title)).toEqual(["PR #24 merged", "PR #44 delivered", "PR #45 merged"]);
+  expect(deliveries[1]).toMatchObject({ recordedAt: "2026-11-28T00:00:00.000Z", source: "https://github.com/example/work/pull/44" });
+});
+
+test("indented question metadata reaches the target and revision fields", () => {
+  const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.", "    Target: PR #42.", "    Revision: a1b2c3d4.",
+    '  Reply in "Worker": "continue".',
+  ].join("\n"));
+  const report = prepared(body, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.questions[2]).toMatchObject({ reason: "Choose the next action.", target: "PR #42", targetRevision: "a1b2c3d4" });
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",

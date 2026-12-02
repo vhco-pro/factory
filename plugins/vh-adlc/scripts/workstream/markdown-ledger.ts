@@ -137,10 +137,10 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
     const replies = ledgerReplyFields(detail);
     const outsideReply = ({ index, 0: field }: RegExpExecArray) => replies.every((reply) =>
       index + field.length <= reply.index || index >= reply.index + reply[0].length);
-    const targetLine = [...detail.matchAll(/(?:^|\n|(?<=[.!?;]) +)(?:\*\*)?Target(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)(?:[.!;](?=\s|$)|(?=\n|$))/gi)]
+    const targetLine = [...detail.matchAll(/(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Target(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)(?:[.!;](?=\s|$)|(?=\n|$))/gi)]
       .find(outsideReply);
     const targetText = targetLine ? display(targetLine[1]) : "";
-    const revisionLine = [...detail.matchAll(/(?:^|\n|(?<=[.!?;]) +)(?:\*\*)?Revision(?:\*\*)?:(?:\*\*)?[ \t]*(?:\x60([^\x60\n]+)\x60|([A-Za-z0-9_/-]+))/gi)]
+    const revisionLine = [...detail.matchAll(/(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Revision(?:\*\*)?:(?:\*\*)?[ \t]*(?:\x60([^\x60\n]+)\x60|([A-Za-z0-9_/-]+))(?:[.!;](?=\s|$))?/gi)]
       .find(outsideReply);
     const pinnedTarget = /^(.*?) at (\x60?)([a-f0-9]{7,40})\2$/i.exec(targetText);
     const revision = plain(revisionLine?.[1] ?? revisionLine?.[2] ?? pinnedTarget?.[3] ?? "");
@@ -185,7 +185,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
 // A leading merge assertion may carry PR notes or group several completed PRs.
 const reportAnnotation = String.raw`(?: \([^()]+\))?`;
 const mergeReference = String.raw`(?:(?:PR|pull request) )?#\d+` + reportAnnotation;
-const mergeDestination = String.raw`(?: into [\w./-]+(?: after (?:the )?checks passed)?)?`;
+const mergeDestination = String.raw`(?: into [\w./-]+)?(?: after (?:the )?checks passed)?`;
 const reportedMergeList = new RegExp(
   String.raw`^(?:the )?(?:owner|orchestrator) merged (` + mergeReference +
     String.raw`(?:(?:, and |, | and )` + mergeReference + String.raw`)*)` + mergeDestination +
@@ -194,10 +194,10 @@ const reportedMergeList = new RegExp(
 );
 const reportedMerge = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?merged` + mergeDestination + reportAnnotation + String.raw`\.?$`, "i");
 const reportedDelivery = new RegExp(
-  String.raw`^(?:Delivered (?:(?:PR|pull request) )?#(\d+)|(?:PR|pull request) #(\d+) (?:was )?delivered)(?: to (?:the )?workstream)?` +
+  String.raw`^(?:(?:(?:the )?(?:owner|orchestrator) )?Delivered (?:(?:PR|pull request) )?#(\d+)|(?:PR|pull request) #(\d+) (?:was )?delivered)(?: to (?:the )?workstream)?` +
     reportAnnotation + String.raw`\.?$`, "i");
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
-const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated)`;
+const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated))`;
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const nonFactualQualifier = new RegExp(
   String.raw`\b(?:(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )(?:(?:an?|the) )?` + exampleEvent +
@@ -429,8 +429,9 @@ function observedReferences(repository: string, lines: string[], activities: str
   }), Infinity)).flatMap((activity) => activity.split(/(?<=[.!?;]) +/))
     .flatMap(stateClauses);
   for (const detail of stateAssertions) {
-    for (const [, id] of detail.matchAll(/^draft (?:PR|pull request) #([1-9]\d*)\b/gi)) {
-      const number = Number(id);
+    const draftId = /^draft (?:PR|pull request) #([1-9]\d*)\b/i.exec(detail)?.[1];
+    if (draftId && !/\b(?:never|not(?: yet)?) (?:created|opened|filed|drafted)\b/i.test(detail)) {
+      const number = Number(draftId);
       if (Number.isSafeInteger(number)) references.set(number, { kind: "pull-request", number, state: "draft" });
     }
     for (const [, prefix, id, label] of detail.matchAll(/^(?:(PR|pull request|issue) )?#([1-9]\d*) (?:(?:is|was|stays?|remains?) )?(open|closed|merged|draft)\b(?!\s+(?:if|when|later)\b)/gi)) {

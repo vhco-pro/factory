@@ -1002,6 +1002,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T52 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Preserve numbered choice fields and apply standalone and shared uncertainty markers to their own assertions (AC-01, AC-03, AC-09).
       Evidence: Both new cases failed before the change, then all 59 report and Markdown reader tests passed. A supplied observation still supplies the state for an otherwise unrecorded reference.
 
+- [x] T53 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Ignore negated drafts and explicit uncertainty, retain actor-first completions, and extract indented decision metadata (AC-01, AC-03, AC-09).
+      Evidence: The three cases failed before the change. They passed after the parser preserved dated source links and separated target and revision metadata from question context.
+
 ## Open Questions
 
 None.
