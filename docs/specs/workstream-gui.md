@@ -1016,6 +1016,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T54 `plugins/vh-adlc/scripts/workstream/hub-store.ts`, `tests/vh-adlc/workstream/hub-store.test.ts` - Keep a scoped historical publication receipt lookup read-only (AC-04, AC-06).
       Evidence: The new test reproduced a changed persisted clock sample on the current grant. After the fix, the earlier receipt remained retrievable and the exact state record stayed byte-identical. All 78 focused report, ledger and store tests passed with T53 and T54.
 
+- [x] T55 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Keep pending verification out of facts, preserve both explicit completions in a conjoined report, and retain emphasized revisions and standalone choice authorizations (AC-01, AC-03, AC-09).
+      Evidence: The four cases failed before the change. All 66 report and Markdown reader tests passed with the fixes.
+
 ## Open Questions
 
 None.

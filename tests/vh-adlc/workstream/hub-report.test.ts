@@ -942,6 +942,53 @@ test("indented question metadata reaches the target and revision fields", () => 
   expect(report.questions[2]).toMatchObject({ reason: "Choose the next action.", target: "PR #42", targetRevision: "a1b2c3d4" });
 });
 
+test("pending verification is context for both Reports and State", () => {
+  const doc = markdown.replace("PR #20 merged.", "PR #42 was merged (pending verification). PR #43 was merged.")
+    .replace("working | wait", "PR #46 is open (pending verification). PR #50 is open. PR #51 is open? | wait");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries.map(({ id }: { id: string }) => id)).toEqual(["pr-24", "pr-43"]);
+  expect(report.references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 46, state: "unknown" }, { kind: "pull-request", number: 50, state: "open" },
+    { kind: "pull-request", number: 51, state: "unknown" },
+  ]));
+});
+
+test("conjoined explicit completions keep separate PR evidence", () => {
+  const first = "https://github.com/example/work/pull/43#a";
+  const second = "https://github.com/example/work/pull/44#b";
+  const doc = markdown.replace("PR #20 merged.", `[PR #43](${first}) was merged and [PR #44](${second}) was delivered to the workstream. ` +
+    "PR #45 was merged and PR #46 was delivered (both were unverified).");
+  const { deliveries } = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(deliveries.map(({ title }: { title: string }) => title)).toEqual(["PR #24 merged", "PR #43 merged", "PR #44 delivered"]);
+  expect(deliveries.slice(1).map(({ source }: { source: string }) => source)).toEqual([first, second]);
+});
+
+test("an emphasized revision reaches the decision field without its Markdown delimiters", () => {
+  const doc = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.", "    Revision: **a1b2c3d4**.", '  Reply in "Worker": "continue".',
+  ].join("\n"));
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.questions[2]).toMatchObject({ reason: "Choose the next action.", targetRevision: "a1b2c3d4" });
+});
+
+test("authorization remains distinct when choice prose follows the exact reply", () => {
+  const doc = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.", "  A: Review the change.", "    Authorization: Review only.",
+    '    Reply in "Reviewer": "review  again".', "    Wait for the next local run.",
+    '  B: Park the work. Reply in "Owner": "park".',
+  ].join("\n"));
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.questions[2]).toMatchObject({ channel: null, options: [
+    { label: "A", detail: "Review the change. Wait for the next local run.", authorization: "Review only",
+      reply: "review  again", replyChannel: "Reviewer" },
+    { label: "B", detail: "Park the work.", reply: "park", replyChannel: "Owner" },
+  ] });
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",

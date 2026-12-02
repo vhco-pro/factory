@@ -2,7 +2,7 @@ type Choice = { label: string; detail: string; recommended?: boolean; authorizat
 
 const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+\*\*([^*\n]+)\*\*[ \t]*:?|([A-Z]|Narrow|Keep going|Replace|Park|Others):)/g;
 const replyField = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”|(?<delimiter>\x60+)(?!\x60)(?<code>[^\r\n]+?)(?<!\x60)\k<delimiter>(?!\x60))(?:\*\*)?\.?(?=[\s,;!?]|$)/gi;
-const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*$/i;
+const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/i;
 const recommendationMark = /(?:\*\*)?\bRecommendation(?:\*\*)?:(?:\*\*)?/gi;
 
 function alternatives(text: string) {
@@ -74,8 +74,11 @@ export function decisionChoices(detail: string) {
       }
       if (reply) assigned.add(reply.start);
       const authorization = authorizationField.exec(value);
+      const effect = authorization
+        ? (value.slice(0, authorization.index) + value.slice(authorization.index + authorization[0].length)).trim()
+        : value;
       if (label && (value || reply)) choices.push({
-        label, detail: authorization ? value.slice(0, authorization.index).trim() : value,
+        label, detail: effect,
         ...(authorization ? { authorization: authorization[1].trim() } : {}),
         ...(reply ? replyDetails(reply) : {}),
       });

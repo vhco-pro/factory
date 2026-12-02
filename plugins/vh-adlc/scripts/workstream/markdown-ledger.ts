@@ -140,10 +140,10 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
     const targetLine = [...detail.matchAll(/(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Target(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)(?:[.!;](?=\s|$)|(?=\n|$))/gi)]
       .find(outsideReply);
     const targetText = targetLine ? display(targetLine[1]) : "";
-    const revisionLine = [...detail.matchAll(/(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Revision(?:\*\*)?:(?:\*\*)?[ \t]*(?:\x60([^\x60\n]+)\x60|([A-Za-z0-9_/-]+))(?:[.!;](?=\s|$))?/gi)]
+    const revisionLine = [...detail.matchAll(/(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Revision(?:\*\*)?:(?:\*\*)?[ \t]*(?:\x60(?<code>[^\x60\n]+)\x60|(?<emphasis>\*{1,2}|_{1,2})(?<emphasized>[A-Za-z0-9_/-]+?)\k<emphasis>|(?<plain>[A-Za-z0-9_/-]+))(?:[.!;](?=\s|$))?/gi)]
       .find(outsideReply);
     const pinnedTarget = /^(.*?) at (\x60?)([a-f0-9]{7,40})\2$/i.exec(targetText);
-    const revision = plain(revisionLine?.[1] ?? revisionLine?.[2] ?? pinnedTarget?.[3] ?? "");
+    const revision = plain(revisionLine?.groups?.code ?? revisionLine?.groups?.emphasized ?? revisionLine?.groups?.plain ?? pinnedTarget?.[3] ?? "");
     let questionText = detail;
     for (const field of [targetLine, revisionLine].filter((match) => match !== undefined).sort((a, b) => b.index - a.index)) {
       questionText = questionText.slice(0, field.index) + "\n" + questionText.slice(field.index + field[0].length);
@@ -197,7 +197,7 @@ const reportedDelivery = new RegExp(
   String.raw`^(?:(?:(?:the )?(?:owner|orchestrator) )?Delivered (?:(?:PR|pull request) )?#(\d+)|(?:PR|pull request) #(\d+) (?:was )?delivered)(?: to (?:the )?workstream)?` +
     reportAnnotation + String.raw`\.?$`, "i");
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
-const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated))`;
+const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|(?:pending|awaiting) (?:verification|confirmation|validation))`;
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const nonFactualQualifier = new RegExp(
   String.raw`\b(?:(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )(?:(?:an?|the) )?` + exampleEvent +
@@ -216,6 +216,7 @@ const stillOpen = /\b(?:still|remains) open\b/i;
 const quotedNote = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
 const reportPunctuation = new RegExp(inlineLink.source + "|" +
   String.raw`\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
+const nextCompletion = /\s+and\s+(?=(?:(?:PR|pull request) #\d+|\[(?:PR|pull request) #\d+\]\([^\s)]+\)) (?:was )?(?:merged|delivered)\b)/i;
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "g");
 const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
 const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b`;
@@ -261,11 +262,15 @@ function recordedPullRequests(markdown: string, repository?: string) {
     const events = new Map<string, Map<string, string>>();
     const retractions = new Set<string>();
     let previous: string[] = [];
-    for (const raw of clauses) {
+    const completions = clauses.flatMap((raw) => {
+      const clause = plain(raw, Infinity);
+      if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalState.test(clause))) return [];
+      return raw.split(nextCompletion);
+    });
+    for (const raw of completions) {
       const clause = plain(raw, Infinity);
       const references = [...clause.matchAll(/#(\d+)/g)].map((match) => match[1]);
       const list = reportedMergeList.exec(clause)?.[1];
-      if (list && sharedQualifier.test(list) && nonFactualQualifier.test(list)) continue;
       const retraction = retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
         const followUp = followsPreviousClaim.test(clause);
