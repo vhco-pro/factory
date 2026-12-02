@@ -208,7 +208,21 @@ const reportPunctuation = new RegExp(inlineLink.source + "|" +
   String.raw`\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "g");
 const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
-const nextStateClaim = /(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b)/i;
+const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b`;
+const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should|can) +`;
+const stateClaimAtStart = new RegExp("^" + stateItem, "i");
+const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
+const nextStateClaim = new RegExp(String.raw`(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` + questionVerb +
+  ")?" + stateItem + ")", "i");
+const conditionalState = /\b(?:if|unless|when)\b/i;
+
+function stateClauses(sentence: string) {
+  const clauses = sentence.split(nextStateClaim);
+  const [first] = clauses;
+  if (!stateClaimAtStart.test(first) && (conditionalState.test(first) || exampleQualifier.test(first))) return [];
+  if (sentence.endsWith("?") && !stateQuestionAtStart.test(clauses.at(-1)!)) return [];
+  return clauses.filter((clause) => !clause.endsWith("?") && !conditionalState.test(clause) && !exampleQualifier.test(clause));
+}
 
 function assertionText(markdown: string) {
   return markdown.replace(codeSpan, "[code]").replace(linkOrQuote, (token, _label, _href, quote) => quote ? "[quote]" : token);
@@ -238,13 +252,14 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const list = reportedMergeList.exec(clause)?.[1];
       const retraction = retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
+        const followUp = followsPreviousClaim.test(clause);
+        if (!retraction && !followUp && !stillOpen.test(clause)) continue;
         const targets = retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references;
-        if (!targets.length && followsPreviousClaim.test(clause)) targets.push(...previous);
+        if (!targets.length && followUp) targets.push(...previous);
         const localTargets = targets.filter((number) => pullEvidence(raw, repository, number, targets));
         for (const number of localTargets) {
           if (retraction) retractions.add(number);
-          if (retraction || stillOpen.test(clause)) events.get(number)?.delete("merged");
-          else events.delete(number);
+          events.get(number)?.delete("merged");
         }
         if (references.length) previous = localTargets;
         continue;
@@ -391,9 +406,7 @@ function observedReferences(repository: string, lines: string[], activities: str
     if (!reference) return "[unverified link]";
     return (reference.kind === "issue" ? "issue #" : "PR #") + reference.number;
   }), Infinity)).flatMap((activity) => activity.split(/(?<=[.!?;]) +/))
-    .filter((clause) => !clause.endsWith("?"))
-    .flatMap((clause) => clause.split(nextStateClaim))
-    .filter((clause) => !/\b(?:if|unless|when)\b/i.test(clause) && !exampleQualifier.test(clause));
+    .flatMap(stateClauses);
   for (const detail of stateAssertions) {
     for (const [, id] of detail.matchAll(/^draft (?:PR|pull request) #([1-9]\d*)\b/gi)) {
       const number = Number(id);

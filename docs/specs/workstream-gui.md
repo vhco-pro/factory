@@ -958,6 +958,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T48 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Protect quoted report text from correction inference and scope each State qualifier to its own factual assertion (AC-01, AC-09).
       Evidence: Both new cases failed before the change, then all 48 report and Markdown reader tests passed. A quoted rehearsal leaves the completed merge intact. Both State clause orders retain the actual open status and the conditional and rehearsal states stay unknown.
 
+- [x] T49 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Retain a recorded delivery alongside a later rehearsal, preserve shared State conditions, and keep a factual assertion next to a separate question (AC-01, AC-09).
+      Evidence: Both new cases failed before the change, then all 50 report and Markdown reader tests passed.
+
 ## Open Questions
 
 None.

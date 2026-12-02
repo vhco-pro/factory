@@ -744,6 +744,31 @@ test("State rehearsal qualifiers apply only to their own comma-separated asserti
   }
 });
 
+test("a report about a rehearsal leaves the PR's separate delivery intact", () => {
+  const doc = markdown.replace("PR #20 merged.", "PR #41 was delivered. PR #41 was merged (dry run).");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-41", title: "PR #41 delivered" }));
+  expect(report.references).not.toContainEqual({ kind: "pull-request", number: 41, state: "merged" });
+});
+
+test("shared State qualifiers and separate questions retain their scopes", () => {
+  const cases = [
+    ["If the owner approves, PR #41 stays open and PR #42 is closed.", "unknown", "unknown"],
+    ["For the rehearsal, PR #41 was merged, PR #42 was closed.", "unknown", "unknown"],
+    ["PR #41 is open, and is PR #42 closed?", "open", "unknown"],
+    ["PR #41 is open, correct? PR #42 is closed, if approved.", "unknown", "unknown"],
+  ];
+  for (const [state, first, second] of cases) {
+    const doc = markdown.replace("working | wait", `${state} | wait`);
+    const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 41, state: first }, { kind: "pull-request", number: 42, state: second },
+    ]));
+  }
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",
