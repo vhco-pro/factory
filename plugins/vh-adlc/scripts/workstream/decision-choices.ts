@@ -1,6 +1,6 @@
 type Choice = { label: string; detail: string; recommended?: boolean; authorization?: string; reply?: string; replyChannel?: string };
 
-const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*]|\d+[.)]) \*\*([^*\n]+)\*\*[ \t]*:?|([A-Z]|Narrow|Keep going|Replace|Park|Others):)/g;
+const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+\*\*([^*\n]+)\*\*[ \t]*:?|([A-Z]|Narrow|Keep going|Replace|Park|Others):)/g;
 const replyField = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”|(?<delimiter>\x60+)(?!\x60)(?<code>[^\r\n]+?)(?<!\x60)\k<delimiter>(?!\x60))(?:\*\*)?\.?(?=[\s,;!?]|$)/gi;
 const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*$/i;
 const recommendationMark = /(?:\*\*)?\bRecommendation(?:\*\*)?:(?:\*\*)?/gi;

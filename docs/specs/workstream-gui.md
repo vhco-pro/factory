@@ -991,6 +991,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T51 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Keep explicitly unchecked claims out of inferred GitHub state and deliveries, and retain valid nested choice bullets with their authorizations, replies and destinations (AC-01, AC-03, AC-09).
       Evidence: Both new cases failed before the change, then all 57 report and Markdown reader tests passed.
 
+- [x] T52 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Preserve numbered choice fields and apply standalone and shared uncertainty markers to their own assertions (AC-01, AC-03, AC-09).
+      Evidence: Both new cases failed before the change, then all 59 report and Markdown reader tests passed. A supplied observation still supplies the state for an otherwise unrecorded reference.
+
 ## Open Questions
 
 None.

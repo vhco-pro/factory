@@ -115,13 +115,14 @@ function listItems(lines: string[]) {
     while (contentIndents.length && indent < contentIndents.at(-1)!) contentIndents.pop();
     const parentIndent = contentIndents.at(-1) ?? 0;
     if (indent >= parentIndent + 4) continue;
-    const bullet = /^[-*] (.+)$/.exec(line.trimStart());
+    const bullet = /^([-*+]|\d{1,9}[.)])( +)(\S.*)$/.exec(line.trimStart());
     if (contentIndents.length) {
       items[items.length - 1] += "\n" + line.slice(Math.min(contentIndents[0], whitespace.length)).trimEnd();
-      if (bullet) contentIndents.push(indent + 2);
     } else if (bullet) {
-      contentIndents.push(indent + 2);
-      items.push(bullet[1]);
+      items.push(bullet[3]);
+    }
+    if (bullet) {
+      contentIndents.push(indent + bullet[1].length + bullet[2].length);
     }
   }
   return items;
@@ -196,11 +197,14 @@ const reportedDelivery = new RegExp(
   String.raw`^(?:Delivered (?:(?:PR|pull request) )?#(\d+)|(?:PR|pull request) #(\d+) (?:was )?delivered)(?: to (?:the )?workstream)?` +
     reportAnnotation + String.raw`\.?$`, "i");
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
+const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated)`;
+const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const nonFactualQualifier = new RegExp(
   String.raw`\b(?:(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )(?:(?:an?|the) )?` + exampleEvent +
     String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*` +
     String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)` +
-    String.raw`|\b(?:unchecked|unverified|unconfirmed|unsubstantiated) (?:claim|assertion|report|status)\b`, "i");
+    String.raw`|\b` + uncertainty + " " + reportNoun + String.raw`\b|\(\s*(?:(?:all|both)(?: (?:are|were))? )?` +
+    uncertainty + "(?: " + reportNoun + String.raw`)?\s*\)`, "i");
 const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:(?:never|not) merged\b|merged (?:only|just) (?:in|for) (?:(?:an?|the) )?` +
@@ -221,7 +225,8 @@ const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
 const nextStateClaim = new RegExp(String.raw`(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` + questionVerb +
   ")?" + stateItem + ")", "i");
 const conditionalState = /\b(?:if|unless|when)\b/i;
-const sharedStateQualifier = /\b(?:both|all)(?: (?:only|just))? (?:if|unless|when|in|for)\b/i;
+const sharedQualifier = new RegExp(String.raw`\b(?:both|all)(?:(?: (?:only|just))? (?:if|unless|when|in|for)| (?:are |were )?` +
+  uncertainty + String.raw`)\b`, "i");
 
 function stateClauses(sentence: string) {
   const clauses = sentence.split(nextStateClaim);
@@ -230,7 +235,7 @@ function stateClauses(sentence: string) {
   if (!stateClaimAtStart.test(first) && (conditionalState.test(first) || nonFactualQualifier.test(first))) return [];
   if (sentence.endsWith("?") && !stateQuestionAtStart.test(last)) return [];
   const joinedByAnd = /\band +$/i.test(sentence.slice(0, sentence.length - last.length));
-  if (clauses.length > 1 && (sharedStateQualifier.test(last) || joinedByAnd && conditionalState.test(last))) return [];
+  if (clauses.length > 1 && (sharedQualifier.test(last) || joinedByAnd && conditionalState.test(last))) return [];
   return clauses.filter((clause) => !clause.endsWith("?") && !conditionalState.test(clause) && !nonFactualQualifier.test(clause));
 }
 
@@ -260,6 +265,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const clause = plain(raw, Infinity);
       const references = [...clause.matchAll(/#(\d+)/g)].map((match) => match[1]);
       const list = reportedMergeList.exec(clause)?.[1];
+      if (list && sharedQualifier.test(list) && nonFactualQualifier.test(list)) continue;
       const retraction = retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
         const followUp = followsPreviousClaim.test(clause);
