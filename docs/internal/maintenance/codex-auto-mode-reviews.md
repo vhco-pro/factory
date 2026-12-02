@@ -251,3 +251,14 @@ In a fresh Auto session, run the literal absolute launcher command with
 target commit and attested model. Record the returned criterion records
 verbatim and verify them with `vh-adlc review check`. Keep open rehearsals and
 criteria visible in the spec.
+
+## After a Codex plugin update
+
+The launchers pin the trusted Codex plugin directory and a digest of its
+scripts, agent instructions and manifests. When the old pinned plugin is
+removed, the saved rule still matches and the trusted launcher refuses the
+review. Inspect the new Codex plugin files before updating its path and digest
+in the affected launchers. Check the pinned binary and documentation revision
+again. The Claude plugin cache has its own version and does not supply these
+paths. Repeat the fresh Auto-mode checks with a known commit while keeping
+vh-adlc's reviewer Seatbelt profile enabled.
