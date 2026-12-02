@@ -476,11 +476,12 @@ function workstreamSections(body: string) {
 function observedReferences(repository: string, lines: string[], activities: string[], merged: Set<string>) {
   const references = new Map<number, ForgeReference>();
   const states = new Map<number, Set<ForgeReference["state"]>>();
-  function recordState(number: number, kind: ForgeReference["kind"], state: ForgeReference["state"]) {
+  function recordState(reference: ForgeReference) {
+    const { number, kind, state } = reference;
     const recorded = states.get(number) ?? new Set();
     recorded.add(state);
     states.set(number, recorded);
-    references.set(number, { number, kind, state: recorded.size === 1 ? state : "unknown" });
+    references.set(number, recorded.size === 1 ? reference : { number, kind, state: "unknown" });
   }
   const fields = lines.filter((line) => /^\s*\|.*\|\s*$/.test(line)).slice(2).flatMap(cells);
   for (const field of fields) {
@@ -514,7 +515,7 @@ function observedReferences(repository: string, lines: string[], activities: str
     const stated = statedState.exec(detail);
     if (!stated) {
       const number = Number(draftId?.[1]);
-      if (Number.isSafeInteger(number)) recordState(number, "pull-request", "draft");
+      if (Number.isSafeInteger(number)) recordState({ number, kind: "pull-request", state: "draft" });
       continue;
     }
     const subjects = [...stated[1].matchAll(/(?:(PR|pull request|issue) )?#([1-9]\d*)/gi)];
@@ -526,15 +527,15 @@ function observedReferences(repository: string, lines: string[], activities: str
       const number = Number(id);
       if (!Number.isSafeInteger(number)) continue;
       const kind = prefix ? (prefix.toLowerCase() === "issue" ? "issue" : "pull-request") : references.get(number)?.kind ?? groupKind;
-      if (kind === "issue" && (state === "open" || state === "closed")) recordState(number, kind, state);
+      if (kind === "issue" && (state === "open" || state === "closed")) recordState({ number, kind, state });
       if (kind === "pull-request" && (state === "open" || state === "closed" || state === "merged" || state === "draft")) {
-        recordState(number, kind, state);
+        recordState({ number, kind, state });
       }
     }
   }
   for (const id of merged) {
     const number = Number(id);
-    if (Number.isSafeInteger(number) && number > 0) recordState(number, "pull-request", "merged");
+    if (Number.isSafeInteger(number) && number > 0) recordState({ number, kind: "pull-request", state: "merged" });
   }
   return references;
 }
