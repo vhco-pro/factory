@@ -213,7 +213,7 @@ const nonFactualQualifier = new RegExp(
     String.raw`|\b` + uncertainty + " " + reportNoun + String.raw`\b|\(\s*(?:(?:all|both)(?: (?:are|were))? )?` +
     uncertainty + "(?: " + reportNoun + String.raw`)?\s*\)`, "i");
 const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
-const openPredicate = String.raw`(?:is (?:still |now |currently )?|still |remains )open`;
+const openPredicate = String.raw`(?:(?:is|are) (?:still |now |currently )?|still |remains? )open`;
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(` + completionList +
     String.raw`) (?:(?:was|were) )?(?:(?:only|just) merged|merged (?:only|just)) (?:in|for) (?:(?:an?|the) )?` + exampleEvent +
@@ -237,6 +237,10 @@ const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")
 const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
 const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b`;
 const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should|can) +`;
+const stateSubjectList = stateItem + String.raw`(?:(?:, and |, | and )` + stateItem + String.raw`)*`;
+const stateSubjectsOnly = new RegExp("^" + stateSubjectList + "$", "i");
+const statedState = new RegExp("^(" + stateSubjectList + String.raw`) (?:(?:has been|have been|had been|is|are|was|were|stays?|remains?) )?` +
+  String.raw`(?:(?:now|already|currently|still) )?(open|closed|merged|draft)\b(?!\s+(?:if|when|later)\b)`, "i");
 const stateClaimAtStart = new RegExp("^" + stateItem, "i");
 const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
 const nextStateClaim = new RegExp(String.raw`(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` + questionVerb +
@@ -245,8 +249,19 @@ const conditionalState = /\b(?:if|unless|when)\b/i;
 const sharedQualifier = new RegExp(String.raw`\b(?:both|all)(?:(?: (?:only|just))? (?:if|unless|when|in|for)| (?:are |were )?` +
   uncertainty + String.raw`)\b`, "i");
 
+function conjoinedClauses(sentence: string, separator: RegExp, subjectsOnly: RegExp) {
+  const clauses: string[] = [];
+  for (const fragment of sentence.split(separator)) {
+    const previous = clauses.at(-1);
+    if (previous !== undefined && subjectsOnly.test(plain(previous, Infinity))) {
+      clauses[clauses.length - 1] = previous + " and " + fragment;
+    } else clauses.push(fragment);
+  }
+  return clauses;
+}
+
 function stateClauses(sentence: string) {
-  const clauses = sentence.split(nextStateClaim);
+  const clauses = conjoinedClauses(sentence, nextStateClaim, stateSubjectsOnly);
   const [first] = clauses;
   const last = clauses.at(-1)!;
   if (!stateClaimAtStart.test(first) && (conditionalState.test(first) || nonFactualQualifier.test(first))) return [];
@@ -266,14 +281,22 @@ function recordedPullRequests(markdown: string, repository?: string) {
     // Keep the original links with each assertion. Only clause boundaries outside
     // links, quotes and parentheses can start a different assertion.
     let start = 0;
+    let correctionContinues = false;
     const clauses: string[] = [];
+    const addClause = (raw: string, boundary?: string) => {
+      const clause = plain(raw, Infinity);
+      if (boundary !== "?") {
+        clauses.push(correctionContinues && standaloneOpen.test(clause) ? "Correction: " + raw.trimStart() : raw);
+      }
+      correctionContinues = boundary === ";" && (correctionContinues || /^Correction:\s*/i.test(clause));
+    };
     for (const match of assertions.matchAll(reportPunctuation)) {
       const boundary = match.groups?.boundary;
       if (!boundary) continue;
-      if (boundary !== "?") clauses.push(assertions.slice(start, match.index));
+      addClause(assertions.slice(start, match.index), boundary);
       start = match.index + boundary.length;
     }
-    clauses.push(assertions.slice(start));
+    addClause(assertions.slice(start));
 
     const events = new Map<string, Map<string, string>>();
     const retractions = new Set<string>();
@@ -281,13 +304,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
     const completions = clauses.flatMap((raw) => {
       const clause = plain(raw, Infinity);
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalState.test(clause))) return [];
-      const parts: string[] = [];
-      for (const fragment of raw.split(nextCompletion)) {
-        const previous = parts.at(-1);
-        if (previous !== undefined && completionSubjectsOnly.test(plain(previous, Infinity))) {
-          parts[parts.length - 1] = previous + " and " + fragment;
-        } else parts.push(fragment);
-      }
+      const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly);
       return /^Correction:\s*/i.test(clause)
         ? parts.map((part, index) => index > 0 && standaloneOpen.test(plain(part, Infinity)) ? "Correction: " + part : part)
         : parts;
@@ -475,11 +492,17 @@ function observedReferences(repository: string, lines: string[], activities: str
       if (Number.isSafeInteger(number)) references.set(number, { kind: "pull-request", number, state: "draft" });
     }
     const detail = draftId ? assertion.slice("draft ".length) : assertion;
-    for (const [, prefix, id, label] of detail.matchAll(/^(?:(PR|pull request|issue) )?#([1-9]\d*) (?:(?:has been|have been|had been|is|was|stays?|remains?) )?(?:(?:now|already|currently|still) )?(open|closed|merged|draft)\b(?!\s+(?:if|when|later)\b)/gi)) {
+    const stated = statedState.exec(detail);
+    if (!stated) continue;
+    const subjects = [...stated[1].matchAll(/(?:(PR|pull request|issue) )?#([1-9]\d*)/gi)];
+    const namedKinds = new Set(subjects.flatMap(([, prefix]) => prefix
+      ? [prefix.toLowerCase() === "issue" ? "issue" as const : "pull-request" as const] : []));
+    const groupKind = namedKinds.size === 1 ? [...namedKinds][0] : undefined;
+    const state = stated[2].toLowerCase();
+    for (const [, prefix, id] of subjects) {
       const number = Number(id);
       if (!Number.isSafeInteger(number)) continue;
-      const state = label.toLowerCase();
-      const kind = prefix ? (prefix.toLowerCase() === "issue" ? "issue" : "pull-request") : references.get(number)?.kind;
+      const kind = prefix ? (prefix.toLowerCase() === "issue" ? "issue" : "pull-request") : references.get(number)?.kind ?? groupKind;
       if (kind === "issue" && (state === "open" || state === "closed")) references.set(number, { kind, number, state });
       if (kind === "pull-request" && (state === "open" || state === "closed" || state === "merged" || state === "draft")) {
         references.set(number, { kind, number, state });

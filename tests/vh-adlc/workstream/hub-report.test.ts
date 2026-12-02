@@ -1247,6 +1247,44 @@ test("quoted samples cannot supply a choice authorization", () => {
   ] });
 });
 
+test("plural and semicolon-delimited open corrections retract only the intended merges", () => {
+  for (const correction of ["Correction: PR #41 and PR #42 are still open.",
+    "Correction: PR #41 is still open; PR #42 is still open.", "Correction: PR #41 is still open and PR #42 is still open."]) {
+    const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+      "## Reports\n- 2026-11-26: The owner merged PR #41 and PR #42.\n- 2026-11-27: PR #41 was delivered.\n" +
+      `- 2026-11-28: ${correction}\n\n## Owner decisions`)
+      .replace("working | wait", "PR #41 is open. PR #42 is open. | wait");
+    const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.deliveries).toMatchObject([{ id: "pr-41", title: "PR #41 delivered" }]);
+    expect(report.references).toEqual(expect.arrayContaining([41, 42].map((number) => ({ kind: "pull-request", number, state: "open" }))));
+  }
+});
+
+test("word apostrophes do not terminate a quoted choice example", () => {
+  for (const [open, apostrophe, close] of [["'", "'", "'"], ["‘", "’", "’"]]) {
+    const example = `${open}Use the owner${apostrophe}s input. Authorization: Illustrate only${close}`;
+    const doc = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+      "**Which next step?** Choose the next action.", `  A: Document the sample ${example}.`,
+      "    Authorization: Update docs.", '    Reply in "Worker": "keep  now".',
+    ].join("\n"));
+    const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.questions[2]).toMatchObject({ channel: "Worker", options: [
+      { label: "A", detail: `Document the sample ${example}.`, authorization: "Update docs", reply: "keep  now" },
+    ] });
+  }
+});
+
+test("State predicates apply to all subjects while questions and conditionals stay unknown", () => {
+  const doc = markdown.replace("working | wait", "PR #77 and PR #78 are open. PR #79 and PR #80 are closed if approved. " +
+    "PR #81 and PR #82 are open? | wait");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.references).toEqual(expect.arrayContaining([77, 78, 79, 80, 81, 82].map((number) =>
+    ({ kind: "pull-request", number, state: number < 79 ? "open" : "unknown" }))));
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",
