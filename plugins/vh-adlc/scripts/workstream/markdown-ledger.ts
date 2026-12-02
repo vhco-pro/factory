@@ -107,20 +107,22 @@ function workItems(lines: string[], repository?: string) {
 
 function listItems(lines: string[]) {
   const items: string[] = [];
-  let continuationIndent = Infinity;
+  const contentIndents: number[] = [];
   for (const line of lines) {
     if (!line.trim()) continue;
     const whitespace = /^[ \t]*/.exec(line)![0];
     const indent = whitespace.replaceAll("\t", "    ").length;
-    const codeIndent = continuationIndent === Infinity ? 4 : continuationIndent + 4;
-    if (indent >= codeIndent) continue;
-    if (indent >= continuationIndent) {
-      items[items.length - 1] += "\n" + line.slice(Math.min(continuationIndent, whitespace.length)).trimEnd();
-      continue;
-    }
+    while (contentIndents.length && indent < contentIndents.at(-1)!) contentIndents.pop();
+    const parentIndent = contentIndents.at(-1) ?? 0;
+    if (indent >= parentIndent + 4) continue;
     const bullet = /^[-*] (.+)$/.exec(line.trimStart());
-    continuationIndent = bullet ? indent + 2 : Infinity;
-    if (bullet) items.push(bullet[1]);
+    if (contentIndents.length) {
+      items[items.length - 1] += "\n" + line.slice(Math.min(contentIndents[0], whitespace.length)).trimEnd();
+      if (bullet) contentIndents.push(indent + 2);
+    } else if (bullet) {
+      contentIndents.push(indent + 2);
+      items.push(bullet[1]);
+    }
   }
   return items;
 }
@@ -194,11 +196,12 @@ const reportedDelivery = new RegExp(
   String.raw`^(?:Delivered (?:(?:PR|pull request) )?#(\d+)|(?:PR|pull request) #(\d+) (?:was )?delivered)(?: to (?:the )?workstream)?` +
     reportAnnotation + String.raw`\.?$`, "i");
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
-const exampleQualifier = new RegExp(
+const nonFactualQualifier = new RegExp(
   String.raw`\b(?:(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )(?:(?:an?|the) )?` + exampleEvent +
     String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*` +
-    String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)`, "i");
-const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + exampleQualifier.source, "i");
+    String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)` +
+    String.raw`|\b(?:unchecked|unverified|unconfirmed|unsubstantiated) (?:claim|assertion|report|status)\b`, "i");
+const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:(?:never|not) merged\b|merged (?:only|just) (?:in|for) (?:(?:an?|the) )?` +
     exampleEvent + String.raw`\b)|(?:the )?(?:owner|orchestrator) (?:did not|never) merge (?:PR )?#(\d+)\b)` +
@@ -224,11 +227,11 @@ function stateClauses(sentence: string) {
   const clauses = sentence.split(nextStateClaim);
   const [first] = clauses;
   const last = clauses.at(-1)!;
-  if (!stateClaimAtStart.test(first) && (conditionalState.test(first) || exampleQualifier.test(first))) return [];
+  if (!stateClaimAtStart.test(first) && (conditionalState.test(first) || nonFactualQualifier.test(first))) return [];
   if (sentence.endsWith("?") && !stateQuestionAtStart.test(last)) return [];
   const joinedByAnd = /\band +$/i.test(sentence.slice(0, sentence.length - last.length));
   if (clauses.length > 1 && (sharedStateQualifier.test(last) || joinedByAnd && conditionalState.test(last))) return [];
-  return clauses.filter((clause) => !clause.endsWith("?") && !conditionalState.test(clause) && !exampleQualifier.test(clause));
+  return clauses.filter((clause) => !clause.endsWith("?") && !conditionalState.test(clause) && !nonFactualQualifier.test(clause));
 }
 
 function assertionText(markdown: string) {
@@ -276,7 +279,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const reported = reportedDelivery.exec(clause);
       const delivery = reported?.[1] ?? reported?.[2];
       const grouped = list ? [...list.matchAll(/#(\d+)(?: \([^()]*\))?/g)] : [];
-      const merges = list ? grouped.filter(([item]) => !exampleQualifier.test(item)).map((match) => match[1]) : merge ? [merge] : [];
+      const merges = list ? grouped.filter(([item]) => !nonFactualQualifier.test(item)).map((match) => match[1]) : merge ? [merge] : [];
       const claims = merges.map((number) => ({ number, event: "merged" }));
       if (delivery) claims.push({ number: delivery, event: "delivered" });
       const targets = list ? grouped.map((match) => match[1]) : claims.map(({ number }) => number);

@@ -980,6 +980,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T50 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Ignore indented code blocks, apply dated open corrections, bind inline replies to their choice, keep shared State conditions and retain unretracted merge evidence independently of the latest display delivery (AC-01, AC-03, AC-09).
       Evidence: All five new cases failed before the change, then all 55 report and Markdown reader tests passed.
 
+- [x] T51 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Keep explicitly unchecked claims out of inferred GitHub state and deliveries, and retain valid nested choice bullets with their authorizations, replies and destinations (AC-01, AC-03, AC-09).
+      Evidence: Both new cases failed before the change, then all 57 report and Markdown reader tests passed.
+
 ## Open Questions
 
 None.

@@ -824,6 +824,48 @@ test("the latest delivery can follow an unretracted merged state", () => {
   expect(report.references).toContainEqual({ kind: "pull-request", number: 41, state: "merged" });
 });
 
+test("explicitly unchecked Markdown claims establish neither delivery nor inferred state", () => {
+  const doc = markdown.replace("PR #20 merged.", "PR #41 was merged (unchecked claim). PR #43 was merged.")
+    .replace("working | wait", "PR #42 is open (unchecked claim). PR #44 is open. | wait");
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  for (const [mode, input] of [["--markdown", doc], ["--markdown-observations", JSON.stringify({
+    repository: "https://github.com/example/work", markdown: doc, references: [{ kind: "pull-request", number: 42, state: "closed" }],
+  })]]) {
+    const report = prepared(input, [mode, ...args]);
+    expect(report.deliveries.map(({ id }: { id: string }) => id)).toEqual(["pr-24", "pr-43"]);
+    expect(report.references).not.toContainEqual({ kind: "pull-request", number: 41, state: "merged" });
+    expect(report.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 42, state: mode === "--markdown" ? "unknown" : "closed" },
+      { kind: "pull-request", number: 43, state: "merged" }, { kind: "pull-request", number: 44, state: "open" },
+    ]));
+  }
+});
+
+test("nested option bullets retain their scoped fields at either valid indentation", () => {
+  for (const indent of ["  ", "    "]) {
+    const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+      "**Which next step?** Choose the next action.",
+      indent + "- **Keep:** Keep the check.",
+      indent + "  Authorization: Update checks.",
+      indent + '  Reply in "Worker A": "keep  it".',
+      indent + "- **Park:** Leave it queued.",
+      indent + "  Authorization: Keep the issue open.",
+      indent + '  Reply in "Worker B": "park  it".',
+    ].join("\n"));
+    const report = prepared(body, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    const legacyBody = body.replace(/^- \*\*Cookie wait [^\n]+\n/m, "");
+    const legacy = readMarkdownLedger({ title: "Mac status", body: legacyBody, updatedAt: observedAt }, "mac", ledgerUrl);
+    for (const question of [report.questions[2], legacy.asks?.find(({ title }) => title === "Which next step?")]) {
+      expect(question).toMatchObject({ channel: null, options: [
+        { label: "Keep", authorization: "Update checks", reply: "keep  it", replyChannel: "Worker A" },
+        { label: "Park", authorization: "Keep the issue open", reply: "park  it", replyChannel: "Worker B" },
+      ] });
+    }
+  }
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",
