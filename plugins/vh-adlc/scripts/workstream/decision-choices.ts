@@ -62,13 +62,13 @@ export function decisionChoices(detail: string) {
     if (mark[1] || label !== "Others") {
       let reply: (typeof replies)[number] | undefined;
       const onOwnLine = mark.index === 0 || detail[mark.index] === "\n";
-      const nextChoice = marks[index + 1]?.recommendation === false;
+      const boundedChoice = marks[index + 1] !== undefined || choices.length > 0;
       while (nextReply < replies.length && replies[nextReply].start < end) {
         const item = replies[nextReply++];
         if (reply || item.start < start || item.exact.length > 500) continue;
         const lineStart = detail.lastIndexOf("\n", item.start) + 1;
         const indented = lineStart > start && /^[ \t]/.test(detail.slice(lineStart, item.start));
-        if (indented || (lineStart <= start && (mark[1] || onOwnLine || nextChoice || replies.length > 1))) {
+        if (indented || (lineStart <= start && (mark[1] || onOwnLine || boundedChoice || replies.length > 1))) {
           reply = item;
         }
       }

@@ -110,9 +110,12 @@ function listItems(lines: string[]) {
   let continuationIndent = Infinity;
   for (const line of lines) {
     if (!line.trim()) continue;
-    const indent = line.length - line.trimStart().length;
+    const whitespace = /^[ \t]*/.exec(line)![0];
+    const indent = whitespace.replaceAll("\t", "    ").length;
+    const codeIndent = continuationIndent === Infinity ? 4 : continuationIndent + 4;
+    if (indent >= codeIndent) continue;
     if (indent >= continuationIndent) {
-      items[items.length - 1] += "\n" + line.slice(continuationIndent).trimEnd();
+      items[items.length - 1] += "\n" + line.slice(Math.min(continuationIndent, whitespace.length)).trimEnd();
       continue;
     }
     const bullet = /^[-*] (.+)$/.exec(line.trimStart());
@@ -199,7 +202,7 @@ const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|rema
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:(?:never|not) merged\b|merged (?:only|just) (?:in|for) (?:(?:an?|the) )?` +
     exampleEvent + String.raw`\b)|(?:the )?(?:owner|orchestrator) (?:did not|never) merge (?:PR )?#(\d+)\b)` +
-    String.raw`|^Correction:\s*(?:PR|pull request) #(\d+) (?:still|remains) open(?: \([^()]+\))?(?=$|[.;](?: |$))`,
+    String.raw`|^Correction:\s*(?:PR|pull request) #(\d+) (?:is|still|remains) open(?: \([^()]+\))?(?=$|[.;](?: |$))`,
   "i",
 );
 const stillOpen = /\b(?:still|remains) open\b/i;
@@ -215,12 +218,16 @@ const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
 const nextStateClaim = new RegExp(String.raw`(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` + questionVerb +
   ")?" + stateItem + ")", "i");
 const conditionalState = /\b(?:if|unless|when)\b/i;
+const sharedStateQualifier = /\b(?:both|all)(?: (?:only|just))? (?:if|unless|when|in|for)\b/i;
 
 function stateClauses(sentence: string) {
   const clauses = sentence.split(nextStateClaim);
   const [first] = clauses;
+  const last = clauses.at(-1)!;
   if (!stateClaimAtStart.test(first) && (conditionalState.test(first) || exampleQualifier.test(first))) return [];
-  if (sentence.endsWith("?") && !stateQuestionAtStart.test(clauses.at(-1)!)) return [];
+  if (sentence.endsWith("?") && !stateQuestionAtStart.test(last)) return [];
+  const joinedByAnd = /\band +$/i.test(sentence.slice(0, sentence.length - last.length));
+  if (clauses.length > 1 && (sharedStateQualifier.test(last) || joinedByAnd && conditionalState.test(last))) return [];
   return clauses.filter((clause) => !clause.endsWith("?") && !conditionalState.test(clause) && !exampleQualifier.test(clause));
 }
 
@@ -362,8 +369,12 @@ function recorded(entries: Map<string, string[]>, publishedAt: string, ledgerUrl
     }
   }
   const completed = new Map<string, Outcome>();
+  const merged = new Set<string>();
   for (const { number, event, outcome } of completions) {
-    if (event === "merged" && (retractions.get(number) ?? "") >= outcome.recordedAt) continue;
+    if (event === "merged") {
+      if ((retractions.get(number) ?? "") >= outcome.recordedAt) continue;
+      merged.add(number);
+    }
     const previous = completed.get(number);
     if (!previous) {
       completed.set(number, outcome);
@@ -374,7 +385,8 @@ function recorded(entries: Map<string, string[]>, publishedAt: string, ledgerUrl
       if (compare > 0) completed.set(number, outcome);
     }
   }
-  return [...new Map([...outcomes, ...completed.values()].map((outcome) => [outcome.id, outcome])).values()];
+  const history = [...new Map([...outcomes, ...completed.values()].map((outcome) => [outcome.id, outcome])).values()];
+  return { history, merged };
 }
 
 function workstreamSections(body: string) {
@@ -385,7 +397,7 @@ function workstreamSections(body: string) {
   return { entries, subSessions, decisions };
 }
 
-function observedReferences(repository: string, lines: string[], activities: string[], history: Outcome[]) {
+function observedReferences(repository: string, lines: string[], activities: string[], merged: Set<string>) {
   const references = new Map<number, ForgeReference>();
   const fields = lines.filter((line) => /^\s*\|.*\|\s*$/.test(line)).slice(2).flatMap(cells);
   for (const field of fields) {
@@ -423,11 +435,9 @@ function observedReferences(repository: string, lines: string[], activities: str
       }
     }
   }
-  for (const { source, title } of history) {
-    const reference = referenceAt(repository, source ?? "");
-    if (reference?.kind === "pull-request" && title.endsWith(" merged")) {
-      references.set(reference.number, { ...reference, state: "merged" });
-    }
+  for (const id of merged) {
+    const number = Number(id);
+    if (Number.isSafeInteger(number) && number > 0) references.set(number, { kind: "pull-request", number, state: "merged" });
   }
   return references;
 }
@@ -461,8 +471,8 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
     options: question.options.map((option, choice) => ({ ...option, id: "choice-" + (choice + 1) })),
   }));
   const cutoff = new Date(observedAt).toISOString();
-  const history = recorded(entries, cutoff, ledgerUrl, true);
-  const references = observedReferences(repository, subSessions, items.map(({ rawActivity }) => rawActivity), history);
+  const { history, merged } = recorded(entries, cutoff, ledgerUrl, true);
+  const references = observedReferences(repository, subSessions, items.map(({ rawActivity }) => rawActivity), merged);
   for (const reference of observations ?? []) references.set(reference.number, reference);
   const sessions = items.map(({ session, issues }) => {
     const reference = references.get(Number([...issues][0]));
@@ -501,6 +511,6 @@ export function readMarkdownLedger(ledger: MarkdownLedger, workstreamId: string,
         target: question.target && targetRevision ? `${question.target} at ${targetRevision}` : question.target ?? "Mac workstream",
       };
     }),
-    outcomes: recorded(entries, publishedAt, url),
+    outcomes: recorded(entries, publishedAt, url).history,
   }, { allowMissingReply: true });
 }

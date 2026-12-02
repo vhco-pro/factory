@@ -769,6 +769,61 @@ test("shared State qualifiers and separate questions retain their scopes", () =>
   }
 });
 
+test("indented code is excluded from dated delivery history", () => {
+  const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    "## Reports\n\n    - 2026-11-27: PR #41 was merged.\n\n- 2026-11-28: PR #42 was delivered.\n\n## Owner decisions");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries.map(({ id }: { id: string }) => id)).toEqual(["pr-42"]);
+  expect(report.references).not.toContainEqual({ kind: "pull-request", number: 41, state: "merged" });
+});
+
+test("a dated is-open correction retracts only the earlier merge", () => {
+  const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    "## Reports\n- 2026-11-26: PR #41 was delivered.\n- 2026-11-27: PR #41 was merged.\n" +
+    "- 2026-11-28: Correction: PR #41 is open.\n\n## Owner decisions")
+    .replace("working | wait", "PR #41 is open. | wait");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries).toMatchObject([{ id: "pr-41", title: "PR #41 delivered" }]);
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 41, state: "open" });
+});
+
+test("an inline reply before the recommendation stays on its own choice", () => {
+  const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".',
+    '**Which next step?** A: Keep. B: Park. Reply in "Worker B": "park  it". Recommendation: A.');
+  const report = prepared(body, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  const legacyBody = body.replace(/^- \*\*Cookie wait [^\n]+\n/m, "");
+  const legacy = readMarkdownLedger({ title: "Mac status", body: legacyBody, updatedAt: observedAt }, "mac", ledgerUrl);
+  for (const question of [report.questions[2], legacy.asks?.find(({ title }) => title === "Which next step?")]) {
+    expect(question).toMatchObject({ options: [{ label: "A", recommended: true }, { label: "B", reply: "park  it" }] });
+    expect(question?.options?.[0].reply).toBeUndefined();
+    expect(question?.options?.[1].replyChannel ?? question?.channel).toBe("Worker B");
+  }
+});
+
+test("an explicitly shared trailing State qualifier applies to each part", () => {
+  for (const state of ["PR #41 is open and PR #42 is closed, both only if the owner approves.",
+    "PR #41 was merged and PR #42 was closed (both in rehearsal).", "PR #41 is open and PR #42 is closed unless the owner objects."]) {
+    const doc = markdown.replace("working | wait", `${state} | wait`);
+    const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 41, state: "unknown" }, { kind: "pull-request", number: 42, state: "unknown" },
+    ]));
+  }
+});
+
+test("the latest delivery can follow an unretracted merged state", () => {
+  const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    "## Reports\n- 2026-11-27: PR #41 was merged.\n- 2026-11-28: PR #41 was delivered.\n\n## Owner decisions");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries).toMatchObject([{ id: "pr-41", title: "PR #41 delivered" }]);
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 41, state: "merged" });
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",
