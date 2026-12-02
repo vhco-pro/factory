@@ -935,6 +935,10 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T46 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Treat a parenthesized rehearsal marker as part of the dated report or State assertion and retain the actual merge alongside it (AC-01, AC-09).
       Evidence: The added case failed before the change. After it passed, the actual merge remained in history and the State-only rehearsal references stayed unknown.
 
+- [x] T47 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Apply each rehearsal label only to its own pull request in a grouped report and exclude staging rehearsal activity from inferred GitHub state (AC-01, AC-09).
+      Evidence: The grouped rehearsal case failed before the change. All 46 report and Markdown reader tests then passed, including both dry-run and staging rehearsal annotations in a group with an actual merge.
+      Evidence: At `39fb5f2f`, 100 tests and both installed browser journeys passed. A separate disposable rehearsal returned byte-identical ordinary status and dated-answer output with preparation enabled and disabled. Only the enabled run prepared a bundle. The owner copy was byte-identical and a terminal confirmation committed revision one with a retrievable receipt.
+
 ## Open Questions
 
 None.

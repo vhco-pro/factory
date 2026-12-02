@@ -193,8 +193,8 @@ const reportedDelivery = new RegExp(
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
 const exampleQualifier = new RegExp(
   String.raw`\b(?:(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )(?:(?:an?|the) )?` + exampleEvent +
-    String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*(?:(?:only|just) )?(?:(?:an?|the) )?` +
-    exampleEvent + String.raw`(?: only)?\s*\)`, "i");
+    String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*` +
+    String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)`, "i");
 const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + exampleQualifier.source, "i");
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:(?:never|not) merged\b|merged (?:only|just) (?:in|for) (?:(?:an?|the) )?` +
@@ -228,8 +228,9 @@ function recordedPullRequests(markdown: string, repository?: string) {
     for (const raw of clauses) {
       const clause = plain(raw, Infinity);
       const references = [...clause.matchAll(/#(\d+)/g)].map((match) => match[1]);
+      const list = reportedMergeList.exec(clause)?.[1];
       const retraction = retractedMerge.exec(clause);
-      if (retraction || unconfirmedMerge.test(clause)) {
+      if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
         const targets = retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references.length ? references : previous;
         const localTargets = targets.filter((number) => pullEvidence(raw, repository, number, targets));
         for (const number of localTargets) {
@@ -241,14 +242,14 @@ function recordedPullRequests(markdown: string, repository?: string) {
         continue;
       }
 
-      const list = reportedMergeList.exec(clause)?.[1];
       const merge = reportedMerge.exec(clause)?.[1];
       const reported = reportedDelivery.exec(clause);
       const delivery = reported?.[1] ?? reported?.[2];
-      const merges = list ? [...list.matchAll(/#(\d+)(?: \([^()]*\))?/g)].map((match) => match[1]) : merge ? [merge] : [];
+      const grouped = list ? [...list.matchAll(/#(\d+)(?: \([^()]*\))?/g)] : [];
+      const merges = list ? grouped.filter(([item]) => !exampleQualifier.test(item)).map((match) => match[1]) : merge ? [merge] : [];
       const claims = merges.map((number) => ({ number, event: "merged" }));
       if (delivery) claims.push({ number: delivery, event: "delivered" });
-      const targets = claims.map(({ number }) => number);
+      const targets = list ? grouped.map((match) => match[1]) : claims.map(({ number }) => number);
       const verified: string[] = [];
       for (const { number, event } of claims) {
         const source = pullEvidence(raw, repository, number, targets);

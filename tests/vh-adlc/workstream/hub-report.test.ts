@@ -706,6 +706,21 @@ test("parenthesized rehearsals do not establish deliveries or State facts", () =
   ]));
 });
 
+test("rehearsal annotations apply to their own pull request in grouped reports", () => {
+  for (const rehearsal of ["dry run", "staging rehearsal"]) {
+    const doc = markdown.replace("PR #20 merged.",
+      `The owner merged PR #41 (live) and PR #42 (${rehearsal}). ` +
+      "PR #43 was merged (staging rehearsal). PR #44 was merged (after staging rehearsal).")
+      .replace("working | wait", "PR #41 is open. PR #45 was merged (staging rehearsal). | wait");
+    const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.deliveries.map(({ id }: { id: string }) => id)).toEqual(["pr-24", "pr-41", "pr-44"]);
+    expect(report.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 41, state: "merged" }, { kind: "pull-request", number: 45, state: "unknown" },
+    ]));
+  }
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",
