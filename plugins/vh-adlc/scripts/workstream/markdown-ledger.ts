@@ -184,18 +184,19 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
 
 // A leading merge assertion may carry PR notes or group several completed PRs.
 const reportAnnotation = String.raw`(?: \([^()]+\))?`;
-const mergeReference = String.raw`(?:(?:PR|pull request) )?#\d+` + reportAnnotation;
+const completionReference = String.raw`(?:(?:PR|pull request) )?#\d+` + reportAnnotation;
+const completionList = completionReference + String.raw`(?:(?:, and |, | and )` + completionReference + String.raw`)*`;
 const mergeDestination = String.raw`(?: into [\w./-]+)?(?: after (?:the )?checks passed)?`;
 const reportedMergeList = new RegExp(
-  String.raw`^(?:the )?(?:owner|orchestrator) merged (` + mergeReference +
-    String.raw`(?:(?:, and |, | and )` + mergeReference + String.raw`)*)` + mergeDestination +
+  String.raw`^(?:the )?(?:owner|orchestrator) merged (` + completionList + ")" + mergeDestination +
     String.raw`(?=$|\.(?: |$)|; |, accepted | and accepted | on its [^,.]+ reviews and green CI(?:[,.]|$))`,
   "i",
 );
 const reportedMerge = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?merged` + mergeDestination + reportAnnotation + String.raw`\.?$`, "i");
-const reportedDelivery = new RegExp(
-  String.raw`^(?:(?:(?:the )?(?:owner|orchestrator) )?Delivered (?:(?:PR|pull request) )?#(\d+)|(?:PR|pull request) #(\d+) (?:was )?delivered)(?: to (?:the )?workstream)?` +
-    reportAnnotation + String.raw`\.?$`, "i");
+const deliveryDestination = String.raw`(?: to (?:the )?workstream)?` + reportAnnotation + String.raw`\.?$`;
+const reportedDeliveryList = new RegExp(String.raw`^(?:(?:the )?(?:owner|orchestrator) )?delivered (` + completionList + ")" +
+  deliveryDestination, "i");
+const reportedDelivery = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?delivered` + deliveryDestination, "i");
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
 const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|(?:pending|awaiting) (?:verification|confirmation|validation))`;
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
@@ -207,7 +208,7 @@ const nonFactualQualifier = new RegExp(
     uncertainty + "(?: " + reportNoun + String.raw`)?\s*\)`, "i");
 const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
 const retractedMerge = new RegExp(
-  String.raw`^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:(?:never|not) merged\b|merged (?:only|just) (?:in|for) (?:(?:an?|the) )?` +
+  String.raw`^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:(?:never|not) merged\b|(?:(?:only|just) merged|merged (?:only|just)) (?:in|for) (?:(?:an?|the) )?` +
     exampleEvent + String.raw`\b)|(?:the )?(?:owner|orchestrator) (?:did not|never) merge (?:PR )?#(\d+)\b)` +
     String.raw`|^Correction:\s*(?:PR|pull request) #(\d+) (?:is|still|remains) open(?: \([^()]+\))?(?=$|[.;](?: |$))`,
   "i",
@@ -216,7 +217,9 @@ const stillOpen = /\b(?:still|remains) open\b/i;
 const quotedNote = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
 const reportPunctuation = new RegExp(inlineLink.source + "|" +
   String.raw`\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
-const nextCompletion = /\s+and\s+(?=(?:(?:PR|pull request) #\d+|\[(?:PR|pull request) #\d+\]\([^\s)]+\)) (?:was )?(?:merged|delivered)\b)/i;
+const completionSubject = String.raw`(?:(?:PR|pull request) #\d+|\[(?:PR|pull request) #\d+\]\([^\s)]+\))`;
+const nextCompletion = new RegExp(String.raw`\s+and\s+(?=` + completionSubject + String.raw` (?:was )?(?:merged|delivered)\b` +
+  String.raw`|(?:(?:the )?(?:owner|orchestrator) )?(?:merged|delivered) ` + completionSubject + ")", "i");
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "g");
 const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
 const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b`;
@@ -270,7 +273,9 @@ function recordedPullRequests(markdown: string, repository?: string) {
     for (const raw of completions) {
       const clause = plain(raw, Infinity);
       const references = [...clause.matchAll(/#(\d+)/g)].map((match) => match[1]);
-      const list = reportedMergeList.exec(clause)?.[1];
+      const mergeList = reportedMergeList.exec(clause)?.[1];
+      const deliveryList = reportedDeliveryList.exec(clause)?.[1];
+      const list = mergeList ?? deliveryList;
       const retraction = retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
         const followUp = followsPreviousClaim.test(clause);
@@ -286,13 +291,15 @@ function recordedPullRequests(markdown: string, repository?: string) {
         continue;
       }
 
-      const merge = reportedMerge.exec(clause)?.[1];
-      const reported = reportedDelivery.exec(clause);
-      const delivery = reported?.[1] ?? reported?.[2];
       const grouped = list ? [...list.matchAll(/#(\d+)(?: \([^()]*\))?/g)] : [];
-      const merges = list ? grouped.filter(([item]) => !nonFactualQualifier.test(item)).map((match) => match[1]) : merge ? [merge] : [];
-      const claims = merges.map((number) => ({ number, event: "merged" }));
-      if (delivery) claims.push({ number: delivery, event: "delivered" });
+      const claims = grouped.filter(([item]) => !nonFactualQualifier.test(item))
+        .map((match) => ({ number: match[1], event: mergeList ? "merged" : "delivered" }));
+      if (!list) {
+        const merge = reportedMerge.exec(clause)?.[1];
+        const delivery = reportedDelivery.exec(clause)?.[1];
+        if (merge) claims.push({ number: merge, event: "merged" });
+        if (delivery) claims.push({ number: delivery, event: "delivered" });
+      }
       const targets = list ? grouped.map((match) => match[1]) : claims.map(({ number }) => number);
       const verified: string[] = [];
       for (const { number, event } of claims) {
@@ -435,7 +442,7 @@ function observedReferences(repository: string, lines: string[], activities: str
     .flatMap(stateClauses);
   for (const detail of stateAssertions) {
     const draftId = /^draft (?:PR|pull request) #([1-9]\d*)\b/i.exec(detail)?.[1];
-    if (draftId && !/\b(?:never|not(?: yet)?) (?:created|opened|filed|drafted)\b/i.test(detail)) {
+    if (draftId && !/\b(?:(?:never|not(?: yet)?)(?: been)?|(?:will|would|may|might|could) be|yet to be) (?:created|opened|filed|drafted)\b/i.test(detail)) {
       const number = Number(draftId);
       if (Number.isSafeInteger(number)) references.set(number, { kind: "pull-request", number, state: "draft" });
     }

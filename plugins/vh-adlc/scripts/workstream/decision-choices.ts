@@ -53,7 +53,8 @@ export function decisionChoices(detail: string) {
   for (const [index, { match: mark, recommendation }] of marks.entries()) {
     const start = mark.index + mark[0].length;
     const end = marks[index + 1]?.match.index ?? body.length;
-    const value = body.slice(start, end).trim();
+    const rawValue = body.slice(start, end);
+    const value = rawValue.trim();
     if (recommendation) {
       recommended = value.replace(/\.$/, "") || undefined;
       continue;
@@ -73,9 +74,9 @@ export function decisionChoices(detail: string) {
         }
       }
       if (reply) assigned.add(reply.start);
-      const authorization = authorizationField.exec(value);
+      const authorization = (reply && authorizationField.exec(body.slice(start, reply.start))) ?? authorizationField.exec(rawValue);
       const effect = authorization
-        ? (value.slice(0, authorization.index) + value.slice(authorization.index + authorization[0].length)).trim()
+        ? (rawValue.slice(0, authorization.index) + rawValue.slice(authorization.index + authorization[0].length)).trim()
         : value;
       if (label && (value || reply)) choices.push({
         label, detail: effect,

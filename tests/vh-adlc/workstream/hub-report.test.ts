@@ -989,6 +989,56 @@ test("authorization remains distinct when choice prose follows the exact reply",
   ] });
 });
 
+test("actor-first conjunctions and grouped deliveries retain each evidence URL", () => {
+  const root = "https://github.com/example/work/pull/";
+  const doc = markdown.replace("PR #20 merged.",
+    `PR #42 was merged and the owner delivered [PR #43](${root}43#handoff) to the workstream. ` +
+    `The owner delivered [PR #44](${root}44#a) and [PR #45](${root}45#b) to the workstream.`);
+  const { deliveries } = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(deliveries.map(({ title }: { title: string }) => title)).toEqual([
+    "PR #24 merged", "PR #42 merged", "PR #43 delivered", "PR #44 delivered", "PR #45 delivered",
+  ]);
+  expect(deliveries.slice(1).map(({ source }: { source: string }) => source)).toEqual([root + "42", root + "43#handoff", root + "44#a", root + "45#b"]);
+});
+
+test("dated corrections recognize either placement of only without losing a real delivery", () => {
+  const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    "## Reports\n- 2026-11-24: PR #41 was delivered. PR #41 was merged. PR #42 was merged.\n" +
+    "- 2026-11-29: Correction: PR #41 was only merged in a rehearsal. Correction: PR #42 was merged only in a rehearsal.\n\n## Owner decisions")
+    .replace("working | wait", "PR #41 is open. PR #42 is open. | wait");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries).toMatchObject([{ id: "pr-41", title: "PR #41 delivered" }]);
+  expect(report.references).toEqual(expect.arrayContaining([41, 42].map((number) => ({ kind: "pull-request", number, state: "open" }))));
+});
+
+test("unopened and future drafts leave fallback state unknown", () => {
+  const doc = markdown.replace("working | wait", "Draft PR #61 has not yet been opened. Draft PR #62 was opened. " +
+    "Draft PR #63 will be opened tomorrow. | wait");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 61, state: "unknown" }, { kind: "pull-request", number: 62, state: "draft" },
+    { kind: "pull-request", number: 63, state: "unknown" },
+  ]));
+});
+
+test("an inline authorization stops at its exact reply field", () => {
+  const doc = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.",
+    '  A: Review the change. Authorization: Review only. Reply in "Reviewer": "review  again". Wait for the next local run.',
+    '  B: Park the work. Reply in "Owner": "park".',
+  ].join("\n"));
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.questions[2]).toMatchObject({ channel: null, options: [
+    { label: "A", detail: "Review the change. Wait for the next local run.", authorization: "Review only",
+      reply: "review  again", replyChannel: "Reviewer" },
+    { label: "B", detail: "Park the work.", reply: "park", replyChannel: "Owner" },
+  ] });
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",
