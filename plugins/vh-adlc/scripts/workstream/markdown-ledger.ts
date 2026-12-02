@@ -193,7 +193,8 @@ const reportedDelivery = new RegExp(
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
 const exampleQualifier = new RegExp(
   String.raw`\b(?:(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )(?:(?:an?|the) )?` + exampleEvent +
-    String.raw`\b|` + exampleEvent + String.raw` only\b)`, "i");
+    String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*(?:(?:only|just) )?(?:(?:an?|the) )?` +
+    exampleEvent + String.raw`(?: only)?\s*\)`, "i");
 const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + exampleQualifier.source, "i");
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:(?:never|not) merged\b|merged (?:only|just) (?:in|for) (?:(?:an?|the) )?` +

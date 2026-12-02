@@ -924,6 +924,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T45 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Retain cited deliveries, ignore quoted and dry-run examples when inferring GitHub states, and preserve the rendered bytes of padded code-span replies (AC-01, AC-03, AC-09).
       Evidence: The three new cases failed before the change, then all 44 report and Markdown reader tests passed.
 
+- [x] T46 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Treat a parenthesized rehearsal marker as part of the dated report or State assertion and retain the actual merge alongside it (AC-01, AC-09).
+      Evidence: The added case failed before the change. After it passed, the actual merge remained in history and the State-only rehearsal references stayed unknown.
+
 ## Open Questions
 
 None.
