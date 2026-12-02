@@ -3,7 +3,7 @@ type Choice = { label: string; detail: string; recommended?: boolean; authorizat
 export const codeSpan = /(?<!\x60)(\x60+)(?!\x60)[^\r\n]*?(?<!\x60)\1(?!\x60)/g;
 const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+\*\*([^*\n]+)\*\*[ \t]*:?|([A-Z]|Narrow|Keep going|Replace|Park|Others):)/g;
 const replyField = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”|(?<delimiter>\x60+)(?!\x60)(?<code>[^\r\n]+?)(?<!\x60)\k<delimiter>(?!\x60))(?:\*\*)?\.?(?=[\s,;!?]|$)/gi;
-const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/i;
+const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/gi;
 const recommendationMark = /(?:\*\*)?\bRecommendation(?:\*\*)?:(?:\*\*)?/gi;
 
 function alternatives(text: string) {
@@ -28,10 +28,14 @@ function sentence(value: string) {
   return text ? text[0].toUpperCase() + text.slice(1) : "";
 }
 
-export function ledgerReplyFields(detail: string) {
+export function fieldsOutsideCode(detail: string, field: RegExp) {
   const literals = [...detail.matchAll(codeSpan)];
-  return [...detail.matchAll(replyField)].filter(({ index }) =>
+  return [...detail.matchAll(field)].filter(({ index }) =>
     literals.every((span) => index < span.index || index >= span.index + span[0].length));
+}
+
+export function ledgerReplyFields(detail: string) {
+  return fieldsOutsideCode(detail, replyField);
 }
 
 export function decisionChoices(detail: string) {
@@ -83,7 +87,8 @@ export function decisionChoices(detail: string) {
         }
       }
       if (reply) assigned.add(reply.start);
-      const authorization = (reply && authorizationField.exec(body.slice(start, reply.start))) ?? authorizationField.exec(rawValue);
+      const authorization = (reply && fieldsOutsideCode(body.slice(start, reply.start), authorizationField)[0]) ??
+        fieldsOutsideCode(rawValue, authorizationField)[0];
       const effect = authorization
         ? (rawValue.slice(0, authorization.index) + rawValue.slice(authorization.index + authorization[0].length)).trim()
         : value;

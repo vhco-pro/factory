@@ -1060,6 +1060,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T58 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Preserve comma-separated completions, scope grouped delivery denials, retain timing-only corrections, and ignore choice markers inside code examples (AC-01, AC-03, AC-09).
       Evidence: The four cases failed before the change. All 77 report and Markdown reader tests then passed. Explicit closed predicates also override a leading draft label.
 
+- [x] T59 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Apply grouped merge retractions separately from deliveries, protect literal code examples from question field discovery, and omit empty question placeholders (AC-01, AC-03, AC-09).
+      Evidence: The three cases failed before the change. All 80 report and Markdown reader tests then passed, including the shared channel, actual revision and target, and empty and populated question lists.
+
 ## Open Questions
 
 None.

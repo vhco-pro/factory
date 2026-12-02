@@ -1120,6 +1120,48 @@ test("choice markers inside code spans leave the real authorization and reply in
   ] });
 });
 
+test("a grouped merge denial retracts each merge and preserves an independent delivery", () => {
+  const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    "## Reports\n- 2026-11-26: The owner merged PR #41 and PR #42.\n- 2026-11-27: PR #41 was delivered.\n" +
+    "- 2026-11-28: Correction: PR #41 and PR #42 were never merged.\n\n## Owner decisions")
+    .replace("working | wait", "PR #41 is open. PR #42 is open. | wait");
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries).toMatchObject([{ id: "pr-41", title: "PR #41 delivered" }]);
+  expect(report.references).toEqual(expect.arrayContaining([41, 42].map((number) => ({ kind: "pull-request", number, state: "open" }))));
+});
+
+test("literal code examples do not declare authorization or another reply channel", () => {
+  const doc = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    '**Which next step?** The example is \x60Reply in "Examples":\x60.',
+    '  Example: \x60Example. Target: PR #98. Revision: deadbeef.\x60.', '  Target: PR #99.', '  Revision: a1b2c3d4.',
+    '  A: Document the sample \x60Run checks. Authorization: Example only\x60 without running it. Reply in "Worker": "keep  now".',
+    '  B: Park the work. Reply in "Worker": "park  it".',
+  ].join("\n"));
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.questions[2]).toMatchObject({ target: "PR #99", targetRevision: "a1b2c3d4" });
+  const legacyBody = doc.replace(/^- \*\*Cookie wait [^\n]+\n/m, "");
+  const legacy = readMarkdownLedger({ title: "Mac status", body: legacyBody, updatedAt: observedAt }, "mac", ledgerUrl);
+  for (const question of [report.questions[2], legacy.asks?.find(({ title }) => title === "Which next step?")]) {
+    expect(question).toMatchObject({ channel: "Worker", options: [
+      { label: "A", detail: "Document the sample Run checks. Authorization: Example only without running it.", reply: "keep  now" },
+      { label: "B", detail: "Park the work.", reply: "park  it" },
+    ] });
+    expect(question?.options?.[0].authorization).toBeUndefined();
+  }
+});
+
+test("a None placeholder never enters Needs you", () => {
+  const body = markdown.replace(/## Open decisions[\s\S]*?(?=## Reports)/,
+    "## Open decisions\n\n- None.\n\n");
+  const withQuestion = body.replace("- None.", "- None.\n- **Retain this question?** Choose the next action.");
+  const args = ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  expect(prepared(body, args).questions).toEqual([]);
+  expect(prepared(withQuestion, args).questions).toMatchObject([{ title: "Retain this question?" }]);
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",

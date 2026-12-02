@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { codeSpan, decisionChoices, ledgerReplyFields } from "./decision-choices";
+import { codeSpan, decisionChoices, fieldsOutsideCode, ledgerReplyFields } from "./decision-choices";
 import { referenceAt, repositoryLink } from "./forge";
 import { archivedActivity, forgeReferences, validateHubReport, validateSnapshot, type ForgeReference, type Outcome, type SessionState } from "./ledger";
 
@@ -129,17 +129,19 @@ function listItems(lines: string[]) {
 
 function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, repository?: string) {
   const display = (value: string) => plain(value, 500, repository);
-  return listItems(lines).map((source) => {
+  const questions = listItems(lines)
+    .filter((source) => !/^(?:none|no (?:open|pending) (?:decisions|questions))[.!]?$/i.test(plain(source)));
+  return questions.map((source) => {
     const bold = /^\*\*([^\n]+?)\*\*\s*/.exec(source);
     const title = bold?.[1] ?? source;
     const detail = bold ? source.slice(bold[0].length) : source;
     const replies = ledgerReplyFields(detail);
     const outsideReply = ({ index, 0: field }: RegExpExecArray) => replies.every((reply) =>
       index + field.length <= reply.index || index >= reply.index + reply[0].length);
-    const targetLine = [...detail.matchAll(/(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Target(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)(?:[.!;](?=\s|$)|(?=\n|$))/gi)]
+    const targetLine = fieldsOutsideCode(detail, /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Target(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)(?:[.!;](?=\s|$)|(?=\n|$))/gi)
       .find(outsideReply);
     const targetText = targetLine ? display(targetLine[1]) : "";
-    const revisionLine = [...detail.matchAll(/(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Revision(?:\*\*)?:(?:\*\*)?[ \t]*(?:\x60(?<code>[^\x60\n]+)\x60|(?<emphasis>\*{1,2}|_{1,2})(?<emphasized>[A-Za-z0-9_/-]+?)\k<emphasis>|(?<plain>[A-Za-z0-9_/-]+))(?:[.!;](?=\s|$))?/gi)]
+    const revisionLine = fieldsOutsideCode(detail, /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Revision(?:\*\*)?:(?:\*\*)?[ \t]*(?:\x60(?<code>[^\x60\n]+)\x60|(?<emphasis>\*{1,2}|_{1,2})(?<emphasized>[A-Za-z0-9_/-]+?)\k<emphasis>|(?<plain>[A-Za-z0-9_/-]+))(?:[.!;](?=\s|$))?/gi)
       .find(outsideReply);
     const pinnedTarget = /^(.*?) at (\x60?)([a-f0-9]{7,40})\2$/i.exec(targetText);
     const revision = plain(revisionLine?.groups?.code ?? revisionLine?.groups?.emphasized ?? revisionLine?.groups?.plain ?? pinnedTarget?.[3] ?? "");
@@ -150,7 +152,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
     const destination = /(?:\*\*)?\bReply[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60)(?:\*\*)?:(?:\*\*)?\s*/gi;
     const validChannel = (name: string) => name.trim() && name.length <= 500 && !/[\x00-\x1f\x7f]/.test(name);
     const replyFields = ledgerReplyFields(questionText);
-    const channels = [...new Set([...questionText.matchAll(destination)]
+    const channels = [...new Set(fieldsOutsideCode(questionText, destination)
       .filter(({ index }) => replyFields.every((reply) => index <= reply.index || index >= reply.index + reply[0].length))
       .map((match) => match[1] ?? match[2] ?? match[3]))].filter(validChannel);
     const parsed = decisionChoices(questionText);
@@ -212,10 +214,10 @@ const retractedMerge = new RegExp(
     String.raw`|^Correction:\s*(?:PR|pull request) #(\d+) (?:is|still|remains) open(?: \([^()]+\))?(?=$|[.;](?: |$))`,
   "i",
 );
-const retractedDelivery = new RegExp(
-  String.raw`^(?:Correction:\s*)?(?:(` + completionList + String.raw`) (?:(?:was|were) )?(?:never|not) delivered` +
-    String.raw`|(?:the )?(?:owner|orchestrator) (?:did not|never) deliver (` + completionList + String.raw`))\b`, "i");
-const deliveryTiming = /\b(?:never|not) deliver(?:ed)?\b.*?\b(?:until|before)\b/i;
+const groupedRetraction = new RegExp(
+  String.raw`^(?:Correction:\s*)?(?:(` + completionList + String.raw`) (?:(?:was|were) )?(?:never|not) (merged|delivered)` +
+    String.raw`|(?:the )?(?:owner|orchestrator) (?:did not|never) (merge|deliver) (` + completionList + String.raw`))\b`, "i");
+const completionTiming = /\b(?:never|not) (?:merge(?:d)?|deliver(?:ed)?)\b.*?\b(?:until|before)\b/i;
 const stillOpen = /\b(?:still|remains) open\b/i;
 const quotedNote = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
 const reportPunctuation = new RegExp(inlineLink.source + "|" +
@@ -273,9 +275,9 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const clause = plain(raw, Infinity);
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalState.test(clause))) return [];
       const parts = raw.split(nextCompletion);
-      if (parts.length === 1 || !retractedDelivery.test(clause)) return parts;
+      if (parts.length === 1 || !groupedRetraction.test(clause)) return parts;
       let first = parts.shift()!;
-      while (parts.length && !retractedDelivery.test(plain(first, Infinity))) first += " and " + parts.shift();
+      while (parts.length && !groupedRetraction.test(plain(first, Infinity))) first += " and " + parts.shift();
       return [first, ...parts];
     });
     for (const raw of completions) {
@@ -284,15 +286,15 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const mergeList = reportedMergeList.exec(clause)?.[1];
       const deliveryList = reportedDeliveryList.exec(clause)?.[1];
       const list = mergeList ?? deliveryList;
-      const deliveryRetraction = retractedDelivery.exec(clause);
-      if (deliveryRetraction && deliveryTiming.test(clause)) continue;
-      const retraction = deliveryRetraction ?? retractedMerge.exec(clause);
+      const denial = groupedRetraction.exec(clause);
+      if (denial && completionTiming.test(clause)) continue;
+      const retraction = denial ?? retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
-        const event = deliveryRetraction ? "delivered" : "merged";
+        const event = /^deliver/i.test(denial?.[2] ?? denial?.[3] ?? "") ? "delivered" : "merged";
         const followUp = followsPreviousClaim.test(clause);
         if (!retraction && !followUp && !stillOpen.test(clause)) continue;
-        const targets = deliveryRetraction
-          ? [...(deliveryRetraction[1] ?? deliveryRetraction[2]).matchAll(/#(\d+)/g)].map((match) => match[1])
+        const targets = denial
+          ? [...(denial[1] ?? denial[4]).matchAll(/#(\d+)/g)].map((match) => match[1])
           : retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references;
         if (!targets.length && followUp) targets.push(...previous);
         const localTargets = targets.filter((number) => pullEvidence(raw, repository, number, targets));
