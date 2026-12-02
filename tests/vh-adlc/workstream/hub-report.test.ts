@@ -1162,6 +1162,50 @@ test("a None placeholder never enters Needs you", () => {
   expect(prepared(withQuestion, args).questions).toMatchObject([{ title: "Retain this question?" }]);
 });
 
+test("successive grouped and rehearsal-only merge corrections retain all of their subjects", () => {
+  for (const corrections of ["Correction: PR #41 was never merged and PR #42 and PR #43 were never merged.",
+    "Correction: PR #41 and PR #42 and PR #43 were only merged in the rehearsal."]) {
+    const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+      "## Reports\n- 2026-11-26: The owner merged PR #41, PR #42, and PR #43.\n- 2026-11-27: PR #41 was delivered.\n" +
+      `- 2026-11-28: ${corrections}\n\n## Owner decisions`)
+      .replace("working | wait", "PR #41 is open. PR #42 is open. PR #43 is open. | wait");
+    const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+      "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+    expect(report.deliveries).toMatchObject([{ id: "pr-41", title: "PR #41 delivered" }]);
+    expect(report.references).toEqual(expect.arrayContaining([41, 42, 43].map((number) => ({ kind: "pull-request", number, state: "open" }))));
+  }
+});
+
+test("a real authorization marker after a code example retains its exact field", () => {
+  const doc = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.",
+    '  A: Document \x60Example. Authorization: Example only\x60. Authorization: Update docs. Reply in "Worker": "keep  now".',
+    '  B: Park the work. Reply in "Owner": "park".',
+  ].join("\n"));
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.questions[2]).toMatchObject({ channel: null, options: [
+    { label: "A", detail: "Document Example. Authorization: Example only.", authorization: "Update docs",
+      reply: "keep  now", replyChannel: "Worker" },
+    { label: "B", detail: "Park the work.", reply: "park", replyChannel: "Owner" },
+  ] });
+});
+
+test("a multiline code example leaves actual replies in their common channel", () => {
+  const doc = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Example \x60use this markup:",
+    '  Reply in "Examples": "demo".', "  End example\x60. Choose the next action.",
+    '  A: Keep going. Reply in "Worker": "keep  now".', '  B: Park the work. Reply in "Worker": "park  it".',
+  ].join("\n"));
+  const report = prepared(doc, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  const legacyBody = doc.replace(/^- \*\*Cookie wait [^\n]+\n/m, "");
+  const legacy = readMarkdownLedger({ title: "Mac status", body: legacyBody, updatedAt: observedAt }, "mac", ledgerUrl);
+  for (const question of [report.questions[2], legacy.asks?.find(({ title }) => title === "Which next step?")]) {
+    expect(question).toMatchObject({ channel: "Worker", options: [{ label: "A", reply: "keep  now" }, { label: "B", reply: "park  it" }] });
+  }
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",

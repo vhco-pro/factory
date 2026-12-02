@@ -209,11 +209,10 @@ const nonFactualQualifier = new RegExp(
     uncertainty + "(?: " + reportNoun + String.raw`)?\s*\)`, "i");
 const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
 const retractedMerge = new RegExp(
-  String.raw`^(?:Correction:\s*)?(?:(?:PR|pull request) #(\d+) (?:was )?(?:(?:never|not) merged\b|(?:(?:only|just) merged|merged (?:only|just)) (?:in|for) (?:(?:an?|the) )?` +
-    exampleEvent + String.raw`\b)|(?:the )?(?:owner|orchestrator) (?:did not|never) merge (?:PR )?#(\d+)\b)` +
-    String.raw`|^Correction:\s*(?:PR|pull request) #(\d+) (?:is|still|remains) open(?: \([^()]+\))?(?=$|[.;](?: |$))`,
-  "i",
-);
+  String.raw`^(?:Correction:\s*)?(` + completionList +
+    String.raw`) (?:(?:was|were) )?(?:(?:only|just) merged|merged (?:only|just)) (?:in|for) (?:(?:an?|the) )?` + exampleEvent +
+    String.raw`\b|^Correction:\s*(` + completionList + String.raw`) (?:is|still|remains) open(?: \([^()]+\))?(?=$|[.;](?: |$))`, "i");
+const completionSubjectsOnly = new RegExp(String.raw`^(?:Correction:\s*)?` + completionList + "$", "i");
 const groupedRetraction = new RegExp(
   String.raw`^(?:Correction:\s*)?(?:(` + completionList + String.raw`) (?:(?:was|were) )?(?:never|not) (merged|delivered)` +
     String.raw`|(?:the )?(?:owner|orchestrator) (?:did not|never) (merge|deliver) (` + completionList + String.raw`))\b`, "i");
@@ -223,7 +222,9 @@ const quotedNote = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
 const reportPunctuation = new RegExp(inlineLink.source + "|" +
   String.raw`\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 const completionSubject = String.raw`(?:(?:PR|pull request) #\d+|\[(?:PR|pull request) #\d+\]\([^\s)]+\))`;
-const nextCompletion = new RegExp(String.raw`(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:Correction:\s*)?` + completionSubject + String.raw` (?:(?:was|were) )?(?:(?:never|not) )?(?:merged|delivered)\b` +
+const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
+const nextCompletion = new RegExp(String.raw`(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:Correction:\s*)?` + completionSubjectList +
+  String.raw` (?:(?:was|were) )?(?:(?:never|not|only|just) )?(?:merged|delivered)\b` +
   String.raw`|(?:(?:the )?(?:owner|orchestrator) )?(?:merged|delivered) (?:` + completionSubject +
   String.raw`|#\d+|\[#\d+\]\([^\s)]+\)))`, "i");
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "g");
@@ -274,11 +275,14 @@ function recordedPullRequests(markdown: string, repository?: string) {
     const completions = clauses.flatMap((raw) => {
       const clause = plain(raw, Infinity);
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalState.test(clause))) return [];
-      const parts = raw.split(nextCompletion);
-      if (parts.length === 1 || !groupedRetraction.test(clause)) return parts;
-      let first = parts.shift()!;
-      while (parts.length && !groupedRetraction.test(plain(first, Infinity))) first += " and " + parts.shift();
-      return [first, ...parts];
+      const parts: string[] = [];
+      for (const fragment of raw.split(nextCompletion)) {
+        const previous = parts.at(-1);
+        if (previous !== undefined && completionSubjectsOnly.test(plain(previous, Infinity))) {
+          parts[parts.length - 1] = previous + " and " + fragment;
+        } else parts.push(fragment);
+      }
+      return parts;
     });
     for (const raw of completions) {
       const clause = plain(raw, Infinity);
@@ -293,9 +297,8 @@ function recordedPullRequests(markdown: string, repository?: string) {
         const event = /^deliver/i.test(denial?.[2] ?? denial?.[3] ?? "") ? "delivered" : "merged";
         const followUp = followsPreviousClaim.test(clause);
         if (!retraction && !followUp && !stillOpen.test(clause)) continue;
-        const targets = denial
-          ? [...(denial[1] ?? denial[4]).matchAll(/#(\d+)/g)].map((match) => match[1])
-          : retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references;
+        const subjects = denial ? denial[1] ?? denial[4] : retraction?.[1] ?? retraction?.[2];
+        const targets = subjects ? [...subjects.matchAll(/#(\d+)/g)].map((match) => match[1]) : references;
         if (!targets.length && followUp) targets.push(...previous);
         const localTargets = targets.filter((number) => pullEvidence(raw, repository, number, targets));
         for (const number of localTargets) {

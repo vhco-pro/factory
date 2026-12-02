@@ -1,6 +1,6 @@
 type Choice = { label: string; detail: string; recommended?: boolean; authorization?: string; reply?: string; replyChannel?: string };
 
-export const codeSpan = /(?<!\x60)(\x60+)(?!\x60)[^\r\n]*?(?<!\x60)\1(?!\x60)/g;
+export const codeSpan = /(?<!\x60)(\x60+)(?!\x60)(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))*?(?<!\x60)\1(?!\x60)/g;
 const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+\*\*([^*\n]+)\*\*[ \t]*:?|([A-Z]|Narrow|Keep going|Replace|Park|Others):)/g;
 const replyField = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”|(?<delimiter>\x60+)(?!\x60)(?<code>[^\r\n]+?)(?<!\x60)\k<delimiter>(?!\x60))(?:\*\*)?\.?(?=[\s,;!?]|$)/gi;
 const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/gi;
@@ -30,8 +30,15 @@ function sentence(value: string) {
 
 export function fieldsOutsideCode(detail: string, field: RegExp) {
   const literals = [...detail.matchAll(codeSpan)];
-  return [...detail.matchAll(field)].filter(({ index }) =>
-    literals.every((span) => index < span.index || index >= span.index + span[0].length));
+  const scan = new RegExp(field);
+  const fields: RegExpExecArray[] = [];
+  for (let match = scan.exec(detail); match; match = scan.exec(detail)) {
+    const position = match.index;
+    const literal = literals.find((span) => position >= span.index && position < span.index + span[0].length);
+    if (literal) scan.lastIndex = literal.index + literal[0].length;
+    else fields.push(match);
+  }
+  return fields;
 }
 
 export function ledgerReplyFields(detail: string) {
