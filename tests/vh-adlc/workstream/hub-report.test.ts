@@ -1437,3 +1437,89 @@ test("overlong Markdown choice effects and replies fail without truncating their
     }
   }
 });
+
+test("dated staging corrections and planned or rehearsal-only states remain scoped", () => {
+  const body = markdown.replace("working | wait",
+    "Draft PR #42 will open tomorrow. PR #43 is merged in yesterday’s staging rehearsal. PR #44 is open. | wait")
+    .replace("PR #20 merged.", "PR #42 was merged. PR #42 was delivered.")
+    .replace("PR #24 merged.", "Correction: PR #42 was only merged in a staging rehearsal.");
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const report = prepared(body, ["--markdown", ...args]);
+  expect(report.deliveries).toMatchObject([{ title: "PR #42 delivered" }]);
+  expect(report.references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 42, state: "unknown" }, { kind: "pull-request", number: 43, state: "unknown" },
+    { kind: "pull-request", number: 44, state: "open" },
+  ]));
+  const verified = { kind: "pull-request", number: 43, state: "closed" };
+  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [verified] },
+    ["--markdown-observations", ...args]);
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toContainEqual(verified);
+});
+
+test("ambiguous forge kinds leave shorthand unresolved in either order", () => {
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  for (const [first, second] of [["PR", "Issue"], ["Issue", "PR"]]) {
+    const body = markdown.replace("working | wait", `${first} #42 is open. ${second} #42 is open. | Inspect #42`);
+    const report = prepared(body, ["--markdown", ...args]);
+    expect(report.references.some(({ number }: { number: number }) => number === 42)).toBe(false);
+    expect(report.sessions[0].next).toBe("Inspect #42");
+    const verified = { kind: "pull-request", number: 42, state: "open" };
+    const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [verified] },
+      ["--markdown-observations", ...args]);
+    expect(observed.references).toContainEqual(verified);
+  }
+});
+
+test("aligned choice replies and a separate question-wide reply keep their destinations", () => {
+  const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.",
+    "  A: Ship it.",
+    '  Reply in "Worker": "ship  it".',
+    "  B: Hold it.",
+    '  Reply in "Orchestrator": "hold it".',
+    "",
+    '  Reply in "Owner": "ask owner".',
+  ].join("\n"));
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [] },
+    ["--markdown-observations", ...args]);
+  expect(observed.questions).toEqual(report.questions);
+  expect(report.questions[2]).toMatchObject({ channel: null, options: [
+    { label: "A", reply: "ship  it", replyChannel: "Worker" },
+    { label: "B", reply: "hold it", replyChannel: "Orchestrator" },
+    { label: "Reply recorded in the ledger", reply: "ask owner", replyChannel: "Owner" },
+  ] });
+});
+
+test("overlong Markdown destinations fail before choosing a common channel", () => {
+  const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.",
+    "  A: Ship it.",
+    '  Reply in "' + "x".repeat(501) + '": "ship".',
+    "  B: Hold it.",
+    '  Reply in "Orchestrator": "hold".',
+  ].join("\n"));
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  for (const result of [run(body, ["--markdown", ...args]), run({
+    repository: "https://github.com/example/work", markdown: body, references: [],
+  }, ["--markdown-observations", ...args])]) {
+    expect(result.exitCode).toBe(2);
+    expect(JSON.parse(result.stdout.toString())).toMatchObject({
+      status: "refused", reason: "invalid_report", field: "questions.2.options.0.replyChannel",
+    });
+  }
+});
+
+test("typed preparation identifies a malformed reference repository", () => {
+  const result = run({ ...reportInput(), referenceRepository: "https://github.com/example/work/issues/179" });
+  expect(result.exitCode).toBe(2);
+  expect(JSON.parse(result.stdout.toString())).toMatchObject({
+    status: "refused", reason: "invalid_report", field: "referenceRepository",
+  });
+});

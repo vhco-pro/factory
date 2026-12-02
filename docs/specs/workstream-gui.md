@@ -1136,6 +1136,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
       Evidence: The report and store tests reproduced the issues before repair and all 106 focused tests passed afterward. The browser fixture checks a colliding foreign target, a long option at 320 by 568 and 844 by 390, and its exact reachable reply.
       Evidence: The installed candidate at `13b6e773` passed 150 tests, both marketplace installs, strict TypeScript, both bundles and the trusted Chromium desktop and Firefox phone journeys. A disposable status and dated-answer rehearsal preserved the legacy output byte-for-byte, wrote nothing with preparation disabled and published the exact owner-confirmed bytes through the Unix socket. Read-only preparation of the current Mac ledger returned 20 sessions, five archived, nine deliveries and two open questions with two choices and one recommendation each. The independent reviews and the remaining account, native and physical sleep proofs are recorded separately.
 
+- [x] T65 `plugins/vh-adlc/scripts/workstream/{decision-choices,ledger,markdown-ledger}.ts`, `tests/vh-adlc/workstream/{hub-report,reader}.test.ts` - Keep the distinction between an actual completion and a staging rehearsal. Preserve each aligned reply and its destination. Leave conflicting issue and PR shorthand unresolved until an observation identifies the item (AC-01, AC-03, AC-09).
+      Evidence: The five report cases failed before repair and all 95 focused report tests passed afterward. The tests exercise both Markdown inputs, including a separate question-wide reply and a malformed choice destination. The legacy reader fixture also exercises identical replies in the same configured channel.
+
 ## Open Questions
 
 None.

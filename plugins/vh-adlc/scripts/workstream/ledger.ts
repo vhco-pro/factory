@@ -230,7 +230,7 @@ export function validateHubReport(input: unknown) {
   const repository = row.referenceRepository;
   if (repository !== undefined && (typeof repository !== "string" ||
       !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository))) {
-    throw new Error("Invalid reference repository");
+    throw new ReportFieldError("referenceRepository", "Invalid reference repository");
   }
   const byNumber = new Map(references?.map((reference) => [reference.number, reference]));
   for (const { reference } of sessions) {

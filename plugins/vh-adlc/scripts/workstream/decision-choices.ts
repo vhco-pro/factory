@@ -97,12 +97,17 @@ export function decisionChoices(detail: string, maximumReplyLength = 500) {
       let reply: (typeof replies)[number] | undefined;
       const onOwnLine = mark.index === 0 || detail[mark.index] === "\n";
       const boundedChoice = marks[index + 1] !== undefined || choices.length > 0;
+      const headingStart = detail.lastIndexOf("\n", start - 1) + 1;
+      const headingIndent = detail.slice(headingStart, start).match(/^[ \t]*/)?.[0] ?? "";
       while (nextReply < replies.length && replies[nextReply].start < end) {
         const item = replies[nextReply++];
         if (reply || item.start < start || item.exact.length > maximumReplyLength) continue;
         const lineStart = detail.lastIndexOf("\n", item.start) + 1;
-        const indented = lineStart > start && /^[ \t]/.test(detail.slice(lineStart, item.start));
-        if (indented || (lineStart <= start && (mark[1] || onOwnLine || boundedChoice || replies.length > 1))) {
+        const replyIndent = detail.slice(lineStart, item.start);
+        const indented = lineStart > start && /^[ \t]/.test(replyIndent);
+        const aligned = onOwnLine && lineStart > start && item.channel && replyIndent === headingIndent &&
+          !/\n[ \t]*\n/.test(detail.slice(start, lineStart));
+        if (indented || aligned || (lineStart <= start && (mark[1] || onOwnLine || boundedChoice || replies.length > 1))) {
           reply = item;
         }
       }

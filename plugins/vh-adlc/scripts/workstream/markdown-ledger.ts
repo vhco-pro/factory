@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { codeSpan, decisionChoices, fieldsOutsideLiterals, ledgerReplyFields, quotedNote } from "./decision-choices";
 import { referenceAt, repositoryLink } from "./forge";
-import { archivedActivity, forgeReferences, validateHubReport, validateSnapshot, type ForgeReference, type Outcome, type SessionState } from "./ledger";
+import { archivedActivity, forgeReferences, ReportFieldError, validateHubReport, validateSnapshot, type ForgeReference, type Outcome, type SessionState } from "./ledger";
 
 export type MarkdownLedger = { body: string; title: string; updatedAt: string };
 
@@ -107,8 +107,12 @@ function workItems(lines: string[], repository?: string) {
 function listItems(lines: string[]) {
   const items: string[] = [];
   const contentIndents: number[] = [];
+  let paragraphBreak = false;
   for (const line of lines) {
-    if (!line.trim()) continue;
+    if (!line.trim()) {
+      paragraphBreak = true;
+      continue;
+    }
     const whitespace = /^[ \t]*/.exec(line)![0];
     const indent = whitespace.replaceAll("\t", "    ").length;
     while (contentIndents.length && indent < contentIndents.at(-1)!) contentIndents.pop();
@@ -116,10 +120,12 @@ function listItems(lines: string[]) {
     if (indent >= parentIndent + 4) continue;
     const bullet = /^([-*+]|\d{1,9}[.)])( +)(\S.*)$/.exec(line.trimStart());
     if (contentIndents.length) {
-      items[items.length - 1] += "\n" + line.slice(Math.min(contentIndents[0], whitespace.length)).trimEnd();
+      const newline = paragraphBreak ? "\n\n" : "\n";
+      items[items.length - 1] += newline + line.slice(Math.min(contentIndents[0], whitespace.length)).trimEnd();
     } else if (bullet) {
       items.push(bullet[3]);
     }
+    paragraphBreak = false;
     if (bullet) {
       contentIndents.push(indent + bullet[1].length + bullet[2].length);
     }
@@ -132,7 +138,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
   const displayChoice = (value: string) => plain(value, repository ? Infinity : 500, repository);
   const questions = listItems(lines)
     .filter((source) => !/^(?:none|no (?:open|pending) (?:decisions|questions))[.!]?$/i.test(plain(source)));
-  return questions.map((source) => {
+  return questions.map((source, questionIndex) => {
     const bold = /^\*\*([^\n]+?)\*\*\s*/.exec(source);
     const title = bold?.[1] ?? source;
     const detail = bold ? source.slice(bold[0].length) : source;
@@ -153,10 +159,21 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
     const destination = /(?:\*\*)?\bReply[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60)(?:\*\*)?:(?:\*\*)?\s*/gi;
     const validChannel = (name: string) => name.trim() && name.length <= 500 && !/[\x00-\x1f\x7f]/.test(name);
     const replyFields = ledgerReplyFields(questionText);
-    const channels = [...new Set(fieldsOutsideLiterals(questionText, destination)
+    const recordedChannels = [...new Set(fieldsOutsideLiterals(questionText, destination)
       .filter(({ index }) => replyFields.every((reply) => index <= reply.index || index >= reply.index + reply[0].length))
-      .map((match) => match[1] ?? match[2] ?? match[3]))].filter(validChannel);
+      .map((match) => match[1] ?? match[2] ?? match[3]))];
     const parsed = decisionChoices(questionText, repository ? Infinity : undefined);
+    if (repository) {
+      const invalidChoice = parsed.choices.findIndex(({ replyChannel }) =>
+        replyChannel !== undefined && !validChannel(replyChannel));
+      if (invalidChoice !== -1) {
+        throw new ReportFieldError(`questions.${questionIndex}.options.${invalidChoice}.replyChannel`, "Invalid choice channel");
+      }
+      if (recordedChannels.some((channel) => !validChannel(channel))) {
+        throw new ReportFieldError(`questions.${questionIndex}.channel`, "Invalid answer channel");
+      }
+    }
+    const channels = recordedChannels.filter(validChannel);
     const replyChoices = parsed.choices.filter(({ reply }) => reply);
     const channel = channels.length === 1 &&
       replyChoices.every(({ replyChannel }) => replyChannel === channels[0])
@@ -205,7 +222,7 @@ const reportedPassiveDeliveryList = new RegExp("^(" + groupOfCompletions + Strin
   deliveryDestination, "i");
 const reportedDelivery = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?delivered` + deliveryDestination, "i");
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
-const exampleContext = String.raw`(?:(?:an?|the) )?(?:(?:staging|test|sandbox|QA) )?` + exampleEvent;
+const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last (?:night|week|month)|this (?:morning|week|month))[’']s) )?(?:(?:staging|test|sandbox|QA) )?` + exampleEvent;
 const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|(?:pending|awaiting) (?:verification|confirmation|validation))`;
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const nonFactualQualifier = new RegExp(
@@ -221,7 +238,7 @@ const openPredicate = String.raw`(?:(?:is|are) ` + sharedSubjects +
 const openCorrectionEnd = String.raw`(?: \([^()]+\))?(?=$|[.;](?: |$)| (?:because|since) )`;
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(` + completionList +
-    String.raw`) (?:(?:was|were) )?(?:(?:only|just) merged|merged (?:only|just)) (?:in|for) (?:(?:an?|the) )?` + exampleEvent +
+    String.raw`) (?:(?:was|were) )?(?:(?:only|just) merged|merged (?:only|just)) (?:in|for) ` + exampleContext +
     String.raw`\b|^Correction:\s*(` + completionList + ") " + openPredicate + openCorrectionEnd, "i");
 const standaloneOpen = new RegExp("^" + completionList + " " + openPredicate + openCorrectionEnd, "i");
 const completionSubjectsOnly = new RegExp(String.raw`^(?:Correction:\s*)?` + completionList + "$", "i");
@@ -475,9 +492,19 @@ function workstreamSections(body: string) {
 
 function observedReferences(repository: string, lines: string[], activities: string[], merged: Set<string>) {
   const references = new Map<number, ForgeReference>();
+  const kinds = new Map<number, Set<ForgeReference["kind"]>>();
   const states = new Map<number, Set<ForgeReference["state"]>>();
+  function recordKind(number: number, kind: ForgeReference["kind"]) {
+    const recorded = kinds.get(number) ?? new Set();
+    recorded.add(kind);
+    kinds.set(number, recorded);
+    if (recorded.size > 1) references.delete(number);
+    else if (!references.has(number)) references.set(number, { number, kind, state: "unknown" });
+    return recorded.size === 1;
+  }
   function recordState(reference: ForgeReference) {
     const { number, kind, state } = reference;
+    if (!recordKind(number, kind)) return;
     const recorded = states.get(number) ?? new Set();
     recorded.add(state);
     states.set(number, recorded);
@@ -487,14 +514,12 @@ function observedReferences(repository: string, lines: string[], activities: str
   for (const field of fields) {
     for (const [, , href] of field.matchAll(inlineLink)) {
       const reference = referenceAt(repository, href);
-      if (reference) references.set(reference.number, { ...reference, state: "unknown" });
+      if (reference) recordKind(reference.number, reference.kind);
     }
-    const detail = plain(field.replace(inlineLink, (_full, label, href) => repositoryLink(repository, href) ? label : ""), Infinity);
+    const detail = plain(field.replace(inlineLink, ""), Infinity);
     for (const [, label, id] of detail.matchAll(/\b(PR|pull request|issue) #([1-9]\d*)\b/gi)) {
       const number = Number(id);
-      if (Number.isSafeInteger(number) && !references.has(number)) {
-        references.set(number, { kind: label.toLowerCase() === "issue" ? "issue" : "pull-request", number, state: "unknown" });
-      }
+      if (Number.isSafeInteger(number)) recordKind(number, label.toLowerCase() === "issue" ? "issue" : "pull-request");
     }
   }
   const stateAssertions = activities.map((activity) => plain(assertionText(activity).replace(inlineLink, (_full, _label, href) => {
@@ -508,7 +533,7 @@ function observedReferences(repository: string, lines: string[], activities: str
     if (draftId) {
       const predicate = assertion.slice(draftId[0].length).trim();
       const notCurrent = /\b(?:(?:never|not(?: yet)?)(?: been)?|(?:will|would|may|might|could) be|yet to be) (?:created|opened|filed|drafted)\b/i.test(predicate) ||
-        /^(?:(?:is|was) )?(?:planned|scheduled|proposed|expected)\b/i.test(predicate);
+        /^(?:(?:is|was) )?(?:planned|scheduled|proposed|expected|will|would|may|might|could|should)\b/i.test(predicate);
       if (notCurrent) continue;
     }
     const detail = draftId ? assertion.slice("draft ".length) : assertion;
