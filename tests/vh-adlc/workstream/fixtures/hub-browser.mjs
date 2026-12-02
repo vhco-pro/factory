@@ -339,7 +339,7 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.deepEqual(await page.locator("#built-outcomes li strong").allTextContents(),
         ["PR #202 delivered", "PR #204 merged", "PR #201 merged"]);
       const foreignTarget = page.locator('[data-hub-question="question-2"] .question-facts dd').first();
-      assert.equal(await foreignTarget.innerText(), "PR #163");
+      assert.equal(await foreignTarget.innerText(), "PR #163 (example/other)");
       assert.equal(await foreignTarget.locator("a").count(), 0);
       const foreignRevision = page.locator('[data-hub-question="question-2"] .question-facts dd').nth(1);
       assert.equal(await foreignRevision.innerText(), "deadbeef");

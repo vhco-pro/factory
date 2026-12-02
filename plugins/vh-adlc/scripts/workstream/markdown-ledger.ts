@@ -213,12 +213,15 @@ const nonFactualQualifier = new RegExp(
     String.raw`|\b` + uncertainty + " " + reportNoun + String.raw`\b|\(\s*(?:(?:all|both)(?: (?:are|were))? )?` +
     uncertainty + "(?: " + reportNoun + String.raw`)?\s*\)`, "i");
 const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
-const openPredicate = String.raw`(?:(?:is|are) (?:still |now |currently )?|still |remains? )open`;
+const sharedSubjects = String.raw`(?:(?:both|all) )?`;
+const openPredicate = String.raw`(?:(?:is|are) ` + sharedSubjects +
+  String.raw`(?:still |now |currently )?|still |remains? )open`;
+const openCorrectionEnd = String.raw`(?: \([^()]+\))?(?=$|[.;](?: |$)| (?:because|since) )`;
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(` + completionList +
     String.raw`) (?:(?:was|were) )?(?:(?:only|just) merged|merged (?:only|just)) (?:in|for) (?:(?:an?|the) )?` + exampleEvent +
-    String.raw`\b|^Correction:\s*(` + completionList + ") " + openPredicate + String.raw`(?: \([^()]+\))?(?=$|[.;](?: |$))`, "i");
-const standaloneOpen = new RegExp("^" + completionList + " " + openPredicate + String.raw`(?: \([^()]+\))?$`, "i");
+    String.raw`\b|^Correction:\s*(` + completionList + ") " + openPredicate + openCorrectionEnd, "i");
+const standaloneOpen = new RegExp("^" + completionList + " " + openPredicate + openCorrectionEnd, "i");
 const completionSubjectsOnly = new RegExp(String.raw`^(?:Correction:\s*)?` + completionList + "$", "i");
 const groupedRetraction = new RegExp(
   String.raw`^(?:Correction:\s*)?(?:(` + completionList + String.raw`) (?:(?:was|were) )?(?:never|not) (merged|delivered)` +
@@ -233,13 +236,13 @@ const nextCompletion = new RegExp(String.raw`(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:
   String.raw` (?:(?:(?:was|were) )?(?:(?:never|not|only|just) )?(?:merged|delivered)|` + openPredicate + String.raw`)\b` +
   String.raw`|(?:(?:the )?(?:owner|orchestrator) )?(?:merged|delivered) (?:` + completionSubject +
   String.raw`|#\d+|\[#\d+\]\([^\s)]+\)))`, "i");
-const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "g");
+const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "gu");
 const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
 const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b`;
 const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should|can) +`;
 const stateSubjectList = stateItem + String.raw`(?:(?:, and |, | and )` + stateItem + String.raw`)*`;
 const stateSubjectsOnly = new RegExp("^" + stateSubjectList + "$", "i");
-const statedState = new RegExp("^(" + stateSubjectList + String.raw`) (?:(?:has been|have been|had been|is|are|was|were|stays?|remains?) )?` +
+const statedState = new RegExp("^(" + stateSubjectList + String.raw`) (?:(?:has been|have been|had been|is|are|was|were|stays?|remains?) )?` + sharedSubjects +
   String.raw`(?:(?:now|already|currently|still) )?(open|closed|merged|draft)\b(?!\s+(?:if|when|later)\b)`, "i");
 const stateClaimAtStart = new RegExp("^" + stateItem, "i");
 const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");

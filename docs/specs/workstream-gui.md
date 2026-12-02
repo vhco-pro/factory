@@ -1104,6 +1104,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T62 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Preserve plural and semicolon-delimited corrections, apply shared predicates to named PRs, and keep word apostrophes inside quoted examples (AC-01, AC-03, AC-09).
       Evidence: The three cases failed before the change. All 89 report and Markdown reader tests then passed, with shared factual, conditional and question cases exercised separately.
 
+- [x] T63 `plugins/vh-adlc/scripts/workstream/{dashboard,decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/{hub-report.test.ts,fixtures/hub-browser.mjs}` - Apply grouped affirmative status and explanatory corrections, preserve quoted Unicode prose, and identify a foreign decision target by repository (AC-01, AC-03, AC-09).
+      Evidence: The three preparation assertions and the trusted Chromium foreign-target assertion failed before the change. All 85 focused report tests then passed. Both Markdown inputs preserve confirmed GitHub states and the real choice authorization. Conditional and question forms leave prior deliveries intact.
+
 ## Open Questions
 
 None.

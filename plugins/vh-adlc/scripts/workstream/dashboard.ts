@@ -459,7 +459,7 @@ function privateDashboard(config: BrowserConfig) {
     return `<a class="forge-link" href="${text(href)}" target="_blank" rel="noreferrer">${status ? referenceIcon(status) : ""}${text(label)}</a>`;
   }
 
-  function forgeText(value: string, revision = false) {
+  function forgeText(value: string, context?: "revision" | "target") {
     const repository = referenceRepository;
     let markup = "";
     let start = 0;
@@ -475,8 +475,17 @@ function privateDashboard(config: BrowserConfig) {
         const address = href || url.replace(/[.,;:!?)}\]]+$/, "");
         const target = repositoryLink(config.repository, address);
         const labelText = label?.replace(/^\x60([0-9a-f]{7,40})\x60$/i, "$1");
-        markup += target ? link(labelText ?? address, target.href, referenceAt(config.repository, target.href)) +
-          (url ? text(url.slice(address.length)) : "") : text(label ?? full);
+        if (target) {
+          markup += link(labelText ?? address, target.href, referenceAt(config.repository, target.href)) +
+            (url ? text(url.slice(address.length)) : "");
+        } else {
+          const foreign = context === "target" && href && URL.parse(address);
+          const sameForge = foreign && foreign.origin === URL.parse(config.repository ?? "")?.origin;
+          const foreignRepository = sameForge && !foreign.username && !foreign.password &&
+            /^\/([^/]+\/[^/]+)\/(?:pull|issues|commit)\/[^/]+\/?$/.exec(foreign.pathname)?.[1];
+          markup += text(label && foreignRepository && !label.toLowerCase().includes(foreignRepository.toLowerCase())
+            ? `${label} (${foreignRepository})` : label ?? full);
+        }
       } else if (repository && Number.isSafeInteger(id)) {
         const known = references.get(id);
         const qualifiedKind = kind ?? directiveKind;
@@ -490,7 +499,7 @@ function privateDashboard(config: BrowserConfig) {
         }
       } else if (repository && codeRevision) {
         markup += link(codeRevision, repository + "/commit/" + codeRevision);
-      } else if (repository && sha && (revision || commit || (/[0-9]/.test(sha) && /[a-f]/i.test(sha)))) {
+      } else if (repository && sha && (context === "revision" || commit || (/[0-9]/.test(sha) && /[a-f]/i.test(sha)))) {
         markup += link(full, repository + "/commit/" + sha);
       } else {
         markup += text(full);
@@ -573,9 +582,9 @@ function privateDashboard(config: BrowserConfig) {
         <a class="ask-chat-link" data-native-chat hidden>Open chat</a>
       </div>
       <dl class="question-facts">
-        <div><dt>Target</dt><dd>${forgeText(question.target ?? "Not recorded")}</dd></div>
+        <div><dt>Target</dt><dd>${forgeText(question.target ?? "Not recorded", "target")}</dd></div>
         <div><dt>Revision</dt><dd>${foreignTarget
-          ? text(question.targetRevision ?? "Not recorded") : forgeText(question.targetRevision ?? "Not recorded", true)}</dd></div>
+          ? text(question.targetRevision ?? "Not recorded") : forgeText(question.targetRevision ?? "Not recorded", "revision")}</dd></div>
         <div><dt>Answer channel</dt><dd>${text(perChoice ? "Per choice" : question.channel ?? "Not recorded")}</dd></div>
       </dl>
       ${question.recommendation
