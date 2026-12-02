@@ -199,34 +199,41 @@ const retractedMerge = new RegExp(
   "i",
 );
 const stillOpen = /\b(?:still|remains) open\b/i;
-const reportPunctuation = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'|\((?:[^()]|\([^()]*\))*\)|([.!?;](?=\s|$)|, (?:but|while) )/gi;
+const reportPunctuation = new RegExp(inlineLink.source + "|" +
+  String.raw`"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'|\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|, (?:but|while) )`, "gi");
 
-function recordedPullRequests(detail: string, localReport: boolean) {
-  if (localReport) {
-    // Punctuation inside a quote or a parenthetical note cannot start a claim.
+function recordedPullRequests(markdown: string, repository?: string) {
+  if (repository) {
+    // Keep the original links with each assertion. Only clause boundaries outside
+    // links, quotes and parentheses can start a different assertion.
     let start = 0;
     const clauses: string[] = [];
-    for (const match of detail.matchAll(reportPunctuation)) {
-      if (!match[1]) continue;
-      if (match[1] !== "?") clauses.push(detail.slice(start, match.index).trim());
-      start = match.index + match[0].length;
+    for (const match of markdown.matchAll(reportPunctuation)) {
+      const boundary = match.groups?.boundary;
+      if (!boundary) continue;
+      if (boundary !== "?") clauses.push(markdown.slice(start, match.index));
+      start = match.index + boundary.length;
     }
-    clauses.push(detail.slice(start).trim());
+    clauses.push(markdown.slice(start));
 
-    const events = new Map<string, Set<string>>();
+    const events = new Map<string, Map<string, string>>();
     const retractions = new Set<string>();
     let previous: string[] = [];
-    for (const clause of clauses) {
+    for (const raw of clauses) {
+      const clause = plain(raw, Infinity);
       const references = [...clause.matchAll(/#(\d+)/g)].map((match) => match[1]);
       const retraction = retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(clause)) {
         const targets = retraction ? [retraction[1] ?? retraction[2] ?? retraction[3]] : references.length ? references : previous;
+        let validated = false;
         for (const number of targets) {
+          if (!pullEvidence(raw, repository, number, targets)) continue;
+          validated = true;
           if (retraction) retractions.add(number);
           if (retraction || stillOpen.test(clause)) events.get(number)?.delete("merged");
           else events.delete(number);
         }
-        if (references.length) previous = references;
+        if (validated && references.length) previous = references;
         continue;
       }
 
@@ -237,34 +244,44 @@ function recordedPullRequests(detail: string, localReport: boolean) {
       const merges = list ? [...list.matchAll(/#(\d+)(?: \([^()]*\))?/g)].map((match) => match[1]) : merge ? [merge] : [];
       const claims = merges.map((number) => ({ number, event: "merged" }));
       if (delivery) claims.push({ number: delivery, event: "delivered" });
+      const targets = claims.map(({ number }) => number);
+      const verified: string[] = [];
       for (const { number, event } of claims) {
-        const existing = events.get(number) ?? new Set<string>();
-        existing.add(event);
+        const source = pullEvidence(raw, repository, number, targets);
+        if (!source) continue;
+        const existing = events.get(number) ?? new Map<string, string>();
+        existing.set(event, source);
         events.set(number, existing);
+        verified.push(number);
         if (event === "merged") retractions.delete(number);
       }
-      if (merges.length) previous = merges;
-      else if (delivery) previous = [delivery];
-      else if (references.length) previous = references;
+      if (verified.length) previous = verified;
+      else if (!claims.length && references.length) previous = references;
     }
     return {
-      claims: [...events].flatMap(([number, kinds]) => [...kinds].map((event) => ({ number, event }))),
+      claims: [...events].flatMap(([number, kinds]) => [...kinds].map(([event, source]) => ({ number, event, source }))),
       retractions,
     };
   }
-  const merged = /\b(?:PR #(\d+) (?:was )?merged|(?:owner|orchestrator) merged (?:PR )?#(\d+))\b/i.exec(detail);
+  const merged = /\b(?:PR #(\d+) (?:was )?merged|(?:owner|orchestrator) merged (?:PR )?#(\d+))\b/i.exec(markdown);
   const number = merged?.[1] ?? merged?.[2];
-  return { claims: number ? [{ number, event: "merged" }] : [], retractions: [] };
+  return { claims: number ? [{ number, event: "merged", source: undefined }] : [], retractions: [] };
 }
 
-function pullEvidence(markdown: string, canonical: string, number: string) {
+function pullEvidence(markdown: string, repository: string, number: string, targets: string[]) {
+  const canonical = `${repository}/pull/${number}`;
   const pr = new URL(canonical);
   let source: string | undefined;
   for (const [, label, href] of markdown.matchAll(inlineLink)) {
     const url = URL.parse(href);
     const destinationNumber = url?.hostname === "github.com"
       ? /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/.exec(url.pathname)?.[1] : undefined;
-    if (destinationNumber !== number && ![...label.matchAll(/#(\d+)/g)].some((match) => match[1] === number)) continue;
+    const labelled = [...label.matchAll(/#(\d+)/g)].map((match) => match[1]);
+    // The label binds a link to a claim before the destination is validated.
+    if (!labelled.includes(number) && labelled.some((id) => targets.includes(id))) continue;
+    const explicit = labelled.includes(number) || destinationNumber === number ||
+      (destinationNumber ? !targets.includes(destinationNumber) : /^(?:source|evidence)$/i.test(plain(label)));
+    if (!explicit) continue;
     if (!url || url.origin !== pr.origin || url.pathname !== pr.pathname || url.username || url.password) return null;
     source ??= href;
   }
@@ -290,17 +307,12 @@ function recorded(entries: Map<string, string[]>, publishedAt: string, ledgerUrl
         if (localReport) continue;
       }
       const recordedAt = date.toISOString();
-      const assertion = localReport ? plain(note[2], Infinity) : detail;
-      const { claims, retractions: corrected } = recordedPullRequests(assertion, localReport);
+      const { claims, retractions: corrected } = localReport
+        ? recordedPullRequests(note[2], repoUrl) : recordedPullRequests(detail);
       for (const number of corrected) {
-        if (pullEvidence(note[2], `${repoUrl}/pull/${number}`, number) && recordedAt > (retractions.get(number) ?? "")) {
-          retractions.set(number, recordedAt);
-        }
+        if (recordedAt > (retractions.get(number) ?? "")) retractions.set(number, recordedAt);
       }
-      for (const { number, event } of claims) {
-        const canonical = `${repoUrl}/pull/${number}`;
-        const source = localReport ? pullEvidence(note[2], canonical, number) : canonical;
-        if (!source) continue;
+      for (const { number, event, source = `${repoUrl}/pull/${number}` } of claims) {
         completions.push({ number, event, outcome: { id: "pr-" + number, kind: "built",
           title: "PR #" + number + " " + event, detail, recordedAt, source } });
       }

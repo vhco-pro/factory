@@ -880,6 +880,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T41 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts` - Apply scoped retractions across clauses, preserve quoted reply bytes and bind PR evidence to its destination (AC-01, AC-03, AC-09).
       Evidence: At `1b127010`, all 85 installed Mac dashboard tests and the Chromium desktop and Firefox phone journeys passed. Both Markdown readers kept the exact replies and their channels. The preparer retained independent delivery and ignored the foreign merge.
 
+- [x] T42 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Bind explicit pull request links to their own dated report assertions and reject source links that identify a different pull request (AC-01, AC-09).
+      Evidence: Both new cases failed before the change. All 32 report and Markdown reader tests then passed. A comparison and a foreign correction leave the locally sourced merge intact. A mismatched source in either repository does not produce a delivery. Grouped local sources retain their separate evidence URLs.
+
 ## Open Questions
 
 None.

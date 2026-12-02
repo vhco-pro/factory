@@ -519,6 +519,31 @@ test("PR evidence with a generic label still binds the claimed PR to its actual 
   expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-43", source: "https://github.com/example/work/pull/43#event-9" }));
 });
 
+test("explicit merge evidence is scoped to its own claim in a dated report", () => {
+  const local = "https://github.com/example/work/pull/41#event-3";
+  const report = prepared(markdown.replace("PR #20 merged.",
+    `PR #41 merged ([source](${local})). Compare [PR #41](https://github.com/example/other/pull/41). ` +
+    "Correction: [PR #41](https://github.com/example/other/pull/41) remains open."),
+  ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-41", title: "PR #41 merged", source: local }));
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 41, state: "merged" });
+});
+
+test("a generic explicit source must identify the claimed pull request", () => {
+  const report = prepared(markdown.replace("PR #20 merged.",
+    "PR #43 merged ([source](https://github.com/example/other/pull/99)). " +
+    "PR #44 merged ([source](https://github.com/example/work/pull/99)). " +
+    "The owner merged [PR #45](https://github.com/example/work/pull/45#event-1) and " +
+    "[PR #46](https://github.com/example/work/pull/46#event-2)."),
+  ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries).not.toContainEqual(expect.objectContaining({ id: "pr-43" }));
+  expect(report.deliveries).not.toContainEqual(expect.objectContaining({ id: "pr-44" }));
+  expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-45", source: "https://github.com/example/work/pull/45#event-1" }));
+  expect(report.deliveries).toContainEqual(expect.objectContaining({ id: "pr-46", source: "https://github.com/example/work/pull/46#event-2" }));
+});
+
 test("qualified State assertions use their same-repository Markdown destination", () => {
   const args = ["--markdown", "--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
