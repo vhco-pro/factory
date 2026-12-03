@@ -451,31 +451,31 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       hub.close();
       for (const tls of [undefined, unrelatedCertificate, trustedIpCertificate]) {
         const requests = [];
+        const controlBody = '<!doctype html><link rel="icon" href="data:,"><p>Trusted IP control</p>';
         const replacement = Bun.serve({ hostname: "127.0.0.1", port: Number(retired.port), ...(tls ? { tls } : {}),
           fetch: (request) => {
-            requests.push({ path: new URL(request.url).pathname, authorization: request.headers.has("authorization"),
-              referrer: request.headers.has("referer") });
-            return Response.json({ accepted: true });
+            requests.push({ authority: request.headers.get("host"), path: new URL(request.url).pathname,
+              authorization: request.headers.has("authorization"), referrer: request.headers.has("referer") });
+            return new Response(controlBody, { headers: { "content-type": "text/html" } });
           } });
         const probe = await context.newPage();
         try {
+          const expected = [];
           if (tls === trustedIpCertificate) {
             const ip = new URL("/retired-ip-control", retired);
             ip.hostname = "127.0.0.1";
+            expected.push({ authority: ip.host, path: ip.pathname, authorization: false, referrer: false });
             const control = await context.newPage();
             try {
               const accepted = await control.goto(ip.href, { timeout: 4_000 });
               assert.equal(accepted?.status(), 200);
-              assert.deepEqual(await accepted.json(), { accepted: true });
-              assert.deepEqual(requests.find(({ path }) => path === ip.pathname),
-                { path: ip.pathname, authorization: false, referrer: false });
+              assert.equal(await accepted.text(), controlBody);
             } finally { await control.close(); }
-            requests.length = 0;
           }
           const error = tls !== trustedIpCertificate ? /ERR_|SSL|SEC_ERROR|PR_END_OF_FILE/i
             : engine === "chromium" ? /ERR_CERT_COMMON_NAME_INVALID/ : /SSL_ERROR_BAD_CERT_DOMAIN/;
           await assert.rejects(probe.goto(retired.href, { timeout: 4_000 }), error);
-          assert.equal(requests.length, 0);
+          assert.deepEqual(requests, expected);
         } finally {
           await probe.close();
           await replacement.stop(true);
