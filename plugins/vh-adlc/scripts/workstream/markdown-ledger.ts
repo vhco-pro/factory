@@ -250,7 +250,10 @@ const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const annotationPart = String.raw`(?:[^()]|\([^()]*\))`;
 const parenthetical = String.raw`\(${annotationPart}*\)`;
 const annotationSeparator = String.raw`(?:[,;:]|\.(?=\s|\))|[–—]| - )`;
-const uncertaintyNote = String.raw`(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?`;
+const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check|review|verification)|` +
+  String.raw`this (?:morning|afternoon|evening)|today|yesterday|\d{4}-\d{2}-\d{2})|` +
+  String.raw` (?:from|per) ${verifyingRole}(?:the )?(?:notes?|reports?|ledger))?`;
+const uncertaintyNote = String.raw`(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?${uncertaintyContext}`;
 const annotatedUncertainty = String.raw`\((?:${annotationPart}*?${annotationSeparator})?\s*${uncertaintyNote}\s*` +
   String.raw`(?:${annotationSeparator}${annotationPart}*)?\)`;
 const plainUncertainty = String.raw`\b(?:${uncertainty} ${reportNoun}|${provisionalQualifier})\b`;
@@ -280,6 +283,10 @@ const groupedRetraction = new RegExp(
 const completionTiming = /\b(?:never|not) (?:been )?(?:merge(?:d)?|deliver(?:ed)?)\b.*?\b(?:until|before)\b/i;
 const stillOpen = /\b(?:still|remains) open\b/i;
 const reportLiteral = inlineLink.source + "|" + parenthetical;
+const noteToken = new RegExp(inlineLink.source + "|(" + parenthetical + ")", "gi");
+const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
+const noteSubject = new RegExp("^(?:for |on |about |regarding )?" + itemIdentifier, "i");
+const foreignPullRequest = "[foreign pull request]";
 const reportPunctuation = new RegExp(reportLiteral + "|" +
   String.raw`(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 const completionSubject = String.raw`(?:${completionIdentifier}|\[${completionIdentifier}\]\([^\s)]+\)|` +
@@ -350,12 +357,13 @@ function hasPendingStatePrerequisite(clause: string) {
 
 function stateClauses(sentence: string) {
   sentence = sentence.replace(completedStateOpening, "");
-  const clauses = conjoinedClauses(sentence, nextStateClaim, stateSubjectsOnly);
+  const parts = conjoinedClauses(sentence, nextStateClaim, stateSubjectsOnly);
+  const clauses = parts.map((clause) => scopeUncertaintyNotes(clause));
   const [first] = clauses;
   const last = clauses.at(-1)!;
   if (!stateClaimAtStart.test(first) && (hasPendingStatePrerequisite(first) || nonForgeState.test(first))) return [];
   if (sentence.endsWith("?") && !stateQuestionAtStart.test(last)) return [];
-  const joinedByAnd = /\band +$/i.test(sentence.slice(0, sentence.length - last.length));
+  const joinedByAnd = /\band +$/i.test(sentence.slice(0, sentence.length - parts.at(-1)!.length));
   if (clauses.length > 1 && (sharedQualifier.test(last) || joinedByAnd && hasPendingStatePrerequisite(last))) return [];
   return clauses.filter((clause) => !clause.endsWith("?") && !hasPendingStatePrerequisite(clause) && !nonForgeState.test(clause));
 }
@@ -371,6 +379,32 @@ function completionText(markdown: string) {
   }), Infinity);
 }
 
+function assertionReference(repository: string | undefined, href: string) {
+  const reference = referenceAt(repository, href);
+  if (reference) return (reference.kind === "issue" ? "issue #" : "PR #") + reference.number;
+  return pullRequestNumber(URL.parse(href)) ? foreignPullRequest : "[unverified link]";
+}
+
+function scopeUncertaintyNotes(markdown: string, repository?: string, previous: string[] = []) {
+  if (!markdown.includes("(")) return markdown;
+  const identifiers = new RegExp(itemIdentifier, "gi");
+  const referenceText = (text: string) => plain(text.replace(inlineLink, (_full, _label, href) => assertionReference(repository, href)), Infinity);
+  const mainText = markdown.replace(noteToken, (token, _label, _href, note) => note ? " " : token);
+  const subjects = [...referenceText(mainText).matchAll(identifiers)];
+  return markdown.replace(noteToken, (token, _label, _href, note: string | undefined) => {
+    if (!note || !uncertaintyQualifier.test(note)) return token;
+    const description = referenceText(note.slice(1, -1));
+    if (description.startsWith(foreignPullRequest)) return "";
+    const subject = noteSubject.exec(description);
+    if (!subject) return token;
+    const [, kind, number] = subject;
+    if (!subjects.length) return previous.length && (!previous.includes(number) || /^issue$/i.test(kind ?? "")) ? "" : token;
+    const applies = subjects.some(([, mainKind, mainNumber]) => mainNumber === number &&
+      (!kind || !mainKind || /^issue$/i.test(kind) === /^issue$/i.test(mainKind)));
+    return applies ? token : "";
+  });
+}
+
 function recordedPullRequests(markdown: string, repository?: string) {
   if (repository) {
     const assertions = assertionText(markdown);
@@ -381,7 +415,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
     let canAttachSource = false;
     const clauses: string[] = [];
     const addClause = (raw: string, boundary?: string) => {
-      const clause = completionText(raw);
+      const clause = completionText(scopeUncertaintyNotes(raw, repository));
       if (boundary === "?") {
         canAttachSource = false;
       } else if (canAttachSource && sourceClause.test(raw)) {
@@ -406,17 +440,18 @@ function recordedPullRequests(markdown: string, repository?: string) {
     let previous: string[] = [];
     let previousEvent: string | undefined;
     const completions = clauses.flatMap((raw) => {
-      const clause = completionText(raw);
+      const clause = completionText(scopeUncertaintyNotes(raw, repository));
       if (conditionalOpening.test(clause) || uncertaintyOpening.test(clause)) return [];
       if (/^(?:after|before)\b/i.test(clause) && !completedReportOpening.test(clause)) return [];
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly);
-      const firstClause = completionText(parts[0]);
+      const firstClause = completionText(scopeUncertaintyNotes(parts[0], repository));
       return correctionOpening.test(firstClause) && !uncertaintyQualifier.test(firstClause)
         ? parts.map((part, index) => index > 0 && standaloneOpen.test(completionText(part)) ? "Correction: " + part : part)
         : parts;
     });
-    for (const raw of completions) {
+    for (const part of completions) {
+      const raw = scopeUncertaintyNotes(part, repository, previous);
       const clause = completionText(raw);
       const activeMerge = reportedMergeList.exec(clause);
       // Only a separate, temporal verification can leave the preceding merge unconditional.
@@ -460,7 +495,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
       }
 
       const grouped = list ? [...list.matchAll(/#(\d+)(?: \([^()]*\))?/g)] : [];
-      const claims = grouped.filter(([item]) => !nonFactualQualifier.test(item))
+      const claims = grouped.filter(([item]) => !nonFactualQualifier.test(scopeUncertaintyNotes(item, repository)))
         .map((match) => ({ number: match[1], event: mergeList ? "merged" : "delivered" }));
       if (!list) {
         const merge = reportedMerge.exec(clause)?.[1];
@@ -645,11 +680,8 @@ function observedReferences(repository: string, lines: string[], activities: str
       if (Number.isSafeInteger(number)) recordKind(number, label.toLowerCase() === "issue" ? "issue" : "pull-request");
     }
   }
-  const stateAssertions = activities.map((activity) => plain(assertionText(activity).replace(inlineLink, (_full, _label, href) => {
-    const reference = referenceAt(repository, href);
-    if (!reference) return "[unverified link]";
-    return (reference.kind === "issue" ? "issue #" : "PR #") + reference.number;
-  }), Infinity)).flatMap((activity) => splitAssertions(activity, stateSentenceBoundary, true))
+  const stateAssertions = activities.map((activity) => plain(assertionText(activity).replace(inlineLink, (_full, _label, href) =>
+    assertionReference(repository, href)), Infinity)).flatMap((activity) => splitAssertions(activity, stateSentenceBoundary, true))
     .flatMap(stateClauses);
   for (const assertion of stateAssertions) {
     const draftId = /^draft (?:PR|pull request) #([1-9]\d*)\b/i.exec(assertion);

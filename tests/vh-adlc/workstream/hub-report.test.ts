@@ -1501,6 +1501,15 @@ test.each([
   ["subject to verification", "PR #42 is open after CI passed, subject to verification.", "unknown"],
   ["parenthesized unchecked report", "PR #42 is open (reported, not checked).", "unknown"],
   ["uncertain annotation with a note", "PR #42 is open (unverified, see notes).", "unknown"],
+  ["uncertain as-of qualifier", "PR #42 is open (unverified as of this morning).", "unknown"],
+  ["uncertain check qualifier", "PR #42 is open (unchecked at the last check).", "unknown"],
+  ["uncertain evidence qualifier", "PR #42 is open (unconfirmed from the owner’s note).", "unknown"],
+  ["timed uncertainty scoped to the same PR", "PR #42 is open (PR #42: unverified as of yesterday).", "unknown"],
+  ["nested uncertainty scoped to a different PR", "PR #42 is open (PR #43 is closed (unverified)).", "open"],
+  ["uncertainty scoped to a different linked PR", "PR #42 is open ([PR #43](https://github.com/example/work/pull/43): unverified).", "open"],
+  ["uncertainty scoped to a foreign same-number PR", "PR #42 is open ([PR #42](https://github.com/example/other/pull/42): unverified).", "open"],
+  ["negated timed uncertainty", "PR #42 is open (not unverified as of yesterday).", "open"],
+  ["quoted timed uncertainty", 'PR #42 is open (the note said "unverified as of this morning").', "open"],
   ["uncertainty after a note", "PR #42 is open (see notes; unconfirmed).", "unknown"],
   ["sentence within a note", "PR #42 is open (see notes. Unconfirmed).", "unknown"],
   ["state wording within a note", "PR #42 is open (unverified, PR #43 is closed).", "unknown"],
@@ -1904,6 +1913,12 @@ test.each([
   ["conditional despite completed check list", "After CI, smoke tests and type checks passed, the owner merged PR #42 if approved.", false],
   ["conditional completed checks", "The owner merged PR #42 after CI passed if approved.", false],
   ["unchecked reported merge", "The owner merged PR #42 (reported, not checked).", false],
+  ["merge with timed uncertainty", "The owner merged PR #42 (unverified as of this morning).", false],
+  ["merge with note evidence uncertainty", "The owner merged PR #42 (unconfirmed from the owner’s note).", false],
+  ["merge with uncertainty explicitly scoped to another PR", "The owner merged PR #42 (PR #43: unverified).", true],
+  ["merge with a foreign same-number uncertainty note", "The owner merged PR #42 ([PR #42](https://github.com/example/other/pull/42): unverified).", true],
+  ["merge with a foreign primary citation", "The owner merged [PR #42](https://github.com/example/other/pull/42) (PR #43: unverified).", false],
+  ["merge with uncertainty explicitly scoped to its own PR", "The owner merged PR #42 (PR #42: unverified as of yesterday).", false],
   ["named approval attached to merge", "The owner merged PR #42 (pending owner confirmation).", false],
   ["named approval before merge", "Pending owner confirmation, the owner merged PR #42.", false],
   ["coordinated verification objects", "The owner merged PR #42 and verified the build and smoke test when CI finished.", true],
@@ -1921,7 +1936,7 @@ test.each([
   const args = ["--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
   const url = `${repository}/pull/42#verified`;
-  const cited = wording.includes("verified");
+  const cited = /\band verified\b/.test(wording);
   const body = markdown.replace("PR #20 merged.", cited ? `${wording} [Source](${url}).` : wording)
     .replace("working | wait", "working | Inspect PR #42");
   const report = prepared(body, ["--markdown", ...args]);
@@ -1970,12 +1985,20 @@ test.each([
   ["unverified correction before semicolon", "Correction: it was never merged (unverified); PR #42 is open.", true],
   ["unconfirmed correction before conjunction", "Correction: it was never merged (unconfirmed) and PR #42 is open.", true],
   ...["unverified, see notes", "see notes, unconfirmed", "not yet verified; see notes", "status: unchecked", "unverified. See notes.",
+    "unverified as of this morning", "unchecked at the last check", "unconfirmed from the owner’s note",
     "unsubstantiated — see notes", "see notes – not confirmed", "unverified - see notes"].flatMap<[string, string, boolean, boolean?]>((annotation) => [
     [`same-entry annotated correction: ${annotation}`, `Correction: it was never merged (${annotation}).`, true],
     [`later annotated correction: ${annotation}`, `Correction: PR #42 was never merged (${annotation}).`, true, true],
   ]),
   ["negated uncertainty with notes", "Correction: PR #42 was never merged (not an unverified claim, see notes).", false, true],
   ["unrelated uncertainty with notes", "Correction: PR #42 was never merged (see the unverified report for PR #43).", false, true],
+  ["uncertainty scoped to different PR", "Correction: PR #42 was never merged (PR #43: unverified).", false, true],
+  ["uncertainty scoped to different PR after a pronoun", "Correction: it was never merged (PR #43: unverified).", false],
+  ["uncertainty scoped to a different linked PR", "Correction: PR #42 was never merged ([PR #43](https://github.com/example/work/pull/43): unverified).", false, true],
+  ["nested uncertainty scoped to different PR", "Correction: PR #42 was never merged (PR #43 is closed (unverified)).", false, true],
+  ["timed uncertainty scoped to its own PR", "Correction: PR #42 was never merged (PR #42: unverified as of yesterday).", true, true],
+  ["nested uncertainty scoped to its own PR", "Correction: PR #42 was never merged (PR #42 is closed (unverified)).", true, true],
+  ["negated timed uncertainty", "Correction: PR #42 was never merged (not unverified as of yesterday).", false, true],
   ["quoted uncertainty with notes", 'Correction: PR #42 was never merged (the notes said "unverified", now checked).', false, true],
   ["unrelated uncertainty after the correction", "Correction: it was never merged; PR #43 was merged (unverified, see notes).", false],
   ["completion wording within a note", "Correction: it was never merged (unverified, PR #43 was merged).", true],
