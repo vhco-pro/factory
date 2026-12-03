@@ -1502,10 +1502,16 @@ test.each([
   ["parenthesized unchecked report", "PR #42 is open (reported, not checked).", "unknown"],
   ["uncertain annotation with a note", "PR #42 is open (unverified, see notes).", "unknown"],
   ["uncertain as-of qualifier", "PR #42 is open (unverified as of this morning).", "unknown"],
+  ["uncertain clock qualifier", "PR #42 is open (PR #42: unverified at 09:00).", "unknown"],
+  ["uncertain clock qualifier with seconds", "PR #42 is open (unverified as of 21:05:30 UTC).", "unknown"],
   ["uncertain check qualifier", "PR #42 is open (unchecked at the last check).", "unknown"],
   ["uncertain evidence qualifier", "PR #42 is open (unconfirmed from the owner’s note).", "unknown"],
   ["timed uncertainty scoped to the same PR", "PR #42 is open (PR #42: unverified as of yesterday).", "unknown"],
   ["nested uncertainty scoped to a different PR", "PR #42 is open (PR #43 is closed (unverified)).", "open"],
+  ["unrelated uncertainty beside the subject", "PR #42 (PR #43: unverified) is open.", "open"],
+  ["own uncertainty beside the subject", "PR #42 (PR #42: unverified) is open.", "unknown"],
+  ["shared note names the subject first", "PR #42 is open (PR #42 and PR #43: unverified).", "unknown"],
+  ["shared note names the subject second", "PR #42 is open (PR #43 and PR #42: unverified).", "unknown"],
   ["uncertainty scoped to a different linked PR", "PR #42 is open ([PR #43](https://github.com/example/work/pull/43): unverified).", "open"],
   ["uncertainty scoped to a foreign same-number PR", "PR #42 is open ([PR #42](https://github.com/example/other/pull/42): unverified).", "open"],
   ["negated timed uncertainty", "PR #42 is open (not unverified as of yesterday).", "open"],
@@ -1914,6 +1920,9 @@ test.each([
   ["conditional completed checks", "The owner merged PR #42 after CI passed if approved.", false],
   ["unchecked reported merge", "The owner merged PR #42 (reported, not checked).", false],
   ["merge with timed uncertainty", "The owner merged PR #42 (unverified as of this morning).", false],
+  ["merge with uncertainty at a clock time", "The owner merged PR #42 (PR #42: unverified at 09:00).", false],
+  ["merge with shared uncertainty listing its subject second", "PR #42 merged (PR #43 and PR #42: unverified).", false],
+  ["merge with shared uncertainty listing its subject first", "PR #42 merged (PR #42 and PR #43: unverified).", false],
   ["merge with note evidence uncertainty", "The owner merged PR #42 (unconfirmed from the owner’s note).", false],
   ["merge with uncertainty explicitly scoped to another PR", "The owner merged PR #42 (PR #43: unverified).", true],
   ["merge with a foreign same-number uncertainty note", "The owner merged PR #42 ([PR #42](https://github.com/example/other/pull/42): unverified).", true],
@@ -1997,6 +2006,9 @@ test.each([
   ["uncertainty scoped to a different linked PR", "Correction: PR #42 was never merged ([PR #43](https://github.com/example/work/pull/43): unverified).", false, true],
   ["nested uncertainty scoped to different PR", "Correction: PR #42 was never merged (PR #43 is closed (unverified)).", false, true],
   ["timed uncertainty scoped to its own PR", "Correction: PR #42 was never merged (PR #42: unverified as of yesterday).", true, true],
+  ["clock uncertainty scoped to its own PR", "Correction: PR #42 was never merged (PR #42: unverified at 09:00).", true, true],
+  ["clock uncertainty scoped to the previous PR", "Correction: it was never merged (PR #42: unverified at 09:00).", true],
+  ["uncertainty applied to its own PR after another", "Correction: PR #42 was never merged (PR #43 and PR #42: unverified).", true, true],
   ["nested uncertainty scoped to its own PR", "Correction: PR #42 was never merged (PR #42 is closed (unverified)).", true, true],
   ["negated timed uncertainty", "Correction: PR #42 was never merged (not unverified as of yesterday).", false, true],
   ["quoted uncertainty with notes", 'Correction: PR #42 was never merged (the notes said "unverified", now checked).', false, true],
@@ -2051,6 +2063,54 @@ test.each([
   ] : []);
   expect(report.references).toEqual(expect.arrayContaining([42, 43].map((number) =>
     ({ kind: "pull-request", number, state: keepsMerges ? "merged" : "unknown" }))));
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toEqual(report.references);
+});
+
+test.each([
+  ["the note qualifies the second target", "PR #43", "PR #45", ["open", "unknown"], ["pr-44"]],
+  ["the note qualifies the first target", "PR #42", "PR #44", ["unknown", "open"], ["pr-45"]],
+  ["the note qualifies both targets", "PR #42 and PR #43", "PR #44 and PR #45", ["unknown", "unknown"], []],
+  ["the note qualifies both targets in reverse order", "PR #43 and PR #42", "PR #45 and PR #44", ["unknown", "unknown"], []],
+])("Markdown grouped subject uncertainty: %s", (_name, stateNote, deliveryNote, expectedStates, expectedDeliveries) => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const body = markdown.replace("working | wait", `PR #42 and PR #43 are open (${stateNote}: unverified). | Inspect PR #44 and PR #45`)
+    .replace("PR #20 merged.", `[PR #44](${repository}/pull/44#first) and [PR #45](${repository}/pull/45#second) were merged (${deliveryNote}: unverified).`);
+  const report = prepared(body, ["--markdown", ...args]);
+  const source = { repository, markdown: body, references: [] };
+  const observed = prepared(source, ["--markdown-observations", ...args]);
+  const deliveries = report.deliveries.filter(({ id }: { id: string }) => id === "pr-44" || id === "pr-45");
+  expect(deliveries.map(({ id }: { id: string }) => id)).toEqual(expectedDeliveries);
+  for (const delivery of deliveries) {
+    expect(delivery.source).toBe(delivery.id === "pr-44" ? `${repository}/pull/44#first` : `${repository}/pull/45#second`);
+  }
+  expect(report.references).toEqual(expect.arrayContaining(expectedStates.map((state: string, index: number) =>
+    ({ kind: "pull-request", number: 42 + index, state }))));
+  expect(report.references).toEqual(expect.arrayContaining([44, 45].map((number) =>
+    ({ kind: "pull-request", number, state: expectedDeliveries.includes(`pr-${number}`) ? "merged" : "unknown" }))));
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toEqual(report.references);
+  const checked = { kind: "pull-request", number: 43, state: "closed" };
+  expect(prepared({ ...source, references: [checked] }, ["--markdown-observations", ...args]).references).toContainEqual(checked);
+});
+
+test("Markdown grouped correction keeps only the target named in the uncertainty note", () => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const body = markdown.replace("working | wait", "working | Inspect PR #44 and PR #45").replace("PR #20 merged.",
+    `[PR #44](${repository}/pull/44#first) and [PR #45](${repository}/pull/45#second) were merged.\n` +
+    "- 2026-11-29: Correction: PR #44 and PR #45 were never merged (PR #45: unverified).");
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  expect(report.deliveries.filter(({ id }: { id: string }) => id === "pr-44" || id === "pr-45")).toMatchObject([
+    { title: "PR #45 merged", source: `${repository}/pull/45#second` },
+  ]);
+  expect(report.references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 44, state: "unknown" }, { kind: "pull-request", number: 45, state: "merged" },
+  ]));
   expect(observed.deliveries).toEqual(report.deliveries);
   expect(observed.references).toEqual(report.references);
 });

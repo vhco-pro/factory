@@ -250,8 +250,9 @@ const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const annotationPart = String.raw`(?:[^()]|\([^()]*\))`;
 const parenthetical = String.raw`\(${annotationPart}*\)`;
 const annotationSeparator = String.raw`(?:[,;:]|\.(?=\s|\))|[–—]| - )`;
+const clockTime = String.raw`(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: UTC)?`;
 const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check|review|verification)|` +
-  String.raw`this (?:morning|afternoon|evening)|today|yesterday|\d{4}-\d{2}-\d{2})|` +
+  String.raw`this (?:morning|afternoon|evening)|today|yesterday|\d{4}-\d{2}-\d{2}|${clockTime})|` +
   String.raw` (?:from|per) ${verifyingRole}(?:the )?(?:notes?|reports?|ledger))?`;
 const uncertaintyNote = String.raw`(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?${uncertaintyContext}`;
 const annotatedUncertainty = String.raw`\((?:${annotationPart}*?${annotationSeparator})?\s*${uncertaintyNote}\s*` +
@@ -283,10 +284,11 @@ const groupedRetraction = new RegExp(
 const completionTiming = /\b(?:never|not) (?:been )?(?:merge(?:d)?|deliver(?:ed)?)\b.*?\b(?:until|before)\b/i;
 const stillOpen = /\b(?:still|remains) open\b/i;
 const reportLiteral = inlineLink.source + "|" + parenthetical;
-const noteToken = new RegExp(inlineLink.source + "|(" + parenthetical + ")", "gi");
+const noteToken = new RegExp(inlineLink.source + "|( *" + parenthetical + ")", "gi");
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
-const noteSubject = new RegExp("^(?:for |on |about |regarding )?" + itemIdentifier, "i");
 const foreignPullRequest = "[foreign pull request]";
+const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign pull request\])`;
+const noteSubjects = new RegExp(String.raw`^(?:for |on |about |regarding )?(${identifiedItem}(?:${listSeparator}${identifiedItem})*)`, "i");
 const reportPunctuation = new RegExp(reportLiteral + "|" +
   String.raw`(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 const completionSubject = String.raw`(?:${completionIdentifier}|\[${completionIdentifier}\]\([^\s)]+\)|` +
@@ -359,13 +361,13 @@ function stateClauses(sentence: string) {
   sentence = sentence.replace(completedStateOpening, "");
   const parts = conjoinedClauses(sentence, nextStateClaim, stateSubjectsOnly);
   const clauses = parts.map((clause) => scopeUncertaintyNotes(clause));
-  const [first] = clauses;
-  const last = clauses.at(-1)!;
+  const first = clauses[0].text;
+  const last = clauses.at(-1)!.text;
   if (!stateClaimAtStart.test(first) && (hasPendingStatePrerequisite(first) || nonForgeState.test(first))) return [];
   if (sentence.endsWith("?") && !stateQuestionAtStart.test(last)) return [];
   const joinedByAnd = /\band +$/i.test(sentence.slice(0, sentence.length - parts.at(-1)!.length));
   if (clauses.length > 1 && (sharedQualifier.test(last) || joinedByAnd && hasPendingStatePrerequisite(last))) return [];
-  return clauses.filter((clause) => !clause.endsWith("?") && !hasPendingStatePrerequisite(clause) && !nonForgeState.test(clause));
+  return clauses.filter(({ text }) => !text.endsWith("?") && !hasPendingStatePrerequisite(text) && !nonForgeState.test(text));
 }
 
 function assertionText(markdown: string) {
@@ -385,24 +387,35 @@ function assertionReference(repository: string | undefined, href: string) {
   return pullRequestNumber(URL.parse(href)) ? foreignPullRequest : "[unverified link]";
 }
 
+type AssertionTarget = { number: string; kind?: ForgeReference["kind"] };
+
+function assertionTargets(text: string): AssertionTarget[] {
+  return [...text.matchAll(new RegExp(itemIdentifier, "gi"))].map(([, prefix, number]) => ({ number,
+    ...(prefix ? { kind: /^issue$/i.test(prefix) ? "issue" : "pull-request" } : {}) }));
+}
+
+function includesTarget(targets: AssertionTarget[], number: string, kind?: ForgeReference["kind"]) {
+  return targets.some((target) => target.number === number && (!target.kind || !kind || target.kind === kind));
+}
+
 function scopeUncertaintyNotes(markdown: string, repository?: string, previous: string[] = []) {
-  if (!markdown.includes("(")) return markdown;
-  const identifiers = new RegExp(itemIdentifier, "gi");
+  const uncertain: AssertionTarget[] = [];
+  if (!markdown.includes("(")) return { text: markdown, uncertain };
   const referenceText = (text: string) => plain(text.replace(inlineLink, (_full, _label, href) => assertionReference(repository, href)), Infinity);
   const mainText = markdown.replace(noteToken, (token, _label, _href, note) => note ? " " : token);
-  const subjects = [...referenceText(mainText).matchAll(identifiers)];
-  return markdown.replace(noteToken, (token, _label, _href, note: string | undefined) => {
+  const subjects = assertionTargets(referenceText(mainText));
+  if (!subjects.length) subjects.push(...previous.map((number) => ({ number, kind: "pull-request" as const })));
+  const text = markdown.replace(noteToken, (token, _label, _href, note: string | undefined) => {
     if (!note || !uncertaintyQualifier.test(note)) return token;
-    const description = referenceText(note.slice(1, -1));
-    if (description.startsWith(foreignPullRequest)) return "";
-    const subject = noteSubject.exec(description);
-    if (!subject) return token;
-    const [, kind, number] = subject;
-    if (!subjects.length) return previous.length && (!previous.includes(number) || /^issue$/i.test(kind ?? "")) ? "" : token;
-    const applies = subjects.some(([, mainKind, mainNumber]) => mainNumber === number &&
-      (!kind || !mainKind || /^issue$/i.test(kind) === /^issue$/i.test(mainKind)));
-    return applies ? token : "";
+    const description = referenceText(note.trimStart().slice(1, -1));
+    const named = noteSubjects.exec(description)?.[1];
+    if (!named) return token;
+    const targets = assertionTargets(named);
+    if (!subjects.length && targets.length) return token;
+    uncertain.push(...targets.filter(({ number, kind }) => includesTarget(subjects, number, kind)));
+    return "";
   });
+  return { text: text.trim(), uncertain };
 }
 
 function recordedPullRequests(markdown: string, repository?: string) {
@@ -415,7 +428,8 @@ function recordedPullRequests(markdown: string, repository?: string) {
     let canAttachSource = false;
     const clauses: string[] = [];
     const addClause = (raw: string, boundary?: string) => {
-      const clause = completionText(scopeUncertaintyNotes(raw, repository));
+      const { text, uncertain } = scopeUncertaintyNotes(raw, repository);
+      const clause = completionText(text);
       if (boundary === "?") {
         canAttachSource = false;
       } else if (canAttachSource && sourceClause.test(raw)) {
@@ -424,7 +438,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
         clauses.push(correctionContinues && standaloneOpen.test(clause) ? "Correction: " + raw.trimStart() : raw);
         canAttachSource = true;
       }
-      correctionContinues = boundary === ";" && !uncertaintyQualifier.test(clause) &&
+      correctionContinues = boundary === ";" && !uncertain.length && !uncertaintyQualifier.test(clause) &&
         (correctionContinues || correctionOpening.test(clause));
     };
     for (const match of assertions.matchAll(reportPunctuation)) {
@@ -440,18 +454,19 @@ function recordedPullRequests(markdown: string, repository?: string) {
     let previous: string[] = [];
     let previousEvent: string | undefined;
     const completions = clauses.flatMap((raw) => {
-      const clause = completionText(scopeUncertaintyNotes(raw, repository));
+      const clause = completionText(scopeUncertaintyNotes(raw, repository).text);
       if (conditionalOpening.test(clause) || uncertaintyOpening.test(clause)) return [];
       if (/^(?:after|before)\b/i.test(clause) && !completedReportOpening.test(clause)) return [];
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly);
-      const firstClause = completionText(scopeUncertaintyNotes(parts[0], repository));
-      return correctionOpening.test(firstClause) && !uncertaintyQualifier.test(firstClause)
+      const first = scopeUncertaintyNotes(parts[0], repository);
+      const firstClause = completionText(first.text);
+      return correctionOpening.test(firstClause) && !first.uncertain.length && !uncertaintyQualifier.test(firstClause)
         ? parts.map((part, index) => index > 0 && standaloneOpen.test(completionText(part)) ? "Correction: " + part : part)
         : parts;
     });
     for (const part of completions) {
-      const raw = scopeUncertaintyNotes(part, repository, previous);
+      const { text: raw, uncertain } = scopeUncertaintyNotes(part, repository, previous);
       const clause = completionText(raw);
       const activeMerge = reportedMergeList.exec(clause);
       // Only a separate, temporal verification can leave the preceding merge unconditional.
@@ -482,7 +497,9 @@ function recordedPullRequests(markdown: string, repository?: string) {
         const subjects = denial ? denial[1] ?? denial[4] : retraction?.[1] ?? retraction?.[2];
         const targets = subjects ? [...subjects.matchAll(/#(\d+)/g)].map((match) => match[1]) : references;
         if (!targets.length && followUp) targets.push(...previous);
-        const localTargets = targets.filter((number) => pullEvidence(raw, repository, number, targets));
+        const confirmed = targets.filter((number) => !includesTarget(uncertain, number, "pull-request"));
+        if (!confirmed.length) continue;
+        const localTargets = confirmed.filter((number) => pullEvidence(raw, repository, number, targets));
         for (const number of localTargets) {
           if (retraction) retractions.add(`${event}:${number}`);
           events.get(number)?.delete(event);
@@ -495,7 +512,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
       }
 
       const grouped = list ? [...list.matchAll(/#(\d+)(?: \([^()]*\))?/g)] : [];
-      const claims = grouped.filter(([item]) => !nonFactualQualifier.test(scopeUncertaintyNotes(item, repository)))
+      const claims = grouped.filter(([item]) => !nonFactualQualifier.test(item))
         .map((match) => ({ number: match[1], event: mergeList ? "merged" : "delivered" }));
       if (!list) {
         const merge = reportedMerge.exec(clause)?.[1];
@@ -506,6 +523,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const targets = list ? grouped.map((match) => match[1]) : claims.map(({ number }) => number);
       const verified: string[] = [];
       for (const { number, event } of claims) {
+        if (includesTarget(uncertain, number, "pull-request")) continue;
         const source = pullEvidence(raw, repository, number, targets);
         if (!source) continue;
         const existing = events.get(number) ?? new Map<string, string>();
@@ -683,7 +701,7 @@ function observedReferences(repository: string, lines: string[], activities: str
   const stateAssertions = activities.map((activity) => plain(assertionText(activity).replace(inlineLink, (_full, _label, href) =>
     assertionReference(repository, href)), Infinity)).flatMap((activity) => splitAssertions(activity, stateSentenceBoundary, true))
     .flatMap(stateClauses);
-  for (const assertion of stateAssertions) {
+  for (const { text: assertion, uncertain } of stateAssertions) {
     const draftId = /^draft (?:PR|pull request) #([1-9]\d*)\b/i.exec(assertion);
     if (draftId) {
       const predicate = assertion.slice(draftId[0].length).trim();
@@ -695,19 +713,22 @@ function observedReferences(repository: string, lines: string[], activities: str
     const detail = draftId ? assertion.slice("draft ".length) : assertion;
     const stated = statedState.exec(detail);
     if (!stated) {
-      const number = Number(draftId?.[1]);
-      if (Number.isSafeInteger(number)) recordState({ number, kind: "pull-request", state: "draft" });
+      const id = draftId?.[1];
+      const number = Number(id);
+      if (id && Number.isSafeInteger(number) && !includesTarget(uncertain, id, "pull-request")) {
+        recordState({ number, kind: "pull-request", state: "draft" });
+      }
       continue;
     }
-    const subjects = [...stated[1].matchAll(/(?:(PR|pull request|issue) )?#([1-9]\d*)/gi)];
-    const namedKinds = new Set(subjects.flatMap(([, prefix]) => prefix
-      ? [prefix.toLowerCase() === "issue" ? "issue" as const : "pull-request" as const] : []));
+    const subjects = assertionTargets(stated[1]);
+    const namedKinds = new Set(subjects.flatMap(({ kind }) => kind ? [kind] : []));
     const groupKind = namedKinds.size === 1 ? [...namedKinds][0] : undefined;
     const state = stated[2].toLowerCase();
-    for (const [, prefix, id] of subjects) {
+    for (const { number: id, kind: namedKind } of subjects) {
       const number = Number(id);
       if (!Number.isSafeInteger(number)) continue;
-      const kind = prefix ? (prefix.toLowerCase() === "issue" ? "issue" : "pull-request") : references.get(number)?.kind ?? groupKind;
+      const kind = namedKind ?? references.get(number)?.kind ?? groupKind;
+      if (includesTarget(uncertain, id, kind)) continue;
       if (kind === "issue" && (state === "open" || state === "closed")) recordState({ number, kind, state });
       if (kind === "pull-request" && (state === "open" || state === "closed" || state === "merged" || state === "draft")) {
         recordState({ number, kind, state });
