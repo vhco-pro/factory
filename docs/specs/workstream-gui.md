@@ -1338,6 +1338,7 @@ None.
 | 2026-12-03 | R-87 | spec | `f8a0558bd26b5723935cea7c655ca7787bc483cd` | gpt-6.2-sol | procedural | 2 blocking, 14 should-fix, 2 nit |
 | 2026-12-03 | R-88 | spec | `10fbee0070bd72cca7bdb6f43b846eac5664f2c7` | gpt-6.2-sol | procedural | 1 blocking, 13 should-fix, 0 nit |
 | 2026-12-03 | R-89 | spec | `7da55932696671be868dfb9ce0514d0fca5f02e8` | gpt-6.2-sol | procedural | 1 blocking, 12 should-fix, 1 nit |
+| 2026-12-03 | R-90 | spec | `204067933c9f4521439aebba2fcb17e49a9f387b` | gpt-6.2-sol | procedural | 1 blocking, 9 should-fix, 0 nit |
 
 ### R-1
 
@@ -7806,6 +7807,78 @@ SEVERITY: nit
 WHERE: Frontmatter > branch, Scope > selected branch.
 EVIDENCE: The document records the owner's choice of `prototype/workstream-page`. The pinned `conventions/delivery.md:99-106` calls for a conventional feature branch prefix. The document gives the existing branch choice but leaves its exception to that naming rule implicit.
 PROPOSAL: Record the owner's branch choice as an exception for the branch that already carries the feature's review history.
+
+### R-90
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Context > Owner summary, Scope > older ledger reader, Design > Preparation and publishing > legacy sending, AC-03, Test Plan > AC-03 and Focused dashboard regressions, Tasks > T90, workstream README > Read the live Mac workstream and Open a chat or send a reply.
+EVIDENCE: The spec requires an exact match to the recorded chat, and the revised guide presents that rule for the older reader. But `reader.ts:102-107,152-159` gives a structured snapshot precedence over Markdown and enables exact comparison only for the Markdown path. In structured mode, `ledger.ts:33-35` lets `Orchestrator chat` match any configured destination. The planned send proof uses prose Markdown, so it can pass while a structured or mixed-format ledger still permits a send outside the recorded route.
+PROPOSAL: Define the routing rule for each accepted ledger format. Require an explicit owner-verified binding for a generic structured channel, and verify that both the rendered control and endpoint refuse a different destination when a structured snapshot takes precedence.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary, Scope > older ledger reader, Design > Preparation and publishing > choice-scoped replies and legacy sending, AC-03, Test Plan > AC-03 and Focused dashboard regressions, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: Design at `docs/specs/workstream-gui.md:551-556,576-592` assigns a reply to its recorded choice and blocks an ambiguous choice. It leaves the result of two different valid declarations scoped to the same choice undefined. `decision-choices.ts:102-114,142-146` can attach the first and promote the second to a standalone reply. Both can have distinct text and the same destination, so the existing duplicate-text and mixed-channel proofs do not distinguish this case.
+PROPOSAL: Define whether multiple different replies scoped to one choice make it ambiguous. Add a literal same-choice case and check the rendered choices and endpoint alongside a valid standalone-reply control.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > legacy sends, Scope > older ledger reader, AC-03, Test Plan > AC-03, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: The revised guide tells the owner to configure a Remote Control URL for the legacy send flow. `replies.ts:32-53` uses Claude's `--cloud` follow-up command, and AC-03 substitutes a stub for that sender. The cited provider procedure documents cloud-session follow-ups and describes local Remote Control separately. The stub establishes the selected bytes and routing decision. It supplies no evidence that the CLI accepts the guide's stated target. [Claude CLI follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli), [Remote Control and cloud sessions](https://code.claude.com/docs/en/remote-control#remote-control-vs-cloud-sessions)
+PROPOSAL: State which destinations the existing sender has been verified to support. Keep the stub for the parser and endpoint checks, and use an authorized disposable session for any real CLI send claim the guide retains.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > final opt-in authorization, AC-02 and AC-05, Test Plan > AC-02, AC-05 and Focused dashboard regressions, Tasks > T6, T7 and T91.
+EVIDENCE: The revised proof wants successfully loaded settings after changing only `harnessUid`, separately from invalid-caller cases. In the required two-account setup the running preparer has the original harness UID. Changing only that UID makes the caller ineligible at `hub-transfer.ts:165-171`, before `samePreparation` at lines 207-210 can compare the bindings. Changing `ownerUid` also makes the declaration disagree with the existing file owner unless the fixture changes the file's ownership. The proof does not identify a fixture that reaches the comparison in each case.
+PROPOSAL: Test both UID comparisons at the finalization boundary with independently validated fixture records. Document the result of a real two-account rotation that removes the running caller's eligibility, and verify that it finalizes no bundle.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > HTTPS lifetime, Design > Browser and owner API > certificate validity, Design > Dashboard and native links > failed refresh, AC-03 and AC-05, Test Plan > AC-03, AC-05 and Focused dashboard regressions, Tasks > T93, workstream README > Configure trusted HTTPS and start the hub.
+EVIDENCE: The summary says the leaf expires at the earlier of two times. Design permits an earlier expiry and directs the owner to inspect the actual certificate. Design also says a fresh handshake fails at the leaf cutoff, while the proof checks only before and after it. Standard certificate validity includes the encoded `notAfter` instant. A browser using normal certificate validation can still accept the certificate at equality. [RFC 5280 certificate validity](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2.5)
+PROPOSAL: Use the actual served expiry in the summary and define the handshake boundary in terms of browser certificate validation. If the hub must stop accepting connections at a distinct inclusive deadline, specify how it enforces that deadline and prove equality separately.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Dashboard and native links > uncertain pairing recovery, AC-03 and AC-06, Test Plan > AC-03 and AC-06, Tasks > T19, T25 and T97, workstream README > Pair a question.
+EVIDENCE: AC-06 says to recover a committed administration operation through authenticated reads, and T97 asks when the current pairing can resolve the earlier request. The revised guide compares store, grant, revision and question IDs. `hub-publisher.ts:323-330,341-354` shows that those IDs can match while `status` lacks the uncertain operation's request ID. Another operation on the same question can produce the same destination or remove it before the read.
+PROPOSAL: Describe status recovery as a check of the presently effective pairing. Exercise a later operation on the same publication and verify that the lookup reports current state without attributing it to the uncertain request or repeating it.
+
+FINDING: F-07
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Scope > local verification, Test Plan > installed dashboard verification, Tasks > T16, T17 and T95, repository README and AGENTS.md, workstream README > Verify the installed private dashboard and Prototype reader.
+EVIDENCE: The revised nested guide runs a verifier whose browser journey closes and removes the seeded private hub at `hub-browser.mjs:497-501`. Its separate demo starts the legacy reader. The repository README and AGENTS.md do not point to a fixture that lets an agent open and inspect a seeded private hub. The pinned `conventions/frontend-testing.md:26-54` requires discoverable bootstrap, seed, run, verification and cleanup steps.
+PROPOSAL: Ask the owner to include the repository entry-point updates. Link both entry points to a repeatable procedure for opening a seeded private hub and cleaning up its disposable state.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Runtime, trust and installation > marketplace source, Test Plan > installed dashboard verification and visual evidence, Tasks > T14 through T17 and T95, workstream README > Install from a selected marketplace commit and Verify the installed private dashboard.
+EVIDENCE: The revised proof requires typed preparation, both builds, the browser journey and catalog-specific captures from each genuine installed payload. The documented command at `workstream/README.md:293-303` runs `verify.ts:35-65`, which builds a synthetic marketplace commit, runs launcher help for each catalog, then uses only the last installation for the builds and browser journey. The guide gives no corresponding procedure for both genuine installations or for rendering matching base captures.
+PROPOSAL: Document the pre-delivery procedure against an owner-controlled source of the genuine candidate. Give the exact fixture and capture steps for each catalog and the base comparison, and record the synthetic verifier's result separately.
+
+FINDING: F-09
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > first start, Design > Runtime, trust and installation > protected marketplace source, Design > Browser and owner API > first store setup, AC-05, Test Plan > AC-05 and installed dashboard verification, Tasks > T17, T93 and T95, workstream README > Install from a selected marketplace commit and Configure trusted HTTPS and start the hub.
+EVIDENCE: The revised first-start procedure accepts a protected clone outside the orchestrator checkout. `launch.sh:11-12,171-176` additionally requires that clone to be a standalone checkout under the owner's real home, so an otherwise protected clone in a temporary directory fails. The issuer setup at `workstream/README.md:84-109` also creates the final store directory before generating the issuer. If generation is interrupted, following the same setup again stops at `mkdir`, and the guide gives no recovery step for that partial setup.
+PROPOSAL: State the clone location and standalone checkout requirements before the install commands. Document how to use a different unused store name after an interrupted first setup without touching existing stores.
+
+FINDING: F-10
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > terminal and machine output, Test Plan > AC-02, Tasks > T94, workstream README > Prepare and publish a report.
+EVIDENCE: The revised Design specifies four plain terminal outcomes and preserves the machine records. The operator guide at `workstream/README.md:225-236` describes confirmation and receipt lookup but omits those outcomes and their distinction between refusal and uncertainty. This matters when an operator must decide whether to correct the input or check the original receipt.
+PROPOSAL: Add the four terminal outcome labels to the publication guide and give the receipt lookup instruction with the uncertain outcome. Keep the PTY proof tied to the exact labels and unchanged JSON records.
 
 ## Sources
 
