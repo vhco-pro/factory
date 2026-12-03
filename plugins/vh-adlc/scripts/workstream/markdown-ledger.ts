@@ -207,10 +207,12 @@ const completionReference = String.raw`(?:(?:PR|pull request) )?#\d+` + reportAn
 const completionList = completionReference + String.raw`(?:(?:, and |, | and )` + completionReference + String.raw`)*`;
 const groupOfCompletions = completionReference + String.raw`(?:, and |, | and )` + completionList;
 const mergeDestination = String.raw`(?: into [\w./-]+)?(?: after (?:the )?checks passed)?`;
+const conditionalWords = String.raw`(?:if|unless|when|once|provided)`;
+const conditionalClaim = new RegExp(String.raw`\b` + conditionalWords + String.raw`\b`, "i");
 const reportedMergeList = new RegExp(
-  String.raw`^(?:the )?(?:owner|orchestrator) merged (` + completionList + ")" + mergeDestination +
+  String.raw`^(?:the )?(?:owner|orchestrator)(?: then)? merged (` + completionList + ")" + mergeDestination +
     String.raw`(?=$|\.(?: |$)|; |, accepted | and accepted | on its [^,.]+ reviews and green CI(?:[,.]|$)|` +
-    String.raw` and (?:ran|completed|passed|verified) (?!.*\b(?:if|unless|when)\b)\S)`,
+    String.raw` and (?:ran|completed|passed|verified) \S)`,
   "i",
 );
 const reportedMerge = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?merged` + mergeDestination + reportAnnotation + String.raw`\.?$`, "i");
@@ -256,7 +258,7 @@ const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | an
 const nextCompletion = new RegExp(String.raw`(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:Correction:\s*)?` + completionSubjectList +
   String.raw` (?:(?:(?:was|were) )?(?:(?:only|just) )?(?:merged|delivered)|(?:` + deniedCompletion +
   ")(?:merged|delivered)|" + openPredicate + String.raw`)\b` +
-  String.raw`|(?:(?:the )?(?:owner|orchestrator) )?(?:merged|delivered) (?:` + completionSubject +
+  String.raw`|(?:(?:the )?(?:owner|orchestrator) (?:then (?=merged ))?)?(?:merged|delivered) (?:` + completionSubject +
   String.raw`|#\d+|\[#\d+\]\([^\s)]+\)))`, "i");
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "gu");
 const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
@@ -272,8 +274,8 @@ const stateClaimAtStart = new RegExp("^" + stateItem, "i");
 const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
 const nextStateClaim = new RegExp(String.raw`(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` + questionVerb +
   ")?" + stateItem + ")", "i");
-const conditionalState = /\b(?:if|unless|when)\b/i;
-const sharedQualifier = new RegExp(String.raw`\b(?:both|all)(?:(?: (?:only|just))? (?:if|unless|when|in|for|during)| (?:are |were )?` +
+const sharedQualifier = new RegExp(String.raw`\b(?:both|all)(?:(?: (?:only|just))? (?:` + conditionalWords +
+  String.raw`|in|for|during)| (?:are |were )?` +
   uncertainty + String.raw`)\b`, "i");
 
 function conjoinedClauses(sentence: string, separator: RegExp, subjectsOnly: RegExp) {
@@ -291,11 +293,11 @@ function stateClauses(sentence: string) {
   const clauses = conjoinedClauses(sentence, nextStateClaim, stateSubjectsOnly);
   const [first] = clauses;
   const last = clauses.at(-1)!;
-  if (!stateClaimAtStart.test(first) && (conditionalState.test(first) || nonFactualQualifier.test(first))) return [];
+  if (!stateClaimAtStart.test(first) && (conditionalClaim.test(first) || nonFactualQualifier.test(first))) return [];
   if (sentence.endsWith("?") && !stateQuestionAtStart.test(last)) return [];
   const joinedByAnd = /\band +$/i.test(sentence.slice(0, sentence.length - last.length));
-  if (clauses.length > 1 && (sharedQualifier.test(last) || joinedByAnd && conditionalState.test(last))) return [];
-  return clauses.filter((clause) => !clause.endsWith("?") && !conditionalState.test(clause) && !nonFactualQualifier.test(clause));
+  if (clauses.length > 1 && (sharedQualifier.test(last) || joinedByAnd && conditionalClaim.test(last))) return [];
+  return clauses.filter((clause) => !clause.endsWith("?") && !conditionalClaim.test(clause) && !nonFactualQualifier.test(clause));
 }
 
 function assertionText(markdown: string) {
@@ -344,7 +346,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
     let previousEvent: string | undefined;
     const completions = clauses.flatMap((raw) => {
       const clause = completionText(raw);
-      if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalState.test(clause))) return [];
+      if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly);
       return /^Correction:\s*/i.test(clause)
         ? parts.map((part, index) => index > 0 && standaloneOpen.test(completionText(part)) ? "Correction: " + part : part)
@@ -352,6 +354,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
     });
     for (const raw of completions) {
       const clause = completionText(raw);
+      if (conditionalClaim.test(clause)) continue;
       const references = [...clause.matchAll(/#(\d+)/g)].map((match) => match[1]);
       const mergeList = reportedMergeList.exec(clause)?.[1] ?? reportedPassiveMergeList.exec(clause)?.[1];
       const deliveryList = reportedDeliveryList.exec(clause)?.[1] ?? reportedPassiveDeliveryList.exec(clause)?.[1];
@@ -459,40 +462,51 @@ function pullEvidence(markdown: string, repository: string, number: string, targ
   return source ?? canonical;
 }
 
+type RecordedOrder = { day: number; relativeDayOrder: number };
+
+function compareRecordedOrder(a: RecordedOrder, b: RecordedOrder) {
+  return a.day - b.day || a.relativeDayOrder - b.relativeDayOrder;
+}
+
 function recorded(entries: Map<string, string[]>, publishedAt: string, ledgerUrl: string, localReport = false) {
   const outcomes: Outcome[] = [];
   const repoUrl = ledgerUrl.replace(/\/issues\/\d+$/, "");
-  const completions: { number: string; event: string; outcome: Outcome }[] = [];
-  const retractions = new Map<string, string>();
+  const completions: { number: string; event: string; order: RecordedOrder; outcome: Outcome }[] = [];
+  const retractions = new Map<string, RecordedOrder>();
   for (const [section, kind] of [["owner decisions", "decision"], ["reports", "built"]] as const) {
     const lines = entries.get(section) ?? [];
     const records = localReport ? listItems(lines).map((item) => "- " + item.replaceAll("\n", " ")) : lines;
     for (const raw of records) {
-      const note = /^\s*[-*] (\d{4}-\d{2}-\d{2})(?:,[^:]*?)?:\s*(.+)$/.exec(raw);
+      const note = /^\s*[-*] (\d{4}-\d{2}-\d{2})(?:,([^:]*?))?:\s*(.+)$/.exec(raw);
       if (!note) continue;
       const date = new Date(note[1] + "T00:00:00.000Z");
       if (!Number.isFinite(+date) || !date.toISOString().startsWith(note[1]) || date.toISOString() > publishedAt) continue;
-      const detail = plain(note[2], 500, localReport ? repoUrl : undefined);
+      const detail = plain(note[3], 500, localReport ? repoUrl : undefined);
       if (kind === "decision") {
         outcomes.push({ id: "decision-" + key(raw), kind, title: "Owner decision", detail, recordedAt: date.toISOString(), source: ledgerUrl });
         if (localReport) continue;
       }
       const recordedAt = date.toISOString();
+      const relative = note[2]?.trim().toLowerCase();
+      // Relative markers only order corrections and completions within a day.
+      const order = { day: +date, relativeDayOrder: relative === "later that day" ? 1 : relative === "earlier that day" ? -1 : 0 };
       const { claims, retractions: corrected } = localReport
-        ? recordedPullRequests(note[2], repoUrl) : recordedPullRequests(detail);
+        ? recordedPullRequests(note[3], repoUrl) : recordedPullRequests(detail);
       for (const claim of corrected) {
-        if (recordedAt > (retractions.get(claim) ?? "")) retractions.set(claim, recordedAt);
+        const previous = retractions.get(claim);
+        if (!previous || compareRecordedOrder(order, previous) > 0) retractions.set(claim, order);
       }
       for (const { number, event, source = `${repoUrl}/pull/${number}` } of claims) {
-        completions.push({ number, event, outcome: { id: "pr-" + number, kind: "built",
+        completions.push({ number, event, order, outcome: { id: "pr-" + number, kind: "built",
           title: "PR #" + number + " " + event, detail, recordedAt, source } });
       }
     }
   }
   const completed = new Map<string, Outcome>();
   const merged = new Set<string>();
-  for (const { number, event, outcome } of completions) {
-    if ((retractions.get(`${event}:${number}`) ?? "") >= outcome.recordedAt) continue;
+  for (const { number, event, order, outcome } of completions) {
+    const correction = retractions.get(`${event}:${number}`);
+    if (correction && compareRecordedOrder(correction, order) >= 0) continue;
     if (event === "merged") merged.add(number);
     const previous = completed.get(number);
     if (!previous) {

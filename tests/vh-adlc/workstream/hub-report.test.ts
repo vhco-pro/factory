@@ -468,6 +468,60 @@ test("later dated corrections retract the earlier merge and retain unrelated del
   expect(recovered.deliveries[0]).toMatchObject({ title: "PR #201 merged", source: repository + "/pull/201" });
 });
 
+test("same-day merge corrections respect explicit relative ordering in both Markdown inputs", () => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const cases = [
+    { correction: "", merge: ", later that day", merged: true },
+    { correction: ", earlier that day", merge: "", merged: true },
+    { correction: ", later that day", merge: "", merged: false },
+    { correction: "", merge: "", merged: false },
+  ];
+  for (const { correction, merge, merged } of cases) {
+    const reports = [
+      `- 2026-11-30${correction}: Correction: PR #42 is still open.`,
+      `- 2026-11-30${merge}: The owner merged PR #42.`,
+    ];
+    for (const entries of [reports, reports.toReversed()]) {
+      const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+        "## Reports\n" + entries.join("\n") + "\n\n## Owner decisions")
+        .replace("working | wait", "working | Inspect PR #42");
+      const report = prepared(body, ["--markdown", ...args]);
+      const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+      expect(observed.deliveries).toEqual(report.deliveries);
+      expect(observed.references).toEqual(report.references);
+      expect(report.deliveries).toMatchObject(merged ? [{ title: "PR #42 merged", recordedPrecision: "day",
+        recordedAt: "2026-11-30T00:00:00.000Z", source: repository + "/pull/42" }] : []);
+      expect(report.references).toContainEqual({ kind: "pull-request", number: 42, state: merged ? "merged" : "unknown" });
+    }
+  }
+});
+
+test("sequenced merge reports require an explicit dated completion in both Markdown inputs", () => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const reports = [
+    "- 2026-11-30: The owner then merged PR #42.",
+    "- 2026-11-30: The owner then merged PR #43 if the upload succeeded.",
+    "- 2026-11-30: The owner then merged PR #44 in a staging rehearsal.",
+    '- 2026-11-30: "The owner then merged PR #45."',
+    "- 2026-11-30: The owner then merged PR #46 (provided verification succeeded).",
+    "- 2026-11-30: The owner then merged PR #47 once review completes.",
+  ];
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    "## Reports\n" + reports.join("\n") + "\n\n## Owner decisions")
+    .replace("working | wait", "working | Inspect PR #42, PR #43, PR #44, PR #45, PR #46 and PR #47");
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toEqual(report.references);
+  expect(report.deliveries).toMatchObject([{ title: "PR #42 merged", source: repository + "/pull/42" }]);
+  expect(report.references).toEqual(expect.arrayContaining([42, 43, 44, 45, 46, 47].map((number) =>
+    ({ kind: "pull-request", number, state: number === 42 ? "merged" : "unknown" }))));
+});
+
 test("a dated open correction restores a separately recorded delivery without preserving the merge", () => {
   const args = ["--markdown", "--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
@@ -1301,6 +1355,29 @@ test("State predicates apply to all subjects while questions and conditionals st
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
   expect(report.references).toEqual(expect.arrayContaining([77, 78, 79, 80, 81, 82, 83, 84, 85].map((number) =>
     ({ kind: "pull-request", number, state: number < 79 || number > 82 ? "open" : "unknown" }))));
+});
+
+test("provided and once clauses leave conditional State unknown until checked in both Markdown inputs", () => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const body = markdown.replace("working | wait", "PR #42 is open provided the upload succeeded. " +
+    "Draft PR #43 once review completes. PR #44 is open. Draft PR #45. " +
+    "PR #46 is open and PR #47 is closed once the checks finish. | wait");
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  expect(observed.references).toEqual(report.references);
+  expect(report.references).toEqual(expect.arrayContaining([
+    ...[42, 43, 46, 47].map((number) => ({ kind: "pull-request", number, state: "unknown" })),
+    { kind: "pull-request", number: 44, state: "open" },
+    { kind: "pull-request", number: 45, state: "draft" },
+  ]));
+  const checked = [{ kind: "pull-request", number: 42, state: "closed" },
+    { kind: "pull-request", number: 43, state: "open" }];
+  const withChecked = prepared({ repository, markdown: body, references: checked }, ["--markdown-observations", ...args]);
+  expect(withChecked.references).toEqual(expect.arrayContaining(checked));
+  expect(withChecked.references.find(({ number }: { number: number }) => number === 44)).toEqual(
+    { kind: "pull-request", number: 44, state: "open" });
 });
 
 test("Markdown code-span padding does not change exact replies in either reader", () => {
