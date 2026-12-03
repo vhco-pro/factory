@@ -1015,6 +1015,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [x] T78 `plugins/vh-adlc/scripts/workstream/ledger.ts`, `tests/vh-adlc/workstream/{hub-report,hub-server}.test.ts` - Report an unsupported key when it is a safe field identifier. Report the nearest known object for unsafe keys. Keep values out of the response and preserve state after a refusal (R-76 F-03, AC-02).
       Evidence: The original owner endpoint returned containing objects for both safe typos. On the dashboard branch, all 148 focused report, server and store tests passed. It returned `historyCoverge` and `deliveries.0.recordedPrecison`, kept unsafe keys and values out of the response, preserved the exact prior report and receipt and kept the attempt available for a valid publication. The historical T76 result records the behavior before this change.
+- [ ] T79 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Recognize completed check lists and distinguish confirmed from provisional State assertions in both Markdown inputs (R-77 F-01 and F-02, AC-01, AC-09).
+
+- [ ] T80 `plugins/vh-adlc/scripts/workstream/hub-publisher.ts`, `tests/vh-adlc/workstream/hub-cli.test.ts` - Retain a known field in the owner CLI's versioned invalid-report refusal. Verify the field and the published report and receipt state through its terminal entry point (R-77 F-03, AC-02).
 
 ## Open Questions
 
