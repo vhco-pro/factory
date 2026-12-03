@@ -1467,6 +1467,10 @@ test.each([
   ["question", "PR #42 is open?", "unknown"],
   ["separate local note", "PR #42 is open. The local rehearsal starts tomorrow.", "open"],
   ["completed CI check", "PR #42 is open after CI passed.", "open"],
+  ["past-perfect completed check", "PR #42 is open after CI had passed.", "open"],
+  ["past-perfect completed checks", "After CI had passed and smoke tests had succeeded, PR #42 is open.", "open"],
+  ["past-perfect checklist with a pending check", "PR #42 is open after CI had passed and smoke tests had yet to pass.", "unknown"],
+  ["past-perfect negative check", "PR #42 is open after CI had not passed.", "unknown"],
   ["completed GitHub checks", "PR #42 is open after GitHub checks passed.", "open"],
   ["completed check list", "PR #42 is open after CI, smoke tests, and type checks passed.", "open"],
   ["separate completed results", "PR #42 is open after CI passed and smoke tests succeeded.", "open"],
@@ -1877,6 +1881,10 @@ test.each([
   ["comma-separated completed results", "The owner merged PR #42 after CI passed, smoke tests succeeded, and type checks passed.", true],
   ["mixed shared and separate predicates", "The owner merged PR #42 after CI passed and smoke tests and type checks succeeded.", true],
   ["completed leading results", "After CI passed, smoke tests succeeded, and type checks passed, the owner merged PR #42.", true],
+  ["past-perfect completed check", "After CI had passed, the owner merged PR #42.", true],
+  ["past-perfect completed checks", "The owner merged PR #42 after CI had passed and smoke tests had succeeded.", true],
+  ["past-perfect checklist with a pending check", "The owner merged PR #42 after CI had passed and smoke tests had yet to pass.", false],
+  ["past-perfect negative check", "After CI had not passed, the owner merged PR #42.", false],
   ["mixed trailing results", "The owner merged PR #42 after CI passed and smoke tests are pending.", false],
   ["mixed leading results", "After CI passed, smoke tests are pending, the owner merged PR #42.", false],
   ["completed unpunctuated final conjunction", "PR #42 was merged after CI, smoke tests and GitHub Actions succeeded.", true],
@@ -1942,6 +1950,53 @@ test("provisional Markdown completions keep reported text and leave independent 
   const withChecked = prepared({ ...source, references: checked }, ["--markdown-observations", ...args]);
   expect(withChecked.references).toEqual(expect.arrayContaining(checked));
   expect(withChecked.deliveries).toEqual(report.deliveries);
+});
+
+test.each([
+  ["unchecked pronoun correction", "Correction: it was never merged (reported, not checked).", true],
+  ["unchecked correction before semicolon", "Correction: it was never merged (reported, not checked); PR #42 is open.", true],
+  ["unchecked correction before conjunction", "Correction: it was never merged (reported, not checked) and PR #42 is open.", true],
+  ["quoted correction", 'The note quotes "Correction: it was never merged (reported, not checked)."', true],
+  ["confirmed pronoun correction", "Correction: it was never merged.", false],
+  ["confirmed named correction", "Correction: PR #42 was never merged.", false],
+])("Markdown completion follow-up: %s", (_name, followUp, keepsMerge) => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const url = `${repository}/pull/42#merged`;
+  const body = markdown.replace("PR #20 merged.", `[PR #42](${url}) was merged. ${followUp}`)
+    .replace("working | wait", "working | Inspect PR #42");
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  expect(report.deliveries.filter(({ id }: { id: string }) => id === "pr-42")).toMatchObject(keepsMerge
+    ? [{ title: "PR #42 merged", source: url }] : []);
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 42, state: keepsMerge ? "merged" : "unknown" });
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toEqual(report.references);
+});
+
+test.each([
+  ["confirmed leading check", "After CI passed, ", true],
+  ["pending leading check", "After CI passes, ", false],
+  ["no timing clause", "", true],
+])("Markdown annotated merge group: %s", (_name, timing, keepsMerges) => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const firstUrl = `${repository}/pull/42#owner-approved`;
+  const secondUrl = `${repository}/pull/43#reviewed`;
+  const body = markdown.replace("PR #20 merged.",
+    `${timing}[PR #42](${firstUrl}) (owner approved) and [PR #43](${secondUrl}) were merged.`)
+    .replace("working | wait", "working | Inspect PR #42 and PR #43");
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  expect(report.deliveries.filter(({ id }: { id: string }) => id === "pr-42" || id === "pr-43")).toMatchObject(keepsMerges ? [
+    { title: "PR #42 merged", source: firstUrl }, { title: "PR #43 merged", source: secondUrl },
+  ] : []);
+  expect(report.references).toEqual(expect.arrayContaining([42, 43].map((number) =>
+    ({ kind: "pull-request", number, state: keepsMerges ? "merged" : "unknown" }))));
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toEqual(report.references);
 });
 
 test("links inside code and negated draft creation do not establish forge facts", () => {

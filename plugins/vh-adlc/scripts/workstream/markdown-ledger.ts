@@ -203,14 +203,15 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
 
 // A leading merge assertion may carry PR notes or group several completed PRs.
 const reportAnnotation = String.raw`(?: \([^()]+\))?`;
-const completionReference = String.raw`(?:(?:PR|pull request) )?#\d+` + reportAnnotation;
+const completionIdentifier = String.raw`(?:(?:PR|pull request) )?#\d+`;
+const completionReference = completionIdentifier + reportAnnotation;
 const completionList = completionReference + String.raw`(?:(?:, and |, | and )` + completionReference + String.raw`)*`;
 const groupOfCompletions = completionReference + String.raw`(?:, and |, | and )` + completionList;
 const checkName = String.raw`(?:CI(?: checks)?|GitHub Actions(?: checks)?|` +
   String.raw`(?:(?:GitHub(?: status)?|browser|integration|lint|macOS|release|smoke|status|type|unit) )?(?:builds?|checks?|tests?|test suites?))`;
 const checkSubject = String.raw`(?:(?:all|both) )?(?:the )?` + checkName;
 const listSeparator = String.raw`(?:, (?:and )?| and )`;
-const checkResult = checkSubject + `(?:${listSeparator}${checkSubject})* (?:passed|succeeded)`;
+const checkResult = checkSubject + `(?:${listSeparator}${checkSubject})* (?:had )?(?:passed|succeeded)`;
 const completedChecks = checkResult + `(?:${listSeparator}${checkResult})*`;
 const completedCheckOpening = "^After " + completedChecks + ", ";
 const mergeDestination = String.raw`(?: into [\w./-]+)?(?: after ` + completedChecks + ")?";
@@ -273,7 +274,8 @@ const completionTiming = /\b(?:never|not) (?:been )?(?:merge(?:d)?|deliver(?:ed)
 const stillOpen = /\b(?:still|remains) open\b/i;
 const reportPunctuation = new RegExp(inlineLink.source + "|" +
   String.raw`\((?:[^()]|\([^()]*\))*\)|(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
-const completionSubject = String.raw`(?:(?:(?:PR|pull request) )?#\d+|\[(?:(?:PR|pull request) )?#\d+\]\([^\s)]+\)|\[[^\]]+\]\(https://github\.com/[^/]+/[^/]+/pull/\d+[^\s)]*\))`;
+const completionSubject = String.raw`(?:${completionIdentifier}|\[${completionIdentifier}\]\([^\s)]+\)|` +
+  String.raw`\[[^\]]+\]\(https://github\.com/[^/]+/[^/]+/pull/\d+[^\s)]*\))` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
 const completionAssertion = String.raw`(?:Correction:\s*)?` + completionSubjectList +
   String.raw` (?:(?:(?:was|were) )?(?:(?:only|just) )?(?:merged|delivered)|(?:` + deniedCompletion +
@@ -283,6 +285,7 @@ const completionAssertion = String.raw`(?:Correction:\s*)?` + completionSubjectL
 const nextCompletion = new RegExp(String.raw`(?:,\s*(?:and\s+)?|\s+and\s+)(?=` + completionAssertion + ")", "i");
 const completedReportOpening = new RegExp(completedCheckOpening + "(?=" + completionAssertion + ")", "i");
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "gu");
+const correctionOpening = /^Correction:\s*/i;
 const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
 const namedFollowUp = /^(?:(?:update|correction):\s*)?the (merge|delivery)\b/i;
 const sourceClause = /^\s*\[(?:source|evidence)\]\(https:\/\/[^\s)]+\)\s*$/i;
@@ -365,7 +368,8 @@ function recordedPullRequests(markdown: string, repository?: string) {
         clauses.push(correctionContinues && standaloneOpen.test(clause) ? "Correction: " + raw.trimStart() : raw);
         canAttachSource = true;
       }
-      correctionContinues = boundary === ";" && (correctionContinues || /^Correction:\s*/i.test(clause));
+      correctionContinues = boundary === ";" && !provisionalClaim.test(clause) &&
+        (correctionContinues || correctionOpening.test(clause));
     };
     for (const match of assertions.matchAll(reportPunctuation)) {
       const boundary = match.groups?.boundary;
@@ -385,7 +389,8 @@ function recordedPullRequests(markdown: string, repository?: string) {
       if (/^(?:after|before)\b/i.test(clause) && !completedReportOpening.test(clause)) return [];
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly);
-      return /^Correction:\s*/i.test(clause)
+      const firstClause = completionText(parts[0]);
+      return correctionOpening.test(firstClause) && !provisionalClaim.test(firstClause)
         ? parts.map((part, index) => index > 0 && standaloneOpen.test(completionText(part)) ? "Correction: " + part : part)
         : parts;
     });
@@ -406,8 +411,8 @@ function recordedPullRequests(markdown: string, repository?: string) {
       const denial = groupedRetraction.exec(clause);
       if (denial && completionTiming.test(clause)) continue;
       const retraction = denial ?? retractedMerge.exec(clause);
-      if (retraction && provisionalClaim.test(clause)) continue;
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
+        if (provisionalClaim.test(clause)) continue;
         const followUp = followsPreviousClaim.test(clause);
         if (!retraction && !followUp && !stillOpen.test(clause)) continue;
         const named = namedFollowUp.exec(clause)?.[1]?.toLowerCase();
