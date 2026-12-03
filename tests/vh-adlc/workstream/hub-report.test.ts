@@ -1507,6 +1507,12 @@ test.each([
   ["uncertain check qualifier", "PR #42 is open (unchecked at the last check).", "unknown"],
   ["uncertain evidence qualifier", "PR #42 is open (unconfirmed from the owner’s note).", "unknown"],
   ["uncertain qualifier with a reason", "PR #42 is open (unverified because the check failed).", "unknown"],
+  ["uncertain qualifier due to a failed check", "PR #42 is open (PR #42: unverified due to the failed check).", "unknown"],
+  ["uncertain qualifier until a check finishes", "PR #42 is open (unverified until the check finishes).", "unknown"],
+  ["negated uncertainty despite a pending check", "PR #42 is open (not unverified until the check finishes).", "open"],
+  ["as long as prerequisite", "PR #42 is open as long as approval is pending.", "unknown"],
+  ["leading so long as prerequisite", "So long as approval remains pending, PR #42 is open.", "unknown"],
+  ["as long as in unrelated text", 'PR #42 is open (the note quotes "as long as approval is pending").', "open"],
   ["negated uncertainty with a reason", "PR #42 is open (not unverified because the check passed).", "open"],
   ["timed uncertainty scoped to the same PR", "PR #42 is open (PR #42: unverified as of yesterday).", "unknown"],
   ["nested uncertainty scoped to a different PR", "PR #42 is open (PR #43 is closed (unverified)).", "open"],
@@ -1927,6 +1933,9 @@ test.each([
   ["merge with shared uncertainty listing its subject first", "PR #42 merged (PR #42 and PR #43: unverified).", false],
   ["merge with note evidence uncertainty", "The owner merged PR #42 (unconfirmed from the owner’s note).", false],
   ["merge with uncertainty and a reason", "The owner merged PR #42 (unverified because the check failed).", false],
+  ["merge with uncertainty until a check finishes", "The owner merged PR #42 (unverified until the check finishes).", false],
+  ["merge with uncertainty due to a failed check", "The owner merged PR #42 (unverified due to the failed check).", false],
+  ["merge with an as long as prerequisite", "As long as approval is pending, the owner merged PR #42.", false],
   ["merge with uncertainty explicitly scoped to another PR", "The owner merged PR #42 (PR #43: unverified).", true],
   ["merge with a foreign same-number uncertainty note", "The owner merged PR #42 ([PR #42](https://github.com/example/other/pull/42): unverified).", true],
   ["merge with a comma-delimited foreign uncertainty note", "The owner merged PR #42 ([PR #42](https://github.com/example/other/pull/42), unverified).", true],
@@ -1998,7 +2007,7 @@ test.each([
   ["unverified correction before semicolon", "Correction: it was never merged (unverified); PR #42 is open.", true],
   ["unconfirmed correction before conjunction", "Correction: it was never merged (unconfirmed) and PR #42 is open.", true],
   ...["unverified, see notes", "see notes, unconfirmed", "not yet verified; see notes", "status: unchecked", "unverified. See notes.",
-    "unverified because the check failed",
+    "unverified because the check failed", "unverified due to the failed check", "unverified until the check finishes",
     "unverified as of this morning", "unchecked at the last check", "unconfirmed from the owner’s note",
     "unsubstantiated — see notes", "see notes – not confirmed", "unverified - see notes"].flatMap<[string, string, boolean, boolean?]>((annotation) => [
     [`same-entry annotated correction: ${annotation}`, `Correction: it was never merged (${annotation}).`, true],
@@ -2073,16 +2082,17 @@ test.each([
 });
 
 test.each([
-  ["the note qualifies the second target", "PR #43", "PR #45", ["open", "unknown"], ["pr-44"]],
-  ["the note qualifies the first target", "PR #42", "PR #44", ["unknown", "open"], ["pr-45"]],
-  ["the note qualifies both targets", "PR #42 and PR #43", "PR #44 and PR #45", ["unknown", "unknown"], []],
-  ["the note qualifies both targets in reverse order", "PR #43 and PR #42", "PR #45 and PR #44", ["unknown", "unknown"], []],
-])("Markdown grouped subject uncertainty: %s", (_name, stateNote, deliveryNote, expectedStates, expectedDeliveries) => {
+  ["the note qualifies the second target", "PR #43", "PR #45", ["open", "unknown"], ["pr-44"], "unverified"],
+  ["the note qualifies the second target until a check", "PR #43", "PR #45", ["open", "unknown"], ["pr-44"], "unverified until the check finishes"],
+  ["the note qualifies the first target", "PR #42", "PR #44", ["unknown", "open"], ["pr-45"], "unverified"],
+  ["the note qualifies both targets", "PR #42 and PR #43", "PR #44 and PR #45", ["unknown", "unknown"], [], "unverified"],
+  ["the note qualifies both targets in reverse order", "PR #43 and PR #42", "PR #45 and PR #44", ["unknown", "unknown"], [], "unverified"],
+])("Markdown grouped subject uncertainty: %s", (_name, stateNote, deliveryNote, expectedStates, expectedDeliveries, qualifier) => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
-  const body = markdown.replace("working | wait", `PR #42 and PR #43 are open (${stateNote}: unverified). | Inspect PR #44 and PR #45`)
-    .replace("PR #20 merged.", `[PR #44](${repository}/pull/44#first) and [PR #45](${repository}/pull/45#second) were merged (${deliveryNote}: unverified).`);
+  const body = markdown.replace("working | wait", `PR #42 and PR #43 are open (${stateNote}: ${qualifier}). | Inspect PR #44 and PR #45`)
+    .replace("PR #20 merged.", `[PR #44](${repository}/pull/44#first) and [PR #45](${repository}/pull/45#second) were merged (${deliveryNote}: ${qualifier}).`);
   const report = prepared(body, ["--markdown", ...args]);
   const source = { repository, markdown: body, references: [] };
   const observed = prepared(source, ["--markdown-observations", ...args]);
@@ -2104,6 +2114,9 @@ test.each([
 test.each([
   ["a grouped correction", "Correction: PR #44 and PR #45 were never merged (PR #45: unverified).", 45],
   ["an independent semicolon clause", "Correction: PR #44 was never merged (PR #44: unverified); PR #45 remains open.", 44],
+  ["an independent joined clause", "Correction: PR #44 was never merged (PR #44: unverified) and PR #45 remains open.", 44],
+  ["a grouped joined clause", "Correction: PR #44 was never merged (PR #44: unverified) and PR #44 and PR #45 remain open.", 44],
+  ["a same-item joined clause", "Correction: PR #44 was never merged (PR #44: unverified) and PR #44 remains open.", null],
   ["a grouped semicolon clause", "Correction: PR #44 was never merged (PR #44: unverified); PR #44 and PR #45 remain open.", 44],
   ["an explicitly confirmed second correction", "Correction: PR #44 was never merged (PR #44: unverified); Correction: PR #45 remains open.", 44],
   ["a same-item semicolon clause", "Correction: PR #44 was never merged (PR #44: unverified); PR #44 remains open.", null],
@@ -2145,6 +2158,35 @@ test.each([
     { kind: "pull-request", number: 44, state: "unknown" },
     { kind: "pull-request", number: 45, state: source ? "merged" : "unknown" },
   ]));
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toEqual(report.references);
+});
+
+test.each([
+  ["two anchors joined by and", "https://github.com/example/work/pull/45#proof45", " and ", true, false],
+  ["foreign first anchor in the coordinated list", "https://github.com/example/other/pull/45#proof45", " and ", false, false],
+  ["non-GitHub first anchor in the coordinated list", "https://bad.example/pull/45#proof45", " and ", false, false],
+  ["two anchors joined by a comma", "https://github.com/example/work/pull/45#proof45", ", ", true, false],
+  ["two anchors joined by a serial comma", "https://github.com/example/work/pull/45#proof45", ", and ", true, false],
+  ["links internal to a pending check", "https://github.com/example/other/pull/45#proof45", " and ", true, true],
+])("Markdown coordinated evidence: %s", (_name, first, separator, keepsFirst, withinReason) => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const second = `${repository}/pull/46#proof46`;
+  const links = `[PR #45](${first})${separator}[PR #46](${second})`;
+  const annotation = withinReason ? `PR #44: unverified until we compare ${links}` : `PR #44: unverified; evidence: ${links}`;
+  const body = markdown.replace("working | wait", "working | Inspect PR #44, PR #45 and PR #46")
+    .replace("PR #20 merged.", `The owner merged PR #44, PR #45 and PR #46 (${annotation}).`);
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  const expected = [
+    ...(keepsFirst ? [{ title: "PR #45 merged", source: withinReason ? `${repository}/pull/45` : first }] : []),
+    { title: "PR #46 merged", source: withinReason ? `${repository}/pull/46` : second },
+  ];
+  expect(report.deliveries.filter(({ id }: { id: string }) => ["pr-44", "pr-45", "pr-46"].includes(id))).toMatchObject(expected);
+  expect(report.references).toEqual(expect.arrayContaining([44, 45, 46].map((number) =>
+    ({ kind: "pull-request", number, state: number === 46 || (number === 45 && keepsFirst) ? "merged" : "unknown" }))));
   expect(observed.deliveries).toEqual(report.deliveries);
   expect(observed.references).toEqual(report.references);
 });
