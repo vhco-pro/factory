@@ -51,7 +51,9 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
     let hub;
     const proxy = createServer((connection) => {
       connection.once("data", (document) => {
-        if (!hub || !document.toString().startsWith(`CONNECT ${hub.url.host} HTTP/1.`)) {
+        const request = document.toString();
+        if (!hub || ![hub.url.host, `127.0.0.1:${hub.url.port}`].some(host =>
+          request.startsWith(`CONNECT ${host} HTTP/1.`))) {
           connection.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
           return;
         }
@@ -445,16 +447,35 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.deepEqual(outgoing, []);
 
       const retired = hub.url;
-      const tlsReplacements = await wrongCertificates(fixture, retired);
+      const [unrelatedCertificate, trustedIpCertificate] = await wrongCertificates(fixture, retired);
       hub.close();
-      for (const tls of [undefined, ...tlsReplacements]) {
-        let requests = 0;
+      for (const tls of [undefined, unrelatedCertificate, trustedIpCertificate]) {
+        const requests = [];
         const replacement = Bun.serve({ hostname: "127.0.0.1", port: Number(retired.port), ...(tls ? { tls } : {}),
-          fetch: () => { requests += 1; return Response.json({ accepted: true }); } });
+          fetch: (request) => {
+            requests.push({ path: new URL(request.url).pathname, authorization: request.headers.has("authorization"),
+              referrer: request.headers.has("referer") });
+            return Response.json({ accepted: true });
+          } });
         const probe = await context.newPage();
         try {
-          await assert.rejects(probe.goto(retired.href, { timeout: 4_000 }), /ERR_|SSL|SEC_ERROR|PR_END_OF_FILE/i);
-          assert.equal(requests, 0);
+          if (tls === trustedIpCertificate) {
+            const ip = new URL("/retired-ip-control", retired);
+            ip.hostname = "127.0.0.1";
+            const control = await context.newPage();
+            try {
+              const accepted = await control.goto(ip.href, { timeout: 4_000 });
+              assert.equal(accepted?.status(), 200);
+              assert.deepEqual(await accepted.json(), { accepted: true });
+              assert.deepEqual(requests.find(({ path }) => path === ip.pathname),
+                { path: ip.pathname, authorization: false, referrer: false });
+            } finally { await control.close(); }
+            requests.length = 0;
+          }
+          const error = tls !== trustedIpCertificate ? /ERR_|SSL|SEC_ERROR|PR_END_OF_FILE/i
+            : engine === "chromium" ? /ERR_CERT_COMMON_NAME_INVALID/ : /SSL_ERROR_BAD_CERT_DOMAIN/;
+          await assert.rejects(probe.goto(retired.href, { timeout: 4_000 }), error);
+          assert.equal(requests.length, 0);
         } finally {
           await probe.close();
           await replacement.stop(true);

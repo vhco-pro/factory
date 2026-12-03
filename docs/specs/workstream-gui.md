@@ -961,7 +961,8 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [ ] T71 `plugins/vh-adlc/scripts/workstream/{ledger,hub-report,hub-store}.ts`, `tests/vh-adlc/workstream/hub-store.test.ts` - Normalize valid report session-check offsets, preserve legacy ledger inputs, and identify the duplicate ID or contradictory session reference without changing publication state (R-73 F-04 and F-05, AC-02, AC-09).
 
-- [ ] T72 `tests/vh-adlc/workstream/fixtures/hub-browser.mjs` - Reach the retired port with a trusted IP identity in both browsers before requiring the same listener to reject the retired DNS name at TLS (R-73 F-06, AC-05).
+- [x] T72 `tests/vh-adlc/workstream/fixtures/hub-browser.mjs` - Reach the retired port with a trusted IP identity in both browsers before requiring the same listener to reject the retired DNS name at TLS (R-73 F-06, AC-05).
+      Evidence: The positive case failed with `ERR_TUNNEL_CONNECTION_FAILED` before the fixture proxy accepted the IP address. Both focused installed browser journeys then reached the same retired listener by its trusted IP with HTTP 200 and without authorization or a referrer. The retired hostname failed with Chromium `ERR_CERT_COMMON_NAME_INVALID` and Firefox `SSL_ERROR_BAD_CERT_DOMAIN` and sent zero HTTP requests.
 
 ## Open Questions
 
