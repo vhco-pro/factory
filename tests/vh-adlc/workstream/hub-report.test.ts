@@ -1481,6 +1481,7 @@ test("aligned choice replies and a separate question-wide reply keep their desti
     "  B: Hold it.",
     '  Reply in "Orchestrator": "hold it".',
     "",
+    '  Reply in "Worker": "ship  it".',
     '  Reply in "Owner": "ship  it".',
   ].join("\n"));
   const args = ["--workspace", "local", "--workstream", "mac",
@@ -1556,4 +1557,42 @@ test("an explicit local PR link keeps its kind and state despite conflicting sho
   const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [checkedState] },
     ["--markdown-observations", ...args]);
   expect(observed.sessions[0].reference).toEqual(checkedState);
+});
+
+test("completed follow-up work preserves a merge and simulated delivery retracts its own event", () => {
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    "## Reports\n- 2026-11-26: The owner merged PR #41 and ran smoke tests. " +
+    "[Source](https://github.com/example/work/pull/41#verified).\n" +
+    "- 2026-11-27: PR #42 was merged. PR #42 was delivered to the workstream, but the delivery was only simulated.\n" +
+    "- 2026-11-28: The owner merged PR #43 and ran smoke tests if approved.\n" +
+    "- 2026-11-29: PR #45 was merged. Did PR #46 merge? [Source](https://github.com/example/other/pull/46).\n\n## Owner decisions");
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [] },
+    ["--markdown-observations", ...args]);
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(report.deliveries).toMatchObject([
+    { title: "PR #45 merged", source: "https://github.com/example/work/pull/45" },
+    { title: "PR #42 merged" },
+    { title: "PR #41 merged", source: "https://github.com/example/work/pull/41#verified" },
+  ]);
+});
+
+test("links inside code and negated draft creation do not establish forge facts", () => {
+  const body = markdown.replace("| #163 Cookie wait", "| #42 Release")
+    .replace("working | wait", "Issue #42 is closed. Draft PR #43 was never actually created. Draft PR #44. | " +
+      "\x60Use [the PR](https://github.com/example/work/pull/42)\x60");
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const report = prepared(body, ["--markdown", ...args]);
+  expect(report.sessions[0].reference).toEqual({ kind: "issue", number: 42, state: "closed" });
+  expect(report.references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 43, state: "unknown" }, { kind: "pull-request", number: 44, state: "draft" },
+  ]));
+  const checkedState = { kind: "pull-request", number: 43, state: "open" };
+  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [checkedState] },
+    ["--markdown-observations", ...args]);
+  expect(observed.references).toContainEqual(checkedState);
+  expect(observed.sessions[0].reference).toEqual(report.sessions[0].reference);
 });

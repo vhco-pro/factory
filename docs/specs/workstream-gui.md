@@ -1160,6 +1160,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
       Evidence: The three focused regressions failed before repair and all 97 report tests passed afterward. The fixtures cover both Markdown inputs, including an independently checked state overriding an explicit link's fallback.
       Evidence: The installed candidate at `5b8cc285` passed 157 tests, strict TypeScript, both marketplace installs, both builds, and Chromium desktop and Firefox phone with per-profile certificate validation. The current Mac ledger prepared 20 sessions, five archived, nine deliveries and two open questions. Each question retained two choices and one recommendation. The status and dated-answer rehearsal preserved the legacy output byte-for-byte, wrote nothing with prep disabled, and published the exact owner-confirmed bytes through the Unix socket. The launcher, transfer, server, publisher, clock and account fixture remained byte-identical to the `70baa19c` account rehearsal. Both revisions produced byte-identical output from the same empty typed rehearsal report.
 
+- [x] T67 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Apply simulation follow-ups to the right event, retain a merge followed by completed work, exclude links in code and nonexistent drafts from inferred facts, and skip duplicate standalone replies before choosing a distinct destination (AC-01, AC-03, AC-09).
+      Evidence: The three focused regressions failed before repair and all 99 report tests passed afterward. Controls cover an independently recorded merge, an unrelated question's Source link, a genuine Markdown link and a checked state.
+
 ## Open Questions
 
 None.

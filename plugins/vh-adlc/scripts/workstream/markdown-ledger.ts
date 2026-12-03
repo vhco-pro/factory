@@ -209,7 +209,8 @@ const groupOfCompletions = completionReference + String.raw`(?:, and |, | and )`
 const mergeDestination = String.raw`(?: into [\w./-]+)?(?: after (?:the )?checks passed)?`;
 const reportedMergeList = new RegExp(
   String.raw`^(?:the )?(?:owner|orchestrator) merged (` + completionList + ")" + mergeDestination +
-    String.raw`(?=$|\.(?: |$)|; |, accepted | and accepted | on its [^,.]+ reviews and green CI(?:[,.]|$))`,
+    String.raw`(?=$|\.(?: |$)|; |, accepted | and accepted | on its [^,.]+ reviews and green CI(?:[,.]|$)|` +
+    String.raw` and (?:ran|completed|passed|verified) (?!.*\b(?:if|unless|when)\b)\S)`,
   "i",
 );
 const reportedMerge = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?merged` + mergeDestination + reportAnnotation + String.raw`\.?$`, "i");
@@ -259,6 +260,8 @@ const nextCompletion = new RegExp(String.raw`(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:
   String.raw`|#\d+|\[#\d+\]\([^\s)]+\)))`, "i");
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "gu");
 const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
+const namedFollowUp = /^(?:(?:update|correction):\s*)?the (merge|delivery)\b/i;
+const sourceClause = /^\s*\[(?:source|evidence)\]\(https:\/\/[^\s)]+\)\s*$/i;
 const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b`;
 const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should|can) +`;
 const stateSubjectList = stateItem + String.raw`(?:(?:, and |, | and )` + stateItem + String.raw`)*`;
@@ -313,11 +316,17 @@ function recordedPullRequests(markdown: string, repository?: string) {
     // links, quotes and parentheses can start a different assertion.
     let start = 0;
     let correctionContinues = false;
+    let canAttachSource = false;
     const clauses: string[] = [];
     const addClause = (raw: string, boundary?: string) => {
       const clause = completionText(raw);
-      if (boundary !== "?") {
+      if (boundary === "?") {
+        canAttachSource = false;
+      } else if (canAttachSource && sourceClause.test(raw)) {
+        clauses[clauses.length - 1] += " (" + raw.trim() + ")";
+      } else {
         clauses.push(correctionContinues && standaloneOpen.test(clause) ? "Correction: " + raw.trimStart() : raw);
+        canAttachSource = true;
       }
       correctionContinues = boundary === ";" && (correctionContinues || /^Correction:\s*/i.test(clause));
     };
@@ -332,6 +341,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
     const events = new Map<string, Map<string, string>>();
     const retractions = new Set<string>();
     let previous: string[] = [];
+    let previousEvent: string | undefined;
     const completions = clauses.flatMap((raw) => {
       const clause = completionText(raw);
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalState.test(clause))) return [];
@@ -350,9 +360,15 @@ function recordedPullRequests(markdown: string, repository?: string) {
       if (denial && completionTiming.test(clause)) continue;
       const retraction = denial ?? retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
-        const event = /^deliver/i.test(denial?.[2] ?? denial?.[3] ?? "") ? "delivered" : "merged";
         const followUp = followsPreviousClaim.test(clause);
         if (!retraction && !followUp && !stillOpen.test(clause)) continue;
+        const named = namedFollowUp.exec(clause)?.[1]?.toLowerCase();
+        let event = "merged";
+        if (denial) event = /^deliver/i.test(denial[2] ?? denial[3] ?? "") ? "delivered" : "merged";
+        else if (!retraction && !stillOpen.test(clause)) {
+          if (named === "delivery") event = "delivered";
+          else if (!named && followUp) event = previousEvent ?? event;
+        }
         const subjects = denial ? denial[1] ?? denial[4] : retraction?.[1] ?? retraction?.[2];
         const targets = subjects ? [...subjects.matchAll(/#(\d+)/g)].map((match) => match[1]) : references;
         if (!targets.length && followUp) targets.push(...previous);
@@ -361,7 +377,10 @@ function recordedPullRequests(markdown: string, repository?: string) {
           if (retraction) retractions.add(`${event}:${number}`);
           events.get(number)?.delete(event);
         }
-        if (references.length) previous = localTargets;
+        if (references.length) {
+          previous = localTargets;
+          previousEvent = event;
+        }
         continue;
       }
 
@@ -385,16 +404,23 @@ function recordedPullRequests(markdown: string, repository?: string) {
         verified.push(number);
         retractions.delete(`${event}:${number}`);
       }
-      if (verified.length) previous = verified;
-      else if (claims.length) previous = [];
-      else {
+      if (verified.length) {
+        previous = verified;
+        previousEvent = claims[0]?.event;
+      } else if (claims.length) {
+        previous = [];
+        previousEvent = undefined;
+      } else {
         const subjects = new Set(references);
         for (const [, , href] of raw.matchAll(inlineLink)) {
           const number = pullRequestNumber(URL.parse(href));
           if (number) subjects.add(number);
         }
         const numbers = [...subjects];
-        if (numbers.length) previous = numbers.filter((number) => pullEvidence(raw, repository, number, numbers, true));
+        if (numbers.length) {
+          previous = numbers.filter((number) => pullEvidence(raw, repository, number, numbers, true));
+          previousEvent = undefined;
+        }
       }
     }
     return {
@@ -515,7 +541,7 @@ function observedReferences(repository: string, lines: string[], activities: str
   }
   const fields = lines.filter((line) => /^\s*\|.*\|\s*$/.test(line)).slice(2).flatMap(cells);
   for (const field of fields) {
-    for (const [, , href] of field.matchAll(inlineLink)) {
+    for (const [, , href] of assertionText(field).matchAll(inlineLink)) {
       const reference = referenceAt(repository, href);
       if (!reference) continue;
       const { number, kind } = reference;
@@ -543,7 +569,7 @@ function observedReferences(repository: string, lines: string[], activities: str
     const draftId = /^draft (?:PR|pull request) #([1-9]\d*)\b/i.exec(assertion);
     if (draftId) {
       const predicate = assertion.slice(draftId[0].length).trim();
-      const notCurrent = /\b(?:(?:never|not(?: yet)?)(?: been)?|(?:will|would|may|might|could) be|yet to be) (?:created|opened|filed|drafted)\b/i.test(predicate) ||
+      const notCurrent = /\b(?:(?:never|not(?: yet)?)(?: been)?|(?:will|would|may|might|could) be|yet to be) (?:(?:actually|ever|even) )?(?:created|opened|filed|drafted)\b/i.test(predicate) ||
         /^(?:(?:is|was) )?(?:planned|scheduled|proposed|expected|will|would|may|might|could|should)\b/i.test(predicate) ||
         /^(?:does not|doesn['’]t) exist\b/i.test(predicate);
       if (notCurrent) continue;
