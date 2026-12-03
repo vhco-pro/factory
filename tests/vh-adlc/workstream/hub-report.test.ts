@@ -1472,6 +1472,14 @@ test.each([
   ["local rehearsal", "PR #42 is open only in a local rehearsal.", "unknown"],
   ["local-only state", "PR #42 is open locally.", "unknown"],
   ["parenthesized local rehearsal", "PR #42 is open (local rehearsal).", "unknown"],
+  ["trailing assumption", "PR #42 is open assuming the upload succeeds.", "unknown"],
+  ["leading assumption", "Assuming the upload succeeds, PR #42 is open.", "unknown"],
+  ["confirmation pending", "PR #42 is open pending confirmation.", "unknown"],
+  ["verification awaited", "PR #42 is open awaiting verification.", "unknown"],
+  ["parenthesized confirmation", "PR #42 is open (pending confirmation).", "unknown"],
+  ["shared assumption", "PR #42 is open and PR #43 is closed assuming the upload succeeds.", "unknown"],
+  ["shared confirmation", "PR #42 is open and PR #43 is closed pending confirmation.", "unknown"],
+  ["separate provisional statement", "PR #42 is open, but PR #43 is closed pending verification.", "open"],
 ])("Markdown State qualification: %s", (_name, state, expected) => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",
@@ -1483,6 +1491,9 @@ test.each([
   const observed = prepared(source, ["--markdown-observations", ...args]);
   expect(report.references).toContainEqual(reference);
   expect(observed.references).toEqual(report.references);
+  if (state.includes("PR #43")) {
+    expect(report.references).toContainEqual({ ...reference, number: 43, state: "unknown" });
+  }
   const checked = { ...reference, state: "closed" };
   expect(prepared({ ...source, references: [checked] }, ["--markdown-observations", ...args]).references)
     .toContainEqual(checked);
@@ -1837,6 +1848,16 @@ test.each([
   ["verification with a named object", "The owner merged PR #42 and verified CI only after checks passed.", true],
   ["independent verification after a comma", "The owner merged PR #42, and verified the resulting build when the checks finished.", true],
   ["completed merge prerequisite", "The owner merged PR #42 after checks passed.", true],
+  ["named completed CI prerequisite", "The owner merged PR #42 after CI passed.", true],
+  ["named completed build prerequisite", "The owner merged PR #42 after the macOS build succeeded.", true],
+  ["coordinated completed checks", "The owner merged PR #42 after CI and smoke tests passed.", true],
+  ["pending CI prerequisite", "The owner merged PR #42 after CI passes.", false],
+  ["conditional completed checks", "The owner merged PR #42 after CI passed if approved.", false],
+  ["coordinated verification objects", "The owner merged PR #42 and verified the build and smoke test when CI finished.", true],
+  ["verification object list", "The owner merged PR #42 and verified the build, integration tests, and CI when checks finished.", true],
+  ["verification coordinates separate verbs", "The owner merged PR #42 and verified the build and ran smoke tests when CI finished.", false],
+  ["verification adds a separate assertion", "The owner merged PR #42 and verified the result but the smoke test passed when CI finished.", false],
+  ["assumed merge followed by verification", "The owner merged PR #42 (assuming the upload succeeds) and verified the build and smoke test when CI finished.", false],
   ["leading shared condition", "If review approves, the owner merged PR #42 and verified the result when checks finished.", false],
   ["condition before verification", "The owner merged PR #42 if review approves and verified the result when checks finished.", false],
   ["merge annotation condition", "The owner merged PR #42 (if review approves) and verified the result when checks finished.", false],
