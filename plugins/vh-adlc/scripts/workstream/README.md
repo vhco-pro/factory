@@ -27,9 +27,14 @@ owner-only dashboard settings. Make a separate clone of the upstream marketplace
 in an owner-only directory outside the checkout used by the orchestrator.
 Both catalogs are delivered on `refs/heads/main` of `michielvha/vh-adlc`.
 Verify the upstream and select an approved exact commit before installation.
-Use an absolute,
-physical path to your supported Bun executable, such as a selected Homebrew
-Cellar binary. An executable symlink is refused.
+Use the absolute physical path of a verified Bun executable. The launcher
+checks the file and each ancestor directory. A Homebrew Cellar path works
+only when its owner matches the launcher's checks. For a disposable owner
+account, copy the approved Bun artifact into a new mode-`0700` directory in
+that account's physical home and set the executable to mode `0700`. Compare
+`shasum -a 256 "$runtime"` against the independently verified artifact digest.
+The launcher refuses symlinks, extra hard links and paths owned by unrelated
+accounts.
 
 Set `marketplace` to the protected clone, `revision` to its approved full
 40-character commit, and `runtime` to that physical Bun executable. Inspect the
@@ -71,16 +76,21 @@ dedicated CA with server TLS trust and a DNS constraint for
 `.workstream.localhost`. The hub creates a new, short-lived leaf with one
 exact hostname per launch. Use the printed hostname with its port.
 
-Choose a fresh name and create its issuer once. Keep the private key in
-owner-only storage.
+Choose a name unused even when compared without letter case. On
+case-insensitive volumes a case-only variant can point to an existing store.
+The setup below stops before creating issuer files if the selected directory
+already exists. Use the original store name for normal restart or rollback.
 
 ```sh
 store_name=mac-dashboard
 settings="$HOME/.vh-adlc-dashboard/stores-v2/$store_name"
-umask 077
-mkdir -p -m 700 "$settings"
-issuer_config=$(mktemp "$settings/issuer.XXXXXXXX")
-cat > "$issuer_config" <<'CA'
+(
+  set -eu
+  umask 077
+  mkdir -p -m 700 "${settings%/*}"
+  mkdir -m 700 "$settings"
+  issuer_config=$(mktemp "$settings/issuer.XXXXXXXX")
+  cat > "$issuer_config" <<'CA'
 [req]
 distinguished_name=subject
 x509_extensions=ca
@@ -90,11 +100,12 @@ basicConstraints=critical,CA:TRUE,pathlen:0
 keyUsage=critical,keyCertSign,cRLSign
 nameConstraints=critical,permitted;DNS:.workstream.localhost
 CA
-/usr/bin/openssl req -x509 -nodes -newkey rsa:3072 -days 90 -config "$issuer_config" \
-  -subj '/CN=vh-adlc Mac Workstream Dashboard Issuer' \
-  -keyout "$settings/issuer-key.pem" -out "$settings/issuer.pem"
-rm "$issuer_config"
-/usr/bin/openssl x509 -in "$settings/issuer.pem" -noout -fingerprint -sha256
+  /usr/bin/openssl req -x509 -nodes -newkey rsa:3072 -days 90 -config "$issuer_config" \
+    -subj '/CN=vh-adlc Mac Workstream Dashboard Issuer' \
+    -keyout "$settings/issuer-key.pem" -out "$settings/issuer.pem"
+  rm "$issuer_config"
+  /usr/bin/openssl x509 -in "$settings/issuer.pem" -noout -fingerprint -sha256
+)
 ```
 
 Compare that SHA-256 fingerprint with the certificate you select in your
@@ -103,8 +114,11 @@ in Keychain Access and configure SSL trust. Firefox can use approved macOS
 roots or import the same certificate in its own certificate settings. Keep the
 key out of the browser and account trust store. When rotating the issuer, verify
 the new fingerprint, replace the protected files, remove the old trust entry,
-and restart. Restart before either the leaf or its issuer reaches expiry.
-If the issuer expires first, renew and verify it before restarting.
+and restart. On the exact printed HTTPS origin, open the normally trusted
+site's certificate details in your browser and read the site certificate's
+expiry. Use `/usr/bin/openssl x509 -in "$settings/issuer.pem" -noout -enddate`
+to compare the issuer's expiry. Restart before the earlier date. If the
+issuer expires first, renew and verify it before restarting.
 [Chromium local trust](https://chromium.googlesource.com/chromium/src/+/main/net/data/ssl/chrome_root_store/faq.md)
 [Firefox certificate authority setup](https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox)
 
@@ -260,7 +274,14 @@ and `refused` with a reason when the operation is denied.
 
 If an administration command reports `unconfirmed`, run `hub status` with the
 same workspace and workstream before confirming another change. Add
-`--question "$question_id"` to check the current pairing and destination.
+`--question "$question_id"` to check the pairing and destination for an
+eligible current question. Compare the returned store, grant, revision and
+question IDs with the uncertain request. An expired report refuses with
+`expired_report`. A replacement can give a newer status for a reused
+question ID, or a conflict if it arrives during lookup. Return to the
+current dashboard after either case and confirm a pairing only for an
+eligible current question. An unavailable or newer status leaves the earlier
+operation unresolved.
 
 ### Verify the installed private dashboard
 
@@ -277,7 +298,8 @@ export WORKSTREAM_VERIFY_TYPES="$qa/node_modules/@types"
 export WORKSTREAM_VERIFY_BUN_DECLARATION="$qa/node_modules/bun-types/index.d.ts"
 export PLAYWRIGHT_BROWSERS_PATH="$qa/browsers"
 node "$qa/node_modules/playwright-core/cli.js" install --no-shell chromium firefox
-bun tests/vh-adlc/workstream/verify.ts "$qa/node_modules/playwright-core/index.mjs" "$qa/captures"
+candidate=$(git rev-parse --verify HEAD)
+bun tests/vh-adlc/workstream/verify.ts "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
 ```
 
 The aggregate verifier snapshots the checked-in candidate through both
@@ -404,10 +426,16 @@ recommendation. Use **Open chat** to answer any choice in Claude. The link opens
 the session. Repeat `--chat-link NAME=URL` for each additional session, using the
 exact chat name from the ledger.
 
-**Send reply** is available for any choice with exact reply text when the question
-routes to the session configured by `--claude-chat`. Additional links let you open
-their chats. Review the chat and reply in the confirmation dialog, then
-choose **Send now**. The dashboard checks the current ledger again before sending
+The private dashboard's reviewed behavior is described in the
+[workstream spec](../../../../docs/specs/workstream-gui.md). For the older
+ledger reader, **Send reply** requires exact, distinct reply text and the
+same recorded destination for every reply in the question. That destination
+must match the chat configured by `--claude-chat` and `--chat-label`.
+The spec's question-wide check also blocks sending when any declared reply
+is malformed, including one embedded after ordinary choice text. When the
+question cannot send, use **Open chat** or its recorded answer channel.
+If **Send reply** is available, review the chat and exact text before choosing
+**Send now**. The dashboard checks the current ledger again before sending
 through the Claude Code CLI. A queue receipt means Claude accepted the message.
 Subsequent approvals and work happen in that chat. [Claude Code CLI follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli)
 
