@@ -1,6 +1,6 @@
 ---
-status: planned
-status_description: "The owner accepted the revised Mac dashboard verification plan. Installed and native handoff checks remain open."
+status: in-progress
+status_description: "The Mac dashboard is in installed verification and independent implementation review under the accepted plan."
 branch: prototype/workstream-page
 issue: https://github.com/michielvha/vh-adlc/issues/259
 goal: "An owner opens a private Mac dashboard, sees the orchestrator's current workstream report and choices, and can open the local Codex chat or Claude chat the owner verified for a decision."
