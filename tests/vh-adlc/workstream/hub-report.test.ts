@@ -1382,22 +1382,25 @@ test("State predicates apply to all subjects while questions and conditionals st
     ({ kind: "pull-request", number, state: number < 79 || number > 82 ? "open" : "unknown" }))));
 });
 
-test("provided and once clauses leave conditional State unknown until checked in both Markdown inputs", () => {
+test("prerequisite clauses leave conditional State unknown until checked in both Markdown inputs", () => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
   const body = markdown.replace("working | wait", "PR #42 is open provided the upload succeeded. " +
     "Draft PR #43 once review completes. PR #44 is open. Draft PR #45. " +
-    "PR #46 is open and PR #47 is closed once the checks finish. | wait");
+    "PR #46 is open and PR #47 is closed once the checks finish. " +
+    "PR #48 is open only after the upload succeeds. Only after the upload succeeds, PR #49 is open. " +
+    "PR #50 is open if the upload succeeds. PR #51 is open unless the upload fails. " +
+    "PR #52 is open when the upload succeeds. | wait");
   const report = prepared(body, ["--markdown", ...args]);
   const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
   expect(observed.references).toEqual(report.references);
   expect(report.references).toEqual(expect.arrayContaining([
-    ...[42, 43, 46, 47].map((number) => ({ kind: "pull-request", number, state: "unknown" })),
+    ...[42, 43, 46, 47, 48, 49, 50, 51, 52].map((number) => ({ kind: "pull-request", number, state: "unknown" })),
     { kind: "pull-request", number: 44, state: "open" },
     { kind: "pull-request", number: 45, state: "draft" },
   ]));
-  const checked = [{ kind: "pull-request", number: 42, state: "closed" },
+  const checked = [{ kind: "pull-request", number: 48, state: "closed" },
     { kind: "pull-request", number: 43, state: "open" }];
   const withChecked = prepared({ repository, markdown: body, references: checked }, ["--markdown-observations", ...args]);
   expect(withChecked.references).toEqual(expect.arrayContaining(checked));
@@ -1710,6 +1713,41 @@ test("completed follow-up work preserves a merge and simulated delivery retracts
     { title: "PR #42 merged" },
     { title: "PR #41 merged", source: "https://github.com/example/work/pull/41#verified" },
   ]);
+});
+
+test("merge prerequisites and independent verification have separate scope in both Markdown inputs", () => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const conditions = ["if the upload succeeds", "unless the upload fails", "when the checks finish",
+    "once review completes", "provided the upload succeeds", "only after the upload succeeds"];
+  const reports = [
+    "- 2026-11-30: The owner merged PR #40 and verified when the checks finished. " +
+      `[Source](${repository}/pull/40#verified).`,
+    "- 2026-11-30: The owner merged PR #41 after the checks passed.",
+    "- 2026-11-30: After the checks passed, the owner merged PR #42.",
+    ...conditions.flatMap((condition, index) => [
+      `- 2026-11-30: The owner merged PR #${50 + index} ${condition}.`,
+      `- 2026-11-30: ${condition}, the owner merged PR #${60 + index}.`,
+    ]),
+    "- 2026-11-30: The owner merged PR #66 (only after the upload succeeds) and verified when the checks finished.",
+  ];
+  const conditional = [...conditions.flatMap((_, index) => [50 + index, 60 + index]), 66];
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    "## Reports\n" + reports.join("\n") + "\n\n## Owner decisions")
+    .replace("working | wait", "working | Inspect " + conditional.map((number) => `PR #${number}`).join(", "));
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toEqual(report.references);
+  expect(report.deliveries).toMatchObject([
+    { title: "PR #40 merged", source: repository + "/pull/40#verified" },
+    { title: "PR #41 merged" },
+    { title: "PR #42 merged" },
+  ]);
+  expect(report.references).toEqual(expect.arrayContaining(conditional.map((number) =>
+    ({ kind: "pull-request", number, state: "unknown" }))));
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 40, state: "merged" });
 });
 
 test("links inside code and negated draft creation do not establish forge facts", () => {

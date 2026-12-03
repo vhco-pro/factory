@@ -207,8 +207,10 @@ const completionReference = String.raw`(?:(?:PR|pull request) )?#\d+` + reportAn
 const completionList = completionReference + String.raw`(?:(?:, and |, | and )` + completionReference + String.raw`)*`;
 const groupOfCompletions = completionReference + String.raw`(?:, and |, | and )` + completionList;
 const mergeDestination = String.raw`(?: into [\w./-]+)?(?: after (?:the )?checks passed)?`;
-const conditionalWords = String.raw`(?:if|unless|when|once|provided)`;
+const conditionalWords = String.raw`(?:if|unless|when|once|provided|only after)`;
 const conditionalClaim = new RegExp(String.raw`\b` + conditionalWords + String.raw`\b`, "i");
+const conditionalOpening = new RegExp("^" + conditionalWords + String.raw`\b`, "i");
+const independentVerification = /^ and verified (?:when|once|only after) /i;
 const reportedMergeList = new RegExp(
   String.raw`^(?:the )?(?:owner|orchestrator)(?: then)? merged (` + completionList + ")" + mergeDestination +
     String.raw`(?=$|\.(?: |$)|; |, accepted | and accepted | on its [^,.]+ reviews and green CI(?:[,.]|$)|` +
@@ -346,6 +348,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
     let previousEvent: string | undefined;
     const completions = clauses.flatMap((raw) => {
       const clause = completionText(raw);
+      if (conditionalOpening.test(clause)) return [];
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly);
       return /^Correction:\s*/i.test(clause)
@@ -354,9 +357,13 @@ function recordedPullRequests(markdown: string, repository?: string) {
     });
     for (const raw of completions) {
       const clause = completionText(raw);
-      if (conditionalClaim.test(clause)) continue;
+      const activeMerge = reportedMergeList.exec(clause);
+      // An immediate temporal clause after a bare "verified" qualifies the verification.
+      const qualifiedClaim = activeMerge && independentVerification.test(clause.slice(activeMerge[0].length))
+        ? activeMerge[0] : clause;
+      if (conditionalClaim.test(qualifiedClaim)) continue;
       const references = [...clause.matchAll(/#(\d+)/g)].map((match) => match[1]);
-      const mergeList = reportedMergeList.exec(clause)?.[1] ?? reportedPassiveMergeList.exec(clause)?.[1];
+      const mergeList = activeMerge?.[1] ?? reportedPassiveMergeList.exec(clause)?.[1];
       const deliveryList = reportedDeliveryList.exec(clause)?.[1] ?? reportedPassiveDeliveryList.exec(clause)?.[1];
       const list = mergeList ?? deliveryList;
       const denial = groupedRetraction.exec(clause);
