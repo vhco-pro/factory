@@ -25,7 +25,9 @@ processes in a different, non-admin account while the trusted installation,
 state, keys, or sockets exist. The launcher checks its input paths and the
 owner-only dashboard settings. Make a separate clone of the upstream marketplace
 in an owner-only directory outside the checkout used by the orchestrator.
-Verify the upstream and the exact commit before installation. Use an absolute,
+Both catalogs are delivered on `refs/heads/main` of `michielvha/vh-adlc`.
+Verify the upstream and select an approved exact commit before installation.
+Use an absolute,
 physical path to your supported Bun executable, such as a selected Homebrew
 Cellar binary. An executable symlink is refused.
 
@@ -101,7 +103,8 @@ in Keychain Access and configure SSL trust. Firefox can use approved macOS
 roots or import the same certificate in its own certificate settings. Keep the
 key out of the browser and account trust store. When rotating the issuer, verify
 the new fingerprint, replace the protected files, remove the old trust entry,
-and restart. A hub run needs a restart before its leaf expires.
+and restart. Restart before either the leaf or its issuer reaches expiry.
+If the issuer expires first, renew and verify it before restarting.
 [Chromium local trust](https://chromium.googlesource.com/chromium/src/+/main/net/data/ssl/chrome_root_store/faq.md)
 [Firefox certificate authority setup](https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox)
 
@@ -110,7 +113,9 @@ repository="https://github.com/OWNER/REPOSITORY"
 "$dashboard" exec hub serve --workspace local --workstream mac --source 'Mac workstream' --store "$store_name" --repository "$repository"
 ```
 
-Use the repository from the Mac ledger URL at first launch and on restart.
+Use the repository URL prefix from the Mac ledger at first launch and on
+restart. Keep the GitHub owner and repository spelling exactly as it appears
+in that URL, including letter case.
 A store started without a repository needs a new store name for Markdown publication. Open the
 printed HTTPS URL and sign in as `owner` with that
 run's browser password. Keep the administrator secret for the owner terminal.
@@ -162,7 +167,10 @@ of `issue` or `pull-request`, and the observed `state`. Use `unknown` when a
 known item's check failed and an empty array when no items were checked. The
 command uses the supplied observations without contacting GitHub. Start the hub
 with `--repository` set to the same canonical repository URL for either Markdown mode.
-The publisher refuses a newly prepared Markdown report if that destination differs or is unset.
+Plain Markdown takes the repository spelling from the ledger URL.
+For checked observations, use that same spelling in the `repository` field.
+The publisher refuses a newly prepared Markdown report if the store's
+repository differs, including by letter case, or is unset.
 Earlier reports with no recorded repository can still link full matching GitHub URLs.
 If exact choice replies in the ledger name different channels, the dashboard
 shows each channel beside its reply. On its own indented line before the
@@ -256,12 +264,14 @@ same workspace and workstream before confirming another change. Add
 
 ### Verify the installed private dashboard
 
-On the Mac, use disposable home-directory fixtures. Install
-`typescript`, `@types/node`, `bun-types`, and `playwright-core@1.65.1` in
-a temporary dependency directory. Install the Playwright Chromium and Firefox
-builds there. Set the three paths below to those dependencies.
+On the Mac, use the local private dashboard fixture. The verifier seeds
+synthetic sessions, a delivery, choices and disposable pairings. A trusted
+HTTPS read of the Fresh report and populated queue verifies readiness.
+Create the temporary dependency and capture directory outside the checkout.
 
 ```sh
+qa=$(mktemp -d "${TMPDIR:-/private/tmp}/vh-workstream-qa.XXXXXX")
+npm --prefix "$qa" install --no-save typescript @types/node bun-types playwright-core@1.65.1
 export WORKSTREAM_VERIFY_TSC="$qa/node_modules/typescript/bin/tsc"
 export WORKSTREAM_VERIFY_TYPES="$qa/node_modules/@types"
 export WORKSTREAM_VERIFY_BUN_DECLARATION="$qa/node_modules/bun-types/index.d.ts"
@@ -272,7 +282,11 @@ bun tests/vh-adlc/workstream/verify.ts "$qa/node_modules/playwright-core/index.m
 
 The aggregate verifier snapshots the checked-in candidate through both
 marketplace catalogs, checks TypeScript and the launcher, builds the browser
-and CLI bundles, and runs local tests and browser journeys. It uses disposable
+and CLI bundles, and runs local tests and browser journeys. Record the
+candidate source commit and the synthetic marketplace commit separately.
+The harness stops its hubs and browsers, removes their disposable roots
+and keeps the captures in `$qa`. Preserve selected captures, then remove
+that disposable dependency directory. The fixture uses disposable
 browser profiles and explicit fixture-only certificate trust. Chromium runs the
 full Playwright build so the fixture can load its profile trust store. The verifier checks
 that no fixture connects to a real Claude session. Review the populated,
@@ -292,9 +306,12 @@ Record the separate Mac rehearsals after obtaining the required access.
   Confirm an exact report at the terminal and check that the open dashboard
   shows it.
 - Follow a disposable Claude Remote Control link from a signed-in browser and
-  a disposable Codex link through the Mac app prompt. Verify the intended chat
-  opens, then unpair it and confirm the old link fails. Inspect keyboard focus
-  and readability at 200 percent browser zoom.
+  a disposable Codex link through the Mac app prompt. In each of Chrome and
+  Firefox, select a different disposable Codex chat before clicking. Accept
+  the app prompt and copy the newly selected chat's link without changing
+  selection manually. Match the exact paired chat and verify neither chat
+  received a new reply. Unpair and confirm the old link fails. Inspect
+  keyboard focus and readability at 200 percent browser zoom.
 
 The automated checks simulate wake with a report that stays eligible and with a
 report that expires. While eligible, the next successful refresh restores the
