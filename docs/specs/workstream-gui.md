@@ -1297,6 +1297,7 @@ None.
 | 2026-12-03 | R-86 | implementation | `b01a94795626e670ef695195ceb2c0755a355df9` | gpt-6.2-sol | procedural | 4 met, 2 not met, 2 not verified |
 | 2026-12-03 | R-87 | spec | `f8a0558bd26b5723935cea7c655ca7787bc483cd` | gpt-6.2-sol | procedural | 2 blocking, 14 should-fix, 2 nit |
 | 2026-12-03 | R-88 | spec | `10fbee0070bd72cca7bdb6f43b846eac5664f2c7` | gpt-6.2-sol | procedural | 1 blocking, 13 should-fix, 0 nit |
+| 2026-12-03 | R-89 | spec | `7da55932696671be868dfb9ce0514d0fca5f02e8` | gpt-6.2-sol | procedural | 1 blocking, 12 should-fix, 1 nit |
 
 ### R-1
 
@@ -7665,6 +7666,106 @@ SEVERITY: should-fix
 WHERE: Test Plan > AC-01 and installed dashboard verification, Tasks > T14 through T17.
 EVIDENCE: The revised plan now requests before and after captures at the same viewport with the same report. It omits matching themes, after captures for each changed state, and fixed-commit links in the PR. The pinned frontend testing convention requires all three. Local captures alone could satisfy the written plan and leave no durable visual record for the reviewer.
 PROPOSAL: Specify the base and head commits, matching fixture, viewport and theme, and after captures for changed states. Require the PR to link the fixed-commit images and identify any changed state left uncaptured.
+
+### R-89
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Frontmatter > status_description, Context > Owner summary, Design > Preparation and publishing > legacy reply declarations and sending, AC-03, Test Plan > AC-03 and Focused dashboard regressions, Tasks > T90.
+EVIDENCE: The revision promises to preserve valid legacy inline replies and to block sending when any explicit declaration is malformed. The new list of field boundaries omits declarations immediately after unpunctuated choice prose. A read-only probe of `decisionChoices` at the target retained `Reply in "Worker": "ship it".` after `A: Deploy using the approved procedure`, consistent with `decision-choices.ts:11-14,40-66`. The proof checks inline and indented cases without fixing the inline boundary. An implementation can disregard a malformed declaration at a previously supported position and still pass that proof.
+PROPOSAL: Specify how old inline positions are recognized for both complete and malformed fields. Use the same previously supported position in a positive control and in a malformed-sibling case that blocks the other choice at both the UI and endpoint.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary, Scope > legacy reader and direct sends, Design > Preparation and publishing > legacy sending, AC-03, Test Plan > AC-03, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: The revision keeps valid legacy sends and adds a question-wide refusal. Scope says the existing reader continues independently and lists direct chat sends among the exclusions, while `plugins/vh-adlc/scripts/workstream/README.md:407-412` still promises Send reply for any exact choice routed to the configured session. T90 covers implementation and tests but leaves the operator instructions out.
+PROPOSAL: State in Scope that the send exclusion applies to the private hub and that the legacy reader changes. Update the operator guide to describe the conditions for a valid send and when the owner should open the native chat.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > preparation selection and final authorization, Test Plan > AC-02, AC-04, AC-05 and Focused dashboard regressions, Tasks > T91.
+EVIDENCE: The revised AC-02 row asks for a `skipped/disabled` record when the selected file is absent or disabled at entry in routine and requested preparation. Design at lines 352-355 and `orchestrate.md:156-166` require orchestration to omit the invocation in that case, and the AC-04 row checks that omission. The same proof can be read as checking the orchestration entry point or calling the preparer directly.
+PROPOSAL: Require zero invocations for an initially absent or disabled selection in both orchestration paths. Separately invoke the CLI in routine and requested modes to verify `skipped/disabled` at entry and `refused/disabled` if the selection disappears after staging.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > store setup, Scope > named store, Design > Runtime, trust and installation > state directory, Design > Browser and owner API > store names and binding, AC-08, Test Plan > AC-05 and AC-08, Tasks > T95, workstream README > Configure trusted HTTPS and start the hub.
+EVIDENCE: The spec accepts uppercase and lowercase store names and promises that a fresh name opens an empty store. `hub-server.ts:15-19` appends the spelling directly to `stores-v2`. On the review Mac, two scratch paths differing only in case resolved to the same inode. With matching binding fields, a supposedly fresh case variant can reopen the existing report and receipts. The plan tests repository URL casing but omits store-name casing.
+PROPOSAL: Define store-name identity on case-insensitive volumes and explain how an owner selects a genuinely fresh name. Verify the behavior for a case-only variant on macOS and preserve access to existing names during rollback.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > pending first-start proof, Design > Runtime, trust and installation > trusted runtime, AC-05, Test Plan > installed dashboard verification, Tasks > T17 and T95, workstream README > Install from a selected marketplace commit and Verify the installed private dashboard.
+EVIDENCE: The revised guide tells a disposable owner to follow the installation steps, which suggest a physical Homebrew Cellar binary. `launch.sh:31-48,83-86` requires the binary and every ancestor to belong to root or the account running the launcher. On the review Mac, the primary account owns `/opt/homebrew` and `/opt/homebrew/Cellar`, so that documented choice fails from a different owner UID even when the binary path has no symlink.
+PROPOSAL: Document how the disposable owner obtains a verified runtime in a path that satisfies the ownership checks. Include that path in the first-start rehearsal.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > HTTPS lifetime, Design > Browser and owner API > certificate validity, Design > Dashboard and native links > failed refresh, AC-05, Test Plan > AC-05 and Focused dashboard regressions, Tasks > T93, workstream README > Configure trusted HTTPS and start the hub.
+EVIDENCE: The revision tells the owner to restart before the earlier cutoff, while Design permits a leaf to expire even earlier. The launch output at `cli.ts:127-131` supplies the URL and credentials but gives no expiry, and the README shows how to inspect the issuer fingerprint only. The new proof checks the issued certificate internally without checking how the owner learns its actual cutoff.
+PROPOSAL: Give the owner a documented way to read the actual leaf expiry before a connection fails. Verify that value against the served certificate in the short-lived issuer case.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > dated deliveries and corrections, AC-01 and AC-09, Test Plan > AC-01, AC-09 and Focused dashboard regressions, Tasks > T89 and T92.
+EVIDENCE: The revision makes a validated evidence URL, including its anchor, an event selector. The AC-01 proof distinguishes two days using a date selector. The same-day proof distinguishes explicit order and an unresolved tie. Neither proof requires the adapter to distinguish two same-day events of the same kind for one PR by their evidence anchors. An adapter that strips anchors or ignores the URL selector can pass both proofs.
+PROPOSAL: In both Markdown modes, use two same-day events of the same kind with distinct validated anchors. Correct one by its exact evidence URL and verify that the other event and its evidence survive. Include an unmatched selector that leaves both events intact.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > effective clock, attempt deadline and atomic publication, AC-02, Test Plan > AC-02, Tasks > T8, T9, T12 and T13.
+EVIDENCE: Design at lines 618-629 requires refusal if expiry occurs before commit. The proof holds submission past the deadline and does not distinguish the final authorization check from durable SQLite commit. `hub-store.ts:285-300` samples time before saving the report and inserting the receipt. A pause after the sample can put those writes and the commit on the other side of the deadline.
+PROPOSAL: Define which point inside the ordered transaction decides eligibility. Exercise pauses on either side of that point and require a consistent report and receipt outcome.
+
+FINDING: F-09
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Dashboard and native links > uncertain pairing recovery, AC-03 and AC-06, Test Plan > AC-03 and AC-06, Tasks > T19 and T25, workstream README > Pair a question.
+EVIDENCE: The guide tells an owner to inspect the pairing with `hub status --question` after an uncertain result. The command inspects the active grant and current revision, and `hub-store.ts:370-380` refuses after expiry or replacement. The proof drops responses while the affected question remains inspectable. It leaves the operator without a defined outcome when the inspection itself refuses.
+PROPOSAL: Document that status can recover only an eligible current pairing. Specify the result and owner action if the report expires or is replaced before lookup, and exercise that path without repeating the mutation.
+
+FINDING: F-10
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Scope > local verification, Test Plan > installed dashboard verification, Tasks > T16, T17 and T95, repository README and AGENTS.md, workstream README > Verify the installed private dashboard and Prototype reader.
+EVIDENCE: The revised nested guide adds an aggregate verifier and cleanup directions. Neither repository entry point leads to that guide. The aggregate command tears down its browser fixture, and the separately documented demo opens the legacy reader. The pinned `conventions/frontend-testing.md:26-36,42-54` requires discoverable bootstrap, seed, run, verification and cleanup steps for an owned development fixture.
+PROPOSAL: Ask the owner to include the repository entry-point updates. Link them to a repeatable procedure for opening a seeded private hub, exercising it and cleaning up its disposable state.
+
+FINDING: F-11
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > terminal and machine output, Test Plan > AC-02, Tasks > T94, workstream README > Prepare and publish a report.
+EVIDENCE: The revision defines four labelled terminal outcomes and keeps stdout as JSON. It still allows a text-only human renderer without a documented presentation mode. The pinned `conventions/terminal-output.md:20-41,69-85` calls for the shared status vocabulary and verification of the supported presentation modes. Plain output can carry those status symbols without styling or cursor controls.
+PROPOSAL: Specify the human status markers or documented text alternative for the four outcomes. Assert the selected presentation in the PTY proof while preserving the machine records and exit codes.
+
+FINDING: F-12
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan > AC-01 and installed dashboard verification, Tasks > T14 through T17 and T95, workstream README > Verify the installed private dashboard.
+EVIDENCE: The revision requires paired base and head captures, a fixed local revision and fixed-commit links in a later PR. The pinned `conventions/frontend-testing.md:190-211` also requires a synthetic capture absent from the source commits to use the retained `refs/pr-visuals/<number>` ref. A local revision alone gives a PR reader no retrievable artifact.
+PROPOSAL: Name the local capture output and the durable location to use when PR delivery is authorized. Include both sides and each changed state, and link their fixed commits from the PR.
+
+FINDING: F-13
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Context > Owner summary and Background, Design > Preparation and publishing > fallback states and dated deliveries, AC-01 and AC-09, Test Plan > AC-01, AC-09 and Focused dashboard regressions, Tasks > T89 and T92.
+EVIDENCE: Background records one delayed decision and gives no measured frequency or duration. The proposed milestone also reconstructs historical corrections, conditions and evidence from free text. `markdown-ledger.ts` already spans 866 lines and `hub-report.test.ts` spans 2,225. The latest revision adds date and evidence selectors even though progress, current questions, native handoffs and checked GitHub states can all come from the typed report and supplied observations.
+PROPOSAL: Ask whether the pilot needs to reconstruct delivery history from informal corrections. The smaller option is to keep ambiguous ledger text visible and use explicitly structured delivery records and checked observations for the queue's facts.
+
+FINDING: F-14
+KIND: factual
+SEVERITY: nit
+WHERE: Frontmatter > branch, Scope > selected branch.
+EVIDENCE: The document records the owner's choice of `prototype/workstream-page`. The pinned `conventions/delivery.md:99-106` calls for a conventional feature branch prefix. The document gives the existing branch choice but leaves its exception to that naming rule implicit.
+PROPOSAL: Record the owner's branch choice as an exception for the branch that already carries the feature's review history.
 
 ## Sources
 
