@@ -1028,6 +1028,7 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [x] T80 `plugins/vh-adlc/scripts/workstream/{hub-publisher,ledger}.ts`, `tests/vh-adlc/workstream/hub-cli.test.ts` - Retain a known field in the owner CLI's versioned invalid-report refusal. Verify the field and the published report and receipt state through its terminal entry point (R-77 F-03, AC-02).
       Evidence: The original terminal publisher omitted the field from local and socket refusals. All 36 focused terminal, server and store tests passed on the feature branch. The overlong reply returned exit 2 with `questions.0.options.0.reply` without terminal output, a preview, an attempt or a socket request. Malformed JSON stayed generic, and structured hub refusals retained valid field paths and the flushed attempt's IDs.
+- [ ] T81 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Apply the same provisional qualifiers to delivery and State claims. Retain coordinated completed checks, and refuse statements with any pending check. Test both Markdown inputs (R-78 F-01 through F-03, AC-01, AC-09).
 
 ## Open Questions
 
