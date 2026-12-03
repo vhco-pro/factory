@@ -242,13 +242,19 @@ macTest("publication reports the invalid field and the HTTPS view keeps the prio
         ["deliveries.1.id", { ...report, deliveries: [delivery, delivery] }],
         ["historyCoverage", { ...report, historyCoverage: "incomplete" }],
         ["historyRange", { ...report, historyCoverage: "partial", historyRange: { start: checkedAt } }],
+        ["report", { ...report, historyCoverge: "private-fixture-key-value" }],
+        ["deliveries.0", { ...report, deliveries: [{ ...delivery, recordedPrecison: "private-fixture-key-value" }] }],
         ["sessions.1.id", { ...report, sessions: [session, session] }],
         ["sessions.0.reference", { ...report, references: [{ kind: "issue", number: 12, state: "closed" }],
           sessions: [{ ...session, reference: { kind: "issue", number: 12, state: "open" } }] }],
       ] as const) {
         const rejected = await publish(target, field, invalid);
         expect(rejected.status).toBe(422);
-        const { reason, field: rejectedField } = await rejected.json();
+        const errorBody = await rejected.text();
+        expect(errorBody).not.toContain("historyCoverge");
+        expect(errorBody).not.toContain("recordedPrecison");
+        expect(errorBody).not.toContain("private-fixture-key-value");
+        const { reason, field: rejectedField } = JSON.parse(errorBody);
         refusals.push({ reason, field: rejectedField });
         expect(await view()).toEqual(original);
         expect((await receipt(field)).status).toBe(404);
@@ -261,6 +267,8 @@ macTest("publication reports the invalid field and the HTTPS view keeps the prio
         { reason: "invalid_report", field: "deliveries.1.id" },
         { reason: "invalid_report", field: "historyCoverage" },
         { reason: "invalid_report", field: "historyRange" },
+        { reason: "invalid_report", field: "report" },
+        { reason: "invalid_report", field: "deliveries.0" },
         { reason: "invalid_report", field: "sessions.1.id" },
         { reason: "invalid_report", field: "sessions.0.reference" },
       ]);

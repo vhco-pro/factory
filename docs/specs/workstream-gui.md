@@ -989,6 +989,10 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [x] T74 `plugins/vh-adlc/scripts/workstream/ledger.ts`, `tests/vh-adlc/workstream/{hub-report,hub-server,hub-store}.test.ts` - Give typed report errors a field when the input identifies the field. Check malformed delivery time, duplicate IDs and invalid history coverage without modifying the current report, revision or receipts (R-74 F-03, AC-02).
       Evidence: The original endpoint returned the generic field for all three examples. On the dashboard branch, 132 report, Markdown, server and store tests passed. The owner endpoint returned exact delivery time, duplicate ID and coverage fields while preserving prior report and receipt bytes. Refused events had no receipt, and the same attempt accepted valid input. The field matrix covers known report fields and the tests retain the specified `historyRange` response for malformed bounds.
+- [ ] T75 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Keep an independently verified factual merge and leave States qualified by a pending or rehearsal-only clause unknown. Test both Markdown modes (R-75 F-01 and F-02, AC-01, AC-09).
+
+- [x] T76 `tests/vh-adlc/workstream/hub-server.test.ts` - Check the owner endpoint's response and publication state for unsupported keys at the top level and in a delivery (R-75 F-03, AC-02).
+      Evidence: The focused owner-socket regression passed with 84 assertions. Unsupported top-level and nested keys were refused with `report` and `deliveries.0` respectively. The response used the nearest known schema field and did not echo the arbitrary key or value. Both attempts left the exact prior report, revision and receipt bytes in place, with no new receipt. This tests the existing response behavior. At `19d6b8c7`, all 167 installed tests and both pinned browser journeys passed. Both read-only preparation modes still returned 20 live Mac sessions, five archived, two open questions and nine deliveries.
 
 ## Open Questions
 
