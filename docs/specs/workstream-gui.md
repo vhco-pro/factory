@@ -957,6 +957,11 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [x] T69 `plugins/vh-adlc/scripts/workstream/decision-choices.ts`, `tests/vh-adlc/workstream/{hub-report,reader}.test.ts` - Keep every distinct standalone reply and destination in the recorded order, and refuse legacy sends for ambiguous answers before the sender runs (AC-03).
       Evidence: The scratch regressions reproduced dropped destinations in both Markdown inputs and the legacy HTTP reader. After the fix, all 105 report and reader tests passed on the feature branch. The first distinct reply still fills an unanswered recommendation. The reader refused mixed destinations and duplicate exact strings before calling the sender and accepted the unambiguous control.
+- [ ] T70 `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Retain explicitly ordered same-day deliveries and sequenced merge statements. Keep conditional states unknown without a checked observation. Test both Markdown paths (R-73 F-01 through F-03, AC-01, AC-09).
+
+- [ ] T71 `plugins/vh-adlc/scripts/workstream/{ledger,hub-report,hub-store}.ts`, `tests/vh-adlc/workstream/hub-store.test.ts` - Normalize valid report session-check offsets, preserve legacy ledger inputs, and identify the duplicate ID or contradictory session reference without changing publication state (R-73 F-04 and F-05, AC-02, AC-09).
+
+- [ ] T72 `tests/vh-adlc/workstream/fixtures/hub-browser.mjs` - Reach the retired port with a trusted IP identity in both browsers before requiring the same listener to reject the retired DNS name at TLS (R-73 F-06, AC-05).
 
 ## Open Questions
 
