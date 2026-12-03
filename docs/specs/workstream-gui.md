@@ -1240,6 +1240,7 @@ None.
 | 2026-12-03 | R-85 | implementation | `f435ab3e0a6bc73bbfe1e79c5a59acb5722919ef` | gpt-6.2-sol | procedural | 4 met, 2 not met, 2 not verified |
 | 2026-12-03 | R-86 | implementation | `b01a94795626e670ef695195ceb2c0755a355df9` | gpt-6.2-sol | procedural | 4 met, 2 not met, 2 not verified |
 | 2026-12-03 | R-87 | spec | `f8a0558bd26b5723935cea7c655ca7787bc483cd` | gpt-6.2-sol | procedural | 2 blocking, 14 should-fix, 2 nit |
+| 2026-12-03 | R-88 | spec | `10fbee0070bd72cca7bdb6f43b846eac5664f2c7` | gpt-6.2-sol | procedural | 1 blocking, 13 should-fix, 0 nit |
 
 ### R-1
 
@@ -7508,6 +7509,106 @@ SEVERITY: nit
 WHERE: Frontmatter > branch.
 EVIDENCE: The branch is `prototype/workstream-page`. The pinned feature delivery convention calls for a feature branch named with a conventional type and the feature slug. The recorded branch already carries this feature's review history.
 PROPOSAL: Record the owner-approved exception for the existing branch if one exists, so the document and the delivery convention agree on its treatment.
+
+### R-88
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Context > Owner summary, Design > Preparation and publishing > choice validation and legacy sending, AC-03, Test Plan > AC-03 and Focused dashboard regressions, Tasks > T90.
+EVIDENCE: The summary requires every recorded reply to name the configured chat. The new design checks only recognized reply fields. In a read-only parser probe, `Reply in "": "wait"` stayed in choice B's description while a valid reply in choice A made `Worker` the common channel. `decision-choices.ts:11-14` and `markdown-ledger.ts:159-180` omit the empty destination before validation. An implementation could satisfy the new length checks and still let the HTTP endpoint queue a reply for a question whose recorded destination is invalid.
+PROPOSAL: Identify explicit reply declarations before validating their text and destination. Treat a malformed declaration outside quoted examples as grounds to disable the whole question, and verify that the UI and endpoint both refuse the otherwise eligible choice.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > HTTPS lifetime, Design > Browser and owner API > certificate validity, Design > Dashboard and native links > failed refresh, AC-03 and AC-05, Test Plan > AC-03 and Focused dashboard regressions, Tasks > T93, workstream README > Configure trusted HTTPS and start the hub.
+EVIDENCE: The revised summary gives the leaf a one-day lifetime, Design promises an earlier issuer cutoff when applicable, and the proof conditionally tells the implementer to shorten the leaf. `hub-server.ts:82-110` issues a one-day leaf regardless of the issuer's remaining validity. T93 names tests and documentation only, and the operator guide at lines 98-104 still tells the owner to restart before leaf expiry.
+PROPOSAL: Put the certificate lifetime rule in Design and the operator guide, with any issuance change named in Tasks. In both supported browsers, establish a successful connection before the issuer cutoff and force a full handshake after it while administration confirms the same report is still eligible.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > repository binding, Design > Browser and owner API > store binding, Design > Preparation and publishing > Markdown inputs and referenceRepository, AC-05, AC-08 and AC-09, Test Plan > AC-05, AC-09 and Focused dashboard regressions, workstream README > Configure trusted HTTPS and start the hub and Prepare and publish a report.
+EVIDENCE: The new proof says to vary repository casing at startup and preparation and require refusal. In a read-only probe, plain Markdown preparation retained `https://github.com/example/Project` from the ledger URL, while observation preparation refused when the supplied repository was `https://github.com/example/project`. Plain preparation has only the ledger URL as its repository input at `markdown-ledger.ts:799-834`. The publisher and hub compare the resulting field against the store at `hub-publisher.ts:273-275` and `hub-store.ts:282-283`.
+PROPOSAL: Require refusal on reopening a store with different casing and on preparing observations whose repository differs from the ledger URL. For plain Markdown, require exact casing in the prepared report and verify that a case-only mismatch fails at publication before preview or state change. Document the spelling rule where the owner copies the URL.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > preparation, Scope > ordinary orchestration, Design > Preparation and publishing > freshness and stale-session stop, AC-04 and AC-09, Test Plan > AC-04, AC-09 and Focused dashboard regressions, Tasks > T7, T21 and T91.
+EVIDENCE: The revised design names operator confirmation that the active session is older. `orchestrate.md:120,204-215` also requires an immediate stop when context reports `plugin.stale: true`, without waiting for confirmation. Its Codex rule applies to any operator-confirmed difference from the installed version in that profile. The new proof says a Claude context with a confirmed stale version stops, which leaves the automatic Claude path untested.
+PROPOSAL: State both stop triggers and retain the distinction between an unavailable comparison and a confirmed mismatch. Verify that `plugin.stale: true` stops a Claude pass before any write without an operator confirmation, and that both stale paths prevent preparation.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > opt-in selection, final authorization and command outcomes, Test Plan > AC-02, AC-05 and Focused dashboard regressions, Tasks > T91.
+EVIDENCE: The revised contract promises the initial skip for an absent selection and the final refusal when a previously valid selection disappears. The focused proof exercises initial skip, final disable and binding change. AC-05 tries a missing path but checks only the absence of a completed bundle. Neither proof requires the exact result for a record deleted before final authorization. `hub-transfer.ts:154-184` also distinguishes an absent file from an unreadable or unsafe selection.
+PROPOSAL: Exercise absence both before staging and at final authorization, using the exact records, exit codes and cleanup promised in Design. Specify and prove the refusal for an unreadable, malformed or unsafe replacement so operators can distinguish it from a deliberate disable.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > fallback states and dated deliveries, AC-01 and AC-09, Test Plan > AC-01, AC-09 and Focused dashboard regressions, Tasks > T89 and T92.
+EVIDENCE: The revision says that a confirmed correction retracts only its named event. Its proof distinguishes a merge from a delivery and distinguishes two PRs. It never gives one PR two dated completions of the same kind and a correction that identifies only one. `markdown-ledger.ts:683-684` looks up a correction by event kind and PR number. That can suppress both earlier records while passing the stated examples.
+PROPOSAL: Define how the preparer identifies the event when one PR has multiple completions of the same kind, including when a follow-up is ambiguous. Verify in both Markdown modes that a correction naming one dated event preserves the other event and its evidence.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > standalone replies and choice fields, Design > Dashboard and native links > answer-channel labels, AC-03, Test Plan > AC-03 and Focused dashboard regressions, Tasks > T90.
+EVIDENCE: The new proof asks for the visible `Answer channel not recorded` label in a legacy HTTP fixture. The legacy renderer at `dashboard.ts:177-185` shows an explicit channel when present and has no corresponding missing-channel label. The private hub renderer at `dashboard.ts:606-609` shows the label only in its per-choice layout. T90 covers parser and endpoint files and omits the renderer.
+PROPOSAL: Say which reader shows the label and when, including whether it appears for a reply whose text cannot be shown. Name the affected renderer and verify the label, readable choices and absence of disallowed controls in a rendered fixture.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > qualified facts and dated deliveries, Test Plan > AC-01, AC-09 and Focused dashboard regressions, Tasks > T89 and T92.
+EVIDENCE: The added free-text proof sits outside the criterion table and leaves the leading condition, trailing condition and question unnamed. The pinned feature-document standard requires must-pass and must-fail examples in the proof row. `internal/doc/doc.go:387-412,487-501` reads the table independently of the bullets below it. A reviewer can record a complete table without finding exact inputs or expected results for these new parser rules.
+PROPOSAL: Put literal conditional and question examples in the affected proof rows, with the expected state and delivery for each clause. Include an independent factual sibling and the checked-observation control.
+
+FINDING: F-09
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > verification state, AC-05, Test Plan > AC-05 and installed dashboard verification, Tasks > T17, T87, T88, T91 and T93.
+EVIDENCE: The updated summary lists native handoffs and first start as the remaining direct proofs. T17 records the trusted-input and private-state denials at `70baa19c` and the distinct-UID Markdown transfer at `dfa94c33`. T88 describes a later single-UID check at `b01a9479`. The revised plan changes transfer authorization and certificate behavior, and the tracking issue calls for repeating the account checks against the exact current candidate. [Tracking issue #259](https://github.com/michielvha/vh-adlc/issues/259)
+PROPOSAL: List the account rehearsal on the final candidate among the pending checks. Keep the two historical rehearsals tied to the account boundaries and transfer modes each one exercised.
+
+FINDING: F-10
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > native handoff proof, Design > Dashboard and native links > Codex handoff, AC-03, Test Plan > AC-03 and installed dashboard verification, Tasks > T19, workstream README > Verify the installed private dashboard.
+EVIDENCE: The revised native proof checks the selected chat after the app prompt and compares its copied link against the pairing. The setup already opens the intended chat to obtain that link. The proof can pass if the app merely comes to the foreground with that chat already selected, especially on the second browser run.
+PROPOSAL: Select a different disposable chat before clicking from each browser. Verify that the app switches to the paired chat after the prompt and that the newly selected chat's copied link matches the approved destination.
+
+FINDING: F-11
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > terminal and machine output, Test Plan > AC-02, AC-05 and Focused dashboard regressions, Tasks > T12, T13 and T94, workstream README > Prepare and publish a report.
+EVIDENCE: The new terminal proof checks a visible result and JSON at normal size and after resize. It can pass for bare JSON echoed to the terminal or for output that appears only after submission. The pinned terminal output standard requires a labelled human outcome, plain output where applicable, and cancellation and resize coverage. The separate cancellation check does not require the terminal to show the refusal with stdout redirected.
+PROPOSAL: Define the human-readable terminal outcome and its plain presentation. Verify it for cancellation before submission, commitment, definite refusal and an uncertain result, with stdout redirected and the machine records unchanged.
+
+FINDING: F-12
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Scope > local verification, Test Plan > installed dashboard verification, Tasks > T16 and T17, repository README and AGENTS.md, workstream README > Verify the installed private dashboard.
+EVIDENCE: The revised verification procedure still starts with dependencies under `$qa` and runs short-lived fixtures. The pinned frontend testing convention requires the repository README and agent instructions to lead to bootstrap, seed, run, verify and cleanup commands. Neither repository entry point names this dashboard fixture. The nested guide's prototype demo starts the older reader and leaves the private dashboard's owned development fixture undefined.
+PROPOSAL: Ask the owner to include the repository entry-point updates in scope. Link both entry points to reproducible setup, seed, run, verification and cleanup instructions for a disposable private dashboard.
+
+FINDING: F-13
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Runtime, trust and installation > marketplace payload, Test Plan > installed dashboard verification, Tasks > T16 and T17, workstream README > Install from a selected marketplace commit and Verify the installed private dashboard.
+EVIDENCE: The revised plan identifies the two manifests and asks for installation from an exact selected revision. The aggregate verifier archives that revision, creates a new fixture commit and installs both catalogs from the fixture commit. It builds and runs the browser journeys from the last selected install at `verify.ts:35-66`. The plan still leaves unclear what proves the protected upstream installation and which published Git ref makes the payload available to owners.
+PROPOSAL: Name the publication path for both manifests and the pre-merge check that reproduces the owner installation. Specify what must execute from each installed payload and record the real source revision separately from the synthetic fixture commit.
+
+FINDING: F-14
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan > AC-01 and installed dashboard verification, Tasks > T14 through T17.
+EVIDENCE: The revised plan now requests before and after captures at the same viewport with the same report. It omits matching themes, after captures for each changed state, and fixed-commit links in the PR. The pinned frontend testing convention requires all three. Local captures alone could satisfy the written plan and leave no durable visual record for the reviewer.
+PROPOSAL: Specify the base and head commits, matching fixture, viewport and theme, and after captures for changed states. Require the PR to link the fixed-commit images and identify any changed state left uncaptured.
 
 ## Sources
 
