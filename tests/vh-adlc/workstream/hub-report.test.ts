@@ -1500,6 +1500,13 @@ test.each([
   ["subject to confirmation", "PR #42 is open subject to confirmation.", "unknown"],
   ["subject to verification", "PR #42 is open after CI passed, subject to verification.", "unknown"],
   ["parenthesized unchecked report", "PR #42 is open (reported, not checked).", "unknown"],
+  ["uncertain annotation with a note", "PR #42 is open (unverified, see notes).", "unknown"],
+  ["uncertainty after a note", "PR #42 is open (see notes; unconfirmed).", "unknown"],
+  ["sentence within a note", "PR #42 is open (see notes. Unconfirmed).", "unknown"],
+  ["state wording within a note", "PR #42 is open (unverified, PR #43 is closed).", "unknown"],
+  ["negated annotation", "PR #42 is open (not an unverified claim, see notes).", "open"],
+  ["unrelated annotation", "PR #42 is open (see the unverified report for PR #43).", "open"],
+  ["quoted annotation", 'PR #42 is open (the notes said "unverified").', "open"],
   ["bare unverified report", "PR #42 is open, reported but not yet verified.", "unknown"],
   ["shared unchecked report", "PR #42 is open and PR #43 is closed (reported, not checked).", "unknown"],
   ["separate unchecked report", "PR #42 is open, but PR #43 is closed (reported, not checked).", "open"],
@@ -1962,6 +1969,17 @@ test.each([
   ]),
   ["unverified correction before semicolon", "Correction: it was never merged (unverified); PR #42 is open.", true],
   ["unconfirmed correction before conjunction", "Correction: it was never merged (unconfirmed) and PR #42 is open.", true],
+  ...["unverified, see notes", "see notes, unconfirmed", "not yet verified; see notes", "status: unchecked", "unverified. See notes.",
+    "unsubstantiated — see notes", "see notes – not confirmed", "unverified - see notes"].flatMap<[string, string, boolean, boolean?]>((annotation) => [
+    [`same-entry annotated correction: ${annotation}`, `Correction: it was never merged (${annotation}).`, true],
+    [`later annotated correction: ${annotation}`, `Correction: PR #42 was never merged (${annotation}).`, true, true],
+  ]),
+  ["negated uncertainty with notes", "Correction: PR #42 was never merged (not an unverified claim, see notes).", false, true],
+  ["unrelated uncertainty with notes", "Correction: PR #42 was never merged (see the unverified report for PR #43).", false, true],
+  ["quoted uncertainty with notes", 'Correction: PR #42 was never merged (the notes said "unverified", now checked).', false, true],
+  ["unrelated uncertainty after the correction", "Correction: it was never merged; PR #43 was merged (unverified, see notes).", false],
+  ["completion wording within a note", "Correction: it was never merged (unverified, PR #43 was merged).", true],
+  ["confirmed annotation", "Correction: PR #42 was never merged (verified, see notes).", false, true],
   ["unsubstantiated correction label", "Unsubstantiated claim, PR #42 was never merged.", true, true],
   ["unchecked correction annotation", "(unchecked), PR #42 was never merged.", true, true],
   ["quoted correction", 'The note quotes "Correction: it was never merged (reported, not checked)."', true],
@@ -1984,6 +2002,7 @@ test.each([
   const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
   expect(report.deliveries.filter(({ id }: { id: string }) => id === "pr-42")).toMatchObject(keepsMerge
     ? [{ title: "PR #42 merged", source: url }] : []);
+  expect(report.deliveries.some(({ id }: { id: string }) => id === "pr-43")).toBe(false);
   expect(report.references).toContainEqual({ kind: "pull-request", number: 42, state: keepsMerge ? "merged" : "unknown" });
   expect(observed.deliveries).toEqual(report.deliveries);
   expect(observed.references).toEqual(report.references);
