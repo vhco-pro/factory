@@ -1162,6 +1162,7 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [x] T67 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Apply simulation follow-ups to the right event, retain a merge followed by completed work, exclude links in code and nonexistent drafts from inferred facts, and skip duplicate standalone replies before choosing a distinct destination (AC-01, AC-03, AC-09).
       Evidence: The three focused regressions failed before repair and all 99 report tests passed afterward. Controls cover an independently recorded merge, an unrelated question's Source link, a genuine Markdown link and a checked state.
+      Evidence: The installed candidate at `ef4b515b` passed 159 tests, strict TypeScript, both marketplace installs and builds, and Chromium desktop and Firefox phone with certificate validation enabled. The account and native handoff paths exercised in the earlier rehearsals were byte-identical across the final parser changes. R-71 reviewed `5b8cc285`; T67 fixes its recorded examples. The next lifecycle step is a spec decision about the deferred physical sleep proof before the feature can complete.
 
 ## Open Questions
 
