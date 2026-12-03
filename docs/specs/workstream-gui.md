@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: draft
 status_description: "The Mac dashboard is in installed verification and independent implementation review under the accepted plan."
 branch: prototype/workstream-page
 issue: https://github.com/michielvha/vh-adlc/issues/259
