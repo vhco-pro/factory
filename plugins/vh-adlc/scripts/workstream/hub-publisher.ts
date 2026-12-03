@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { adminHostname, defaultSettingsDir, requireInstalledDashboard, scopedPath } from "./hub-server";
 import { defaultMaxAgeMs } from "./hub-store";
 import { checkHubDirectory, checkHubEntry, parsePrepared } from "./hub-transfer";
-import { maxHubReportBytes, queueFactsVersion } from "./ledger";
+import { isReportFieldPath, maxHubReportBytes, queueFactsVersion, ReportFieldError } from "./ledger";
 import { isNativeChatProvider, nativeChatUrl, pairingProtocol } from "./native-chat";
 
 const ownerCommands = ["activate", "withdraw", "publish", "receipt", "pair", "unpair", "status"] as const;
@@ -20,7 +20,7 @@ export function isOwnerCommand(command: string): command is OwnerCommand {
 }
 
 class Refused extends Error {
-  constructor(public readonly reason: string, public readonly possibleSend = false) { super(reason); }
+  constructor(public readonly reason: string, public readonly possibleSend = false, public readonly field?: unknown) { super(reason); }
 }
 
 class Uncertain extends Error {}
@@ -53,7 +53,8 @@ function parseResponse(raw: Buffer) {
   } catch { throw new Refused("transport_unavailable", true); }
   if (status === 200) return reply;
   if (status >= 400 && status < 500 && typeof reply.reason === "string" && remoteReasons.has(reply.reason)) {
-    throw new Refused(reply.reason);
+    const field = status === 422 && reply.reason === "invalid_report" ? reply.field : undefined;
+    throw new Refused(reply.reason, false, field);
   }
   throw new Refused("transport_unavailable", true);
 }
@@ -147,7 +148,10 @@ async function preparedFromStdin() {
     }
     input += decoder.decode();
     return { input, report: parsePrepared(input) };
-  } catch { throw new Refused("invalid_report"); }
+  } catch (error) {
+    if (error instanceof ReportFieldError) throw error;
+    throw new Refused("invalid_report");
+  }
 }
 
 function requiredId(data: Reply, key: string, failureReason = "state_unavailable") {
@@ -348,7 +352,9 @@ export async function runOwner(command: OwnerCommand, args: string[], fixture?: 
       emit(command, "unconfirmed", sentIds ?? recoveryIds);
       process.exitCode = 3;
     } else {
-      emit(command, "refused", { ...sentIds, reason: error instanceof Refused ? error.reason : "invalid_report" });
+      const field = error instanceof Refused || error instanceof ReportFieldError ? error.field : undefined;
+      emit(command, "refused", { ...sentIds, reason: error instanceof Refused ? error.reason : "invalid_report",
+        ...(isReportFieldPath(field) ? { field } : {}) });
       process.exitCode = 2;
     }
   } finally { if (terminal !== undefined) closeSync(terminal); }

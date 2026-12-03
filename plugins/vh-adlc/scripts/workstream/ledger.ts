@@ -48,9 +48,7 @@ function requireFields(value: unknown, fields: string[], label: string, optional
   if (missing) throw fieldError(message, reportProperty(reportField, missing));
   const unsupported = Object.keys(value).find((key) => !fields.includes(key) && !optional.includes(key));
   if (unsupported !== undefined) {
-    const safeSegment = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(unsupported) &&
-      unsupported !== "prototype" && !Object.hasOwn(Object.prototype, unsupported);
-    throw fieldError(message, safeSegment ? reportProperty(reportField, unsupported) : reportField);
+    throw fieldError(message, safeReportFieldName(unsupported) ? reportProperty(reportField, unsupported) : reportField);
   }
   return value as Record<string, unknown>;
 }
@@ -186,6 +184,17 @@ export class ReportFieldError extends Error {
 
 export class HistoryRangeError extends ReportFieldError {
   constructor() { super("historyRange", "Invalid historyRange"); }
+}
+
+function safeReportFieldName(value: string) {
+  return /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value) && value !== "prototype" && !Object.hasOwn(Object.prototype, value);
+}
+
+export function isReportFieldPath(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 256) return false;
+  const [root, ...nested] = value.split(".");
+  return safeReportFieldName(root) &&
+    nested.every((segment) => safeReportFieldName(segment) || /^(?:0|[1-9][0-9]{0,6})$/.test(segment));
 }
 
 function reportProperty(field: string | undefined, property: string) {

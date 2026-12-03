@@ -274,6 +274,64 @@ macTest("owner CLI refuses redirected nonterminal execution before touching a hu
     status: "refused", reason: "terminal_required" });
 });
 
+macTest("owner CLI reports an invalid reply field before credentials, preview or attempt", async () => {
+  const body = JSON.parse(prepared);
+  const privateValue = "privateOverlongReplyFixture".repeat(120);
+  body.report.questions[0].options = [{ id: "keep", label: "Keep", detail: "", reply: privateValue }];
+  const refusal = { schemaVersion: 1, command: "publish", status: "refused", reason: "invalid_report" };
+  await fixture(async ({ tty, requests }) => {
+    const outputs = [];
+    for (const input of [JSON.stringify(body), '{"report":"' + privateValue]) {
+      const result = await tty("publish", [], "yes", 5000, input);
+      expect(result.exitCode).toBe(2);
+      expect(result.terminal).toBe("");
+      expect(result.stderr).toBe("");
+      expect(result.stdout).not.toContain(privateValue);
+      outputs.push(result.stdout);
+    }
+    expect(requests).toEqual([]);
+    expect(outputs).toEqual([
+      JSON.stringify({ ...refusal, field: "questions.0.options.0.reply" }) + "\n",
+      JSON.stringify(refusal) + "\n",
+    ]);
+  });
+});
+
+macTest("owner socket validation fields retain refusal boundaries and reject unsafe paths", async () => {
+  const refusal = { schemaVersion: 1, command: "publish", status: "refused", reason: "invalid_report" };
+  const replyFields = ["observedAt", "questions.0.options.0.reply", "questions.0.constructor",
+    "questions[0].reply", "questions..reply", "question\nreply", "x".repeat(65), ["observedAt"]];
+  let actionToRefuse = "attempt";
+  let replyField: unknown;
+  await fixture(async ({ tty, requests }) => {
+    replyField = replyFields[0];
+    const before = await tty("publish");
+    expect(before.exitCode).toBe(2);
+    expect(before.terminal).not.toContain("Publish this exact report?");
+    expect(requests.map(({ action }) => action)).toEqual(["meta", "attempt"]);
+    actionToRefuse = "publish";
+    const outputs = [];
+    for (const candidate of replyFields.slice(1)) {
+      replyField = candidate;
+      const result = await tty("publish");
+      expect(result.exitCode).toBe(2);
+      expect(result.records).toHaveLength(2);
+      expect(result.leaked).toBe(false);
+      expect(result.stdout).not.toContain("privateSocketFixtureValue");
+      const eventId = result.records[0].eventId;
+      expect(typeof eventId).toBe("string");
+      expect(result.records[0]).toEqual({ schemaVersion: 1, command: "publish", status: "attempt", ...ids, eventId });
+      outputs.push([eventId, result.records[1]]);
+    }
+    expect(before.records).toEqual([{ ...refusal, field: "observedAt" }]);
+    expect(outputs.map(([, record]) => record)).toEqual(outputs.map(([eventId], index) => ({
+      ...refusal, ...ids, eventId, ...(index === 0 ? { field: replyFields[1] } : {}),
+    })));
+  }, (action) => action === actionToRefuse ? Response.json({
+    schemaVersion: 1, reason: "invalid_report", field: replyField, message: "privateSocketFixtureValue",
+  }, { status: 422 }) : undefined);
+});
+
 macTest("PTY approval publishes only the exact previewed bytes and flushes versioned records", async () => {
   await fixture(async ({ tty, requests }) => {
     const grant = await tty("activate");
