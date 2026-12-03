@@ -140,7 +140,7 @@ export function decisionChoices(detail: string, maximumReplyLength = 500) {
   }
   if (selected) selected.recommended = true;
   const separate = replies.find((reply) => !assigned.has(reply.start) && reply.exact.length <= maximumReplyLength);
-  if (separate && !choices.some(({ reply }) => reply === separate.exact)) {
+  if (separate && !choices.some(({ reply, replyChannel }) => reply === separate.exact && replyChannel === separate.channel)) {
     if (selected && !selected.reply) Object.assign(selected, replyDetails(separate));
     else choices.push({ label: "Reply recorded in the ledger", detail: "", ...replyDetails(separate) });
   }

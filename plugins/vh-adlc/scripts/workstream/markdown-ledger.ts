@@ -221,12 +221,12 @@ const reportedPassiveMergeList = new RegExp("^(" + groupOfCompletions + String.r
 const reportedPassiveDeliveryList = new RegExp("^(" + groupOfCompletions + String.raw`) (?:(?:was|were) )?delivered` +
   deliveryDestination, "i");
 const reportedDelivery = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?delivered` + deliveryDestination, "i");
-const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|rehearsal|dry[- ]run)`;
+const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|simulated|rehearsal|dry[- ]run)`;
 const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last (?:night|week|month)|this (?:morning|week|month))[’']s) )?(?:(?:staging|test|sandbox|QA) )?` + exampleEvent;
 const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|(?:pending|awaiting) (?:verification|confirmation|validation))`;
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const nonFactualQualifier = new RegExp(
-  String.raw`\b(?:(?:in |for |(?:was|is) (?:only |just )?|(?:only|just) )` + exampleContext +
+  String.raw`\b(?:(?:in |for |during |(?:was|is) (?:only |just )?|(?:only|just) )` + exampleContext +
     String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*` +
     String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)` +
     String.raw`|\b` + uncertainty + " " + reportNoun + String.raw`\b|\(\s*(?:(?:all|both)(?: (?:are|were))? )?` +
@@ -238,7 +238,7 @@ const openPredicate = String.raw`(?:(?:is|are) ` + sharedSubjects +
 const openCorrectionEnd = String.raw`(?: \([^()]+\))?(?=$|[.;](?: |$)| (?:because|since) )`;
 const retractedMerge = new RegExp(
   String.raw`^(?:Correction:\s*)?(` + completionList +
-    String.raw`) (?:(?:was|were) )?(?:(?:only|just) merged|merged (?:only|just)) (?:in|for) ` + exampleContext +
+    String.raw`) (?:(?:was|were) )?(?:(?:only|just) merged|merged (?:only|just)) (?:in|for|during) ` + exampleContext +
     String.raw`\b|^Correction:\s*(` + completionList + ") " + openPredicate + openCorrectionEnd, "i");
 const standaloneOpen = new RegExp("^" + completionList + " " + openPredicate + openCorrectionEnd, "i");
 const completionSubjectsOnly = new RegExp(String.raw`^(?:Correction:\s*)?` + completionList + "$", "i");
@@ -270,7 +270,7 @@ const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
 const nextStateClaim = new RegExp(String.raw`(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` + questionVerb +
   ")?" + stateItem + ")", "i");
 const conditionalState = /\b(?:if|unless|when)\b/i;
-const sharedQualifier = new RegExp(String.raw`\b(?:both|all)(?:(?: (?:only|just))? (?:if|unless|when|in|for)| (?:are |were )?` +
+const sharedQualifier = new RegExp(String.raw`\b(?:both|all)(?:(?: (?:only|just))? (?:if|unless|when|in|for|during)| (?:are |were )?` +
   uncertainty + String.raw`)\b`, "i");
 
 function conjoinedClauses(sentence: string, separator: RegExp, subjectsOnly: RegExp) {
@@ -492,9 +492,12 @@ function workstreamSections(body: string) {
 
 function observedReferences(repository: string, lines: string[], activities: string[], merged: Set<string>) {
   const references = new Map<number, ForgeReference>();
+  const linkedKinds = new Map<number, Set<ForgeReference["kind"]>>();
   const kinds = new Map<number, Set<ForgeReference["kind"]>>();
   const states = new Map<number, Set<ForgeReference["state"]>>();
   function recordKind(number: number, kind: ForgeReference["kind"]) {
+    const linked = linkedKinds.get(number);
+    if (linked) return linked.size === 1 && linked.has(kind);
     const recorded = kinds.get(number) ?? new Set();
     recorded.add(kind);
     kinds.set(number, recorded);
@@ -514,8 +517,16 @@ function observedReferences(repository: string, lines: string[], activities: str
   for (const field of fields) {
     for (const [, , href] of field.matchAll(inlineLink)) {
       const reference = referenceAt(repository, href);
-      if (reference) recordKind(reference.number, reference.kind);
+      if (!reference) continue;
+      const { number, kind } = reference;
+      const linked = linkedKinds.get(number) ?? new Set();
+      linked.add(kind);
+      linkedKinds.set(number, linked);
+      if (linked.size === 1) references.set(number, { number, kind, state: "unknown" });
+      else references.delete(number);
     }
+  }
+  for (const field of fields) {
     const detail = plain(field.replace(inlineLink, ""), Infinity);
     for (const [, label, id] of detail.matchAll(/\b(PR|pull request|issue) #([1-9]\d*)\b/gi)) {
       const number = Number(id);
@@ -533,7 +544,8 @@ function observedReferences(repository: string, lines: string[], activities: str
     if (draftId) {
       const predicate = assertion.slice(draftId[0].length).trim();
       const notCurrent = /\b(?:(?:never|not(?: yet)?)(?: been)?|(?:will|would|may|might|could) be|yet to be) (?:created|opened|filed|drafted)\b/i.test(predicate) ||
-        /^(?:(?:is|was) )?(?:planned|scheduled|proposed|expected|will|would|may|might|could|should)\b/i.test(predicate);
+        /^(?:(?:is|was) )?(?:planned|scheduled|proposed|expected|will|would|may|might|could|should)\b/i.test(predicate) ||
+        /^(?:does not|doesn['’]t) exist\b/i.test(predicate);
       if (notCurrent) continue;
     }
     const detail = draftId ? assertion.slice("draft ".length) : assertion;

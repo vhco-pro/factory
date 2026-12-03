@@ -1481,7 +1481,7 @@ test("aligned choice replies and a separate question-wide reply keep their desti
     "  B: Hold it.",
     '  Reply in "Orchestrator": "hold it".',
     "",
-    '  Reply in "Owner": "ask owner".',
+    '  Reply in "Owner": "ship  it".',
   ].join("\n"));
   const args = ["--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
@@ -1492,7 +1492,7 @@ test("aligned choice replies and a separate question-wide reply keep their desti
   expect(report.questions[2]).toMatchObject({ channel: null, options: [
     { label: "A", reply: "ship  it", replyChannel: "Worker" },
     { label: "B", reply: "hold it", replyChannel: "Orchestrator" },
-    { label: "Reply recorded in the ledger", reply: "ask owner", replyChannel: "Owner" },
+    { label: "Reply recorded in the ledger", reply: "ship  it", replyChannel: "Owner" },
   ] });
 });
 
@@ -1522,4 +1522,38 @@ test("typed preparation identifies a malformed reference repository", () => {
   expect(JSON.parse(result.stdout.toString())).toMatchObject({
     status: "refused", reason: "invalid_report", field: "referenceRepository",
   });
+});
+
+test("a trailing simulation clause, rehearsal state and nonexistent draft establish no completion", () => {
+  const body = markdown.replace("working | wait",
+    "PR #42 is merged during the staging rehearsal. Draft PR #43 does not exist yet. Draft PR #44. | wait")
+    .replace("PR #20 merged.", "The owner merged PR #42, but the merge was only simulated.");
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [] },
+    ["--markdown-observations", ...args]);
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toEqual(report.references);
+  expect(report.deliveries).toMatchObject([{ title: "PR #24 merged" }]);
+  expect(report.references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 42, state: "unknown" }, { kind: "pull-request", number: 43, state: "unknown" },
+    { kind: "pull-request", number: 44, state: "draft" },
+  ]));
+});
+
+test("an explicit local PR link keeps its kind and state despite conflicting shorthand", () => {
+  const body = markdown.replace("| #163 Cookie wait", "| #42 Release")
+    .replace("working | wait", "[Release](https://github.com/example/work/pull/42) is open. | Check whether issue #42 should be closed.");
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const report = prepared(body, ["--markdown", ...args]);
+  const pr = { kind: "pull-request", number: 42, state: "open" };
+  expect(report.references).toContainEqual(pr);
+  expect(report.sessions[0].reference).toEqual(pr);
+  expect(report.sessions[0].activity).toContain("https://github.com/example/work/pull/42");
+  const checkedState = { kind: "pull-request", number: 42, state: "closed" };
+  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [checkedState] },
+    ["--markdown-observations", ...args]);
+  expect(observed.sessions[0].reference).toEqual(checkedState);
 });
