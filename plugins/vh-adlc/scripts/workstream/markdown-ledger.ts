@@ -244,17 +244,18 @@ const verifyingRole = String.raw`(?:(?:the )?(?:owner|orchestrator|maintainer|re
 const provisionalQualifier = String.raw`(?:(?:pending|awaiting|subject to) ` + verifyingRole +
   String.raw`(?:approval|confirmation|review|verification|validation)|` +
   String.raw`reported,?(?: but)? not (?:yet )?(?:independently )?(?:checked|confirmed|verified|validated))`;
-const provisionalOpening = new RegExp("^" + provisionalQualifier + String.raw`\b`, "i");
-const provisionalClaim = new RegExp(String.raw`\b` + provisionalQualifier + String.raw`\b`, "i");
 const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|` +
   provisionalQualifier + ")";
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
+const uncertaintyQualifier = new RegExp(
+  String.raw`\b${uncertainty} ${reportNoun}\b|\(\s*(?:(?:all|both)(?: (?:are|were))? )?` +
+  String.raw`${uncertainty}(?: ${reportNoun})?\s*\)|\b${provisionalQualifier}\b`, "i");
+const uncertaintyOpening = new RegExp("^(?:" + uncertaintyQualifier.source + ")", "i");
 const nonFactualQualifier = new RegExp(
   String.raw`\b(?:(?:in |for |during |(?:was|is) (?:only |just )?|(?:only|just) )` + exampleContext +
     String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*` +
     String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)` +
-    String.raw`|\b` + uncertainty + " " + reportNoun + String.raw`\b|\(\s*(?:(?:all|both)(?: (?:are|were))? )?` +
-    uncertainty + "(?: " + reportNoun + String.raw`)?\s*\)|` + provisionalClaim.source, "i");
+    "|" + uncertaintyQualifier.source, "i");
 const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
 const sharedSubjects = String.raw`(?:(?:both|all) )?`;
 const openPredicate = String.raw`(?:(?:is|are) ` + sharedSubjects +
@@ -368,7 +369,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
         clauses.push(correctionContinues && standaloneOpen.test(clause) ? "Correction: " + raw.trimStart() : raw);
         canAttachSource = true;
       }
-      correctionContinues = boundary === ";" && !provisionalClaim.test(clause) &&
+      correctionContinues = boundary === ";" && !uncertaintyQualifier.test(clause) &&
         (correctionContinues || correctionOpening.test(clause));
     };
     for (const match of assertions.matchAll(reportPunctuation)) {
@@ -385,12 +386,12 @@ function recordedPullRequests(markdown: string, repository?: string) {
     let previousEvent: string | undefined;
     const completions = clauses.flatMap((raw) => {
       const clause = completionText(raw);
-      if (conditionalOpening.test(clause) || provisionalOpening.test(clause)) return [];
+      if (conditionalOpening.test(clause) || uncertaintyOpening.test(clause)) return [];
       if (/^(?:after|before)\b/i.test(clause) && !completedReportOpening.test(clause)) return [];
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly);
       const firstClause = completionText(parts[0]);
-      return correctionOpening.test(firstClause) && !provisionalClaim.test(firstClause)
+      return correctionOpening.test(firstClause) && !uncertaintyQualifier.test(firstClause)
         ? parts.map((part, index) => index > 0 && standaloneOpen.test(completionText(part)) ? "Correction: " + part : part)
         : parts;
     });
@@ -412,7 +413,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
       if (denial && completionTiming.test(clause)) continue;
       const retraction = denial ?? retractedMerge.exec(clause);
       if (retraction || unconfirmedMerge.test(list ? clause.replace(list, "") : clause)) {
-        if (provisionalClaim.test(clause)) continue;
+        if (uncertaintyQualifier.test(clause)) continue;
         const followUp = followsPreviousClaim.test(clause);
         if (!retraction && !followUp && !stillOpen.test(clause)) continue;
         const named = namedFollowUp.exec(clause)?.[1]?.toLowerCase();

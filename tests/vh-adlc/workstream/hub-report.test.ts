@@ -1956,15 +1956,29 @@ test.each([
   ["unchecked pronoun correction", "Correction: it was never merged (reported, not checked).", true],
   ["unchecked correction before semicolon", "Correction: it was never merged (reported, not checked); PR #42 is open.", true],
   ["unchecked correction before conjunction", "Correction: it was never merged (reported, not checked) and PR #42 is open.", true],
+  ...["unchecked", "unverified", "unconfirmed", "unsubstantiated", "not yet verified", "not confirmed"].flatMap((marker) => [
+    [`same-entry ${marker} correction`, `Correction: it was never merged (${marker}).`, true],
+    [`later ${marker} correction`, `Correction: PR #42 was never merged (${marker}).`, true, true],
+  ]),
+  ["unverified correction before semicolon", "Correction: it was never merged (unverified); PR #42 is open.", true],
+  ["unconfirmed correction before conjunction", "Correction: it was never merged (unconfirmed) and PR #42 is open.", true],
+  ["unsubstantiated correction label", "Unsubstantiated claim, PR #42 was never merged.", true, true],
+  ["unchecked correction annotation", "(unchecked), PR #42 was never merged.", true, true],
   ["quoted correction", 'The note quotes "Correction: it was never merged (reported, not checked)."', true],
   ["confirmed pronoun correction", "Correction: it was never merged.", false],
   ["confirmed named correction", "Correction: PR #42 was never merged.", false],
-])("Markdown completion follow-up: %s", (_name, followUp, keepsMerge) => {
+  ["later confirmed correction", "Correction: PR #42 was never merged.", false, true],
+  ["same-entry rehearsal follow-up", "Correction: it was merged only in the dry run.", false],
+  ["later rehearsal follow-up", "Correction: PR #42 was merged only in a staging rehearsal.", false, true],
+])("Markdown completion follow-up: %s", (_name, followUp, keepsMerge, later = false) => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
   const url = `${repository}/pull/42#merged`;
-  const body = markdown.replace("PR #20 merged.", `[PR #42](${url}) was merged. ${followUp}`)
+  const correction = later
+    ? "\n- 2026-11-29: " + followUp.replace("PR #42", `[PR #42](${repository}/pull/42#later-note)`)
+    : " " + followUp;
+  const body = markdown.replace("PR #20 merged.", `[PR #42](${url}) was merged.${correction}`)
     .replace("working | wait", "working | Inspect PR #42");
   const report = prepared(body, ["--markdown", ...args]);
   const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
