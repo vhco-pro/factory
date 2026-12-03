@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { validateSnapshot } from "../../../plugins/vh-adlc/scripts/workstream/ledger";
+import { prepareHubReport, ReportFieldError, validateSnapshot } from "../../../plugins/vh-adlc/scripts/workstream/ledger";
 import { readMarkdownLedger } from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
 
 const cli = fileURLToPath(new URL("../../../plugins/vh-adlc/scripts/workstream/cli.ts", import.meta.url));
@@ -116,6 +116,57 @@ test("a typed report refuses contradictory states for the same GitHub item", () 
   const result = run({ ...reportInput(), references: [{ kind: "issue", number: 12, state: "closed" }],
     sessions: [{ ...session, reference: { kind: "issue", number: 12, state: "open" } }] });
   expect(result.exitCode).toBe(2);
+});
+
+test("typed report validation identifies known fields at their original indices", () => {
+  const report = reportInput();
+  const [delivery] = report.deliveries;
+  const [question] = report.questions;
+  const [choice] = question.options;
+  const decision = { id: "keep", title: "Keep it", recordedAt: observedAt };
+  const reference = { kind: "issue", number: 12, state: "open" };
+  const session = { id: "worker", name: "Worker", activity: "Working", state: "active",
+    blockers: [{ id: "waiting", label: "Waiting" }], next: "Verify", owner: "None", host: "Mac",
+    harness: "Codex", checkedAt: null, archived: false };
+  const { workstreamId: _workstreamId, ...missingWorkstream } = report;
+  const invalid: [string, unknown][] = [
+    ["report", []],
+    ["report", { ...report, "unrecognized fixture property": true }],
+    ["schemaVersion", { ...report, schemaVersion: 3 }],
+    ["workstreamId", missingWorkstream],
+    ["workspaceId", { ...report, workspaceId: "invalid field" }],
+    ["source", { ...report, source: "" }],
+    ["observedAt", { ...report, observedAt: "2026-02-31T02:00:00+02:00" }],
+    ["historyCoverage", { ...report, historyCoverage: "incomplete" }],
+    ["historyRange", { ...report, historyRange: { ...report.historyRange, end: "private-fixture-value" } }],
+    ["historyRange", { ...report, historyRange: { start: observedAt, end: report.historyRange.end } }],
+    ["deliveries", { ...report, deliveries: false }],
+    ["deliveries.0", { ...report, deliveries: [null] }],
+    ["deliveries.0.source", { ...report, deliveries: [{ id: "ship", title: "Ship", recordedAt: observedAt }] }],
+    ["deliveries.0.recordedAt", { ...report, deliveries: [{ ...delivery, recordedAt: "2026-11-30T12:00:00+01:00" }] }],
+    ["deliveries.0.recordedPrecision", { ...report, deliveries: [{ ...delivery, recordedAt: "2026-11-29T15:00:00Z", recordedPrecision: "day" }] }],
+    ["deliveries.1.id", { ...report, deliveries: [delivery, delivery] }],
+    ["deliveries.0.source", { ...report, deliveries: [{ ...delivery, source: "http://example.test/unsafe" }] }],
+    ["decisions.0.detail", { ...report, decisions: [{ ...decision, detail: 10 }] }],
+    ["decisions.0.title", { ...report, decisions: [{ ...decision, title: "" }] }],
+    ["decisions.1.id", { ...report, decisions: [decision, decision] }],
+    ["references.0.kind", { ...report, references: [{ ...reference, kind: "page" }] }],
+    ["references.0.state", { ...report, references: [{ ...reference, state: "merged" }] }],
+    ["references.1.number", { ...report, references: [reference, reference] }],
+    ["questions.0.sessionId", { ...report, questions: [{ ...question, sessionId: 3 }] }],
+    ["questions.0.options.1.id", { ...report, questions: [{ ...question, options: [choice, choice] }] }],
+    ["questions.0.options.0.recommended", { ...report, questions: [{ ...question, options: [{ ...choice, recommended: "yes" }] }] }],
+    ["questions.1.id", { ...report, questions: [question, question] }],
+    ["sessions.0.host", { ...report, sessions: [{ ...session, host: "" }] }],
+    ["sessions.0.blockers.0.label", { ...report, sessions: [{ ...session, blockers: [{ id: "waiting" }] }] }],
+    ["sessions.0.reference.state", { ...report, sessions: [{ ...session, reference: { ...reference, state: "merged" } }] }],
+    ["sessions.0.archived", { ...report, sessions: [{ ...session, archived: "yes" }] }],
+  ];
+  const actual = invalid.map(([expected, input]) => {
+    try { prepareHubReport(input); return [expected, "accepted"]; }
+    catch (error) { return [expected, error instanceof ReportFieldError ? error.field : "generic"]; }
+  });
+  expect(actual).toEqual(invalid.map(([field]) => [field, field]));
 });
 
 test("typed preparation normalizes session checks without relaxing legacy ledger timestamps", () => {

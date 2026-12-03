@@ -443,7 +443,7 @@ test("the two publication requests accept equivalent UTC offsets and distinguish
     const duplicate = hub.issueAttempt(admin, target);
     fault(() => hub.publish(admin, JSON.stringify({
       ...target, attemptId: duplicate.attemptId, prepared: JSON.stringify(invalid) + "\n",
-    })), 422, "invalid_report", "questions");
+    })), 422, "invalid_report", "questions.1.id");
     expect(hub.view(browser)).toMatchObject({ revision: before.revision, report: before.report });
     expect(hub.receipt(admin, target)).toBeNull();
     const confirmedAt = "2026-11-30T11:59:58.000Z";

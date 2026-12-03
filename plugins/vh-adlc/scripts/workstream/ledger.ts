@@ -38,11 +38,15 @@ export function isSessionState(value: unknown): value is SessionState {
   return typeof value === "string" && Object.hasOwn(sessionStates, value);
 }
 
-function requireFields(value: unknown, fields: string[], label: string, optional: string[] = []): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value) ||
-      !fields.every((key) => Object.hasOwn(value, key)) ||
-      Object.keys(value).some((key) => !fields.includes(key) && !optional.includes(key))) {
-    throw new Error(label + " has missing or unsupported fields");
+function requireFields(value: unknown, fields: string[], label: string, optional: string[] = [],
+  reportField?: string): Record<string, unknown> {
+  const message = label + " has missing or unsupported fields";
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw fieldError(message, reportField);
+  }
+  const missing = fields.find((key) => !Object.hasOwn(value, key));
+  if (missing || Object.keys(value).some((key) => !fields.includes(key) && !optional.includes(key))) {
+    throw fieldError(message, missing ? reportProperty(reportField, missing) : reportField);
   }
   return value as Record<string, unknown>;
 }
@@ -91,27 +95,34 @@ function reportLink(value: unknown, label: string) {
   return url.href;
 }
 
-function distinctIds(rows: readonly { id: string }[], label: string) {
-  if (new Set(rows.map(({ id }) => id)).size !== rows.length) throw new Error("Duplicate " + label + " ID");
-  return rows;
+function distinctIds(rows: readonly { id: string }[], label: string, field?: string) {
+  const ids = new Set<string>();
+  for (const [index, { id }] of rows.entries()) {
+    if (ids.has(id)) throw fieldError("Duplicate " + label + " ID", reportProperty(field, index + ".id"));
+    ids.add(id);
+  }
 }
 
 function hubQuestion(input: unknown, sessions: ReadonlySet<string>, questionField: string) {
   const row = requireFields(input, ["id", "sessionId", "title", "reason", "options"], "Question",
-    ["target", "targetRevision", "channel", "recommendation", "source"]);
-  const sessionId = row.sessionId === null ? null : identifier(row.sessionId, "Question session ID");
-  if (!Array.isArray(row.options)) throw new Error("Question options must be a list");
+    ["target", "targetRevision", "channel", "recommendation", "source"], questionField);
+  const questionLine = (key: string, label: string) => atReportField(questionField + "." + key, () => line(row[key], label));
+  const sessionId = row.sessionId === null ? null :
+    atReportField(questionField + ".sessionId", () => identifier(row.sessionId, "Question session ID"));
+  if (!Array.isArray(row.options)) throw new ReportFieldError(questionField + ".options", "Question options must be a list");
   const options = row.options.map((input, index) => {
     const optionField = `${questionField}.options.${index}`;
-    const option = atReportField(optionField, () =>
-      requireFields(input, ["id", "label", "detail"], "Option", ["authorization", "reply", "recommended", "replyChannel"]));
+    const option = requireFields(input, ["id", "label", "detail"], "Option",
+      ["authorization", "reply", "recommended", "replyChannel"], optionField);
     const optionLine = (key: string, label: string) => atReportField(`${optionField}.${key}`, () => line(option[key], label));
     if (option.recommended !== undefined && typeof option.recommended !== "boolean") {
-      throw new Error("Option recommendation must be a boolean");
+      throw new ReportFieldError(optionField + ".recommended", "Option recommendation must be a boolean");
     }
-    if (option.replyChannel !== undefined && option.reply === undefined) throw new Error("An option channel requires an exact reply");
+    if (option.replyChannel !== undefined && option.reply === undefined) {
+      throw new ReportFieldError(optionField + ".replyChannel", "An option channel requires an exact reply");
+    }
     return {
-      id: identifier(option.id, "Option"), label: optionLine("label", "Option label"),
+      id: atReportField(optionField + ".id", () => identifier(option.id, "Option")), label: optionLine("label", "Option label"),
       detail: option.detail === "" ? "" : optionLine("detail", "Option effect"),
       ...(option.authorization === undefined ? {} : { authorization: optionLine("authorization", "Option authorization") }),
       ...(option.reply === undefined ? {} : { reply: optionLine("reply", "Exact reply") }),
@@ -119,39 +130,45 @@ function hubQuestion(input: unknown, sessions: ReadonlySet<string>, questionFiel
       ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
     };
   });
-  distinctIds(options, "choice");
-  if (options.filter(({ recommended }) => recommended).length > 1) throw new Error("Multiple recommended choices");
+  distinctIds(options, "choice", questionField + ".options");
+  if (options.filter(({ recommended }) => recommended).length > 1) {
+    throw new ReportFieldError(questionField + ".options", "Multiple recommended choices");
+  }
   return {
-    id: identifier(row.id, "Question"), sessionId: sessionId && sessions.has(sessionId) ? sessionId : null,
-    title: line(row.title, "Question title"), reason: line(row.reason, "Question reason"),
-    target: row.target == null ? null : line(row.target, "Question target"),
-    ...(row.targetRevision === undefined ? {} : { targetRevision: line(row.targetRevision, "Target revision") }),
-    channel: row.channel == null ? null : line(row.channel, "Answer channel"),
-    ...(row.recommendation === undefined ? {} : { recommendation: line(row.recommendation, "Recommendation") }),
-    ...(row.source === undefined ? {} : { source: reportLink(row.source, "Question source") }),
+    id: atReportField(questionField + ".id", () => identifier(row.id, "Question")),
+    sessionId: sessionId && sessions.has(sessionId) ? sessionId : null,
+    title: questionLine("title", "Question title"), reason: questionLine("reason", "Question reason"),
+    target: row.target == null ? null : questionLine("target", "Question target"),
+    ...(row.targetRevision === undefined ? {} : { targetRevision: questionLine("targetRevision", "Target revision") }),
+    channel: row.channel == null ? null : questionLine("channel", "Answer channel"),
+    ...(row.recommendation === undefined ? {} : { recommendation: questionLine("recommendation", "Recommendation") }),
+    ...(row.source === undefined ? {} : { source: atReportField(questionField + ".source", () => reportLink(row.source, "Question source")) }),
     options,
   };
 }
 
 function reportOutcomes(input: unknown, observedAt: string, deliveries: boolean) {
-  if (!Array.isArray(input)) throw new Error("Report outcomes must be a list");
-  const rows = input.map((value) => {
+  const listField = deliveries ? "deliveries" : "decisions";
+  if (!Array.isArray(input)) throw new ReportFieldError(listField, "Report outcomes must be a list");
+  const rows = input.map((value, index) => {
+    const field = `${listField}.${index}`;
     const row = requireFields(value, ["id", "title", "recordedAt", ...(deliveries ? ["source"] : [])],
-      deliveries ? "Delivery" : "Decision", ["source", "detail", ...(deliveries ? ["recordedPrecision"] : [])]);
-    const recordedAt = reportInstant(row.recordedAt, "Outcome date");
-    if (recordedAt > observedAt) throw new Error("An outcome is newer than its report");
+      deliveries ? "Delivery" : "Decision", ["source", "detail", ...(deliveries ? ["recordedPrecision"] : [])], field);
+    const recordedAt = atReportField(field + ".recordedAt", () => reportInstant(row.recordedAt, "Outcome date"));
+    if (recordedAt > observedAt) throw new ReportFieldError(field + ".recordedAt", "An outcome is newer than its report");
     if (row.recordedPrecision !== undefined &&
         (row.recordedPrecision !== "day" || !recordedAt.endsWith("T00:00:00.000Z"))) {
-      throw new Error("Day-precision delivery dates use midnight UTC");
+      throw new ReportFieldError(field + ".recordedPrecision", "Day-precision delivery dates use midnight UTC");
     }
     return {
-      id: identifier(row.id, "Outcome"), title: line(row.title, "Outcome title"), recordedAt,
+      id: atReportField(field + ".id", () => identifier(row.id, "Outcome")),
+      title: atReportField(field + ".title", () => line(row.title, "Outcome title")), recordedAt,
       ...(row.recordedPrecision === "day" ? { recordedPrecision: "day" as const } : {}),
-      ...(row.detail === undefined ? {} : { detail: line(row.detail, "Outcome detail") }),
-      ...(row.source === undefined ? {} : { source: reportLink(row.source, "Outcome evidence") }),
+      ...(row.detail === undefined ? {} : { detail: atReportField(field + ".detail", () => line(row.detail, "Outcome detail")) }),
+      ...(row.source === undefined ? {} : { source: atReportField(field + ".source", () => reportLink(row.source, "Outcome evidence")) }),
     };
   });
-  distinctIds(rows, deliveries ? "delivery" : "decision");
+  distinctIds(rows, deliveries ? "delivery" : "decision", listField);
   return rows.sort((a, b) => {
     const byDate = b.recordedAt.localeCompare(a.recordedAt);
     if (byDate || !deliveries) return byDate;
@@ -167,11 +184,20 @@ export class HistoryRangeError extends ReportFieldError {
   constructor() { super("historyRange", "Invalid historyRange"); }
 }
 
-function atReportField<T>(field: string, validate: () => T): T {
+function reportProperty(field: string | undefined, property: string) {
+  return field === undefined ? undefined : field ? field + "." + property : property;
+}
+
+function fieldError(message: string, field: string | undefined) {
+  return field === undefined ? new Error(message) : new ReportFieldError(field || "report", message);
+}
+
+function atReportField<T>(field: string | undefined, validate: () => T): T {
+  if (field === undefined) return validate();
   try { return validate(); }
   catch (error) {
     if (error instanceof ReportFieldError) throw error;
-    throw new ReportFieldError(field, error instanceof Error ? error.message : "Invalid report field");
+    throw fieldError(error instanceof Error ? error.message : "Invalid report field", field);
   }
 }
 
@@ -202,9 +228,9 @@ export function prepareHubReport(input: unknown) {
 export function validateHubReport(input: unknown) {
   const row = requireFields(input, ["schemaVersion", "workspaceId", "workstreamId", "source", "observedAt",
     "historyCoverage", "sessions", "questions", "deliveries", "decisions"], "Workstream report",
-    ["historyRange", "references", "referenceRepository"]);
-  version(row);
-  const observedAt = reportInstant(row.observedAt, "Observation time");
+    ["historyRange", "references", "referenceRepository"], "");
+  atReportField("schemaVersion", () => version(row));
+  const observedAt = atReportField("observedAt", () => reportInstant(row.observedAt, "Observation time"));
   const sessions = sessionList(row.sessions, observedAt, "sessions");
   const sessionIds = new Set(sessions.map(({ id }) => id));
   const questions = atReportField("questions", () => {
@@ -213,12 +239,12 @@ export function validateHubReport(input: unknown) {
       const field = `questions.${index}`;
       return atReportField(field, () => hubQuestion(question, sessionIds, field));
     });
-    distinctIds(validated, "question");
+    distinctIds(validated, "question", "questions");
     return validated;
   });
   const coverage = row.historyCoverage;
   if (coverage !== "complete" && coverage !== "partial" && coverage !== "unknown") {
-    throw new Error("historyCoverage must be complete, partial or unknown");
+    throw new ReportFieldError("historyCoverage", "historyCoverage must be complete, partial or unknown");
   }
   let historyRange: { start: string; end: string } | undefined;
   if (Object.hasOwn(row, "historyRange")) {
@@ -226,7 +252,7 @@ export function validateHubReport(input: unknown) {
     if (!start || !end || coverage !== "partial") throw new HistoryRangeError();
     historyRange = { start, end };
   }
-  const references = row.references === undefined ? undefined : forgeReferences(row.references);
+  const references = row.references === undefined ? undefined : forgeReferences(row.references, "references");
   const repository = row.referenceRepository;
   if (repository !== undefined && (typeof repository !== "string" ||
       !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository))) {
@@ -243,8 +269,9 @@ export function validateHubReport(input: unknown) {
   }
   return {
     schemaVersion: 1 as const,
-    workspaceId: identifier(row.workspaceId, "Workspace"), workstreamId: identifier(row.workstreamId, "Workstream"),
-    source: line(row.source, "Source"), observedAt, historyCoverage: coverage,
+    workspaceId: atReportField("workspaceId", () => identifier(row.workspaceId, "Workspace")),
+    workstreamId: atReportField("workstreamId", () => identifier(row.workstreamId, "Workstream")),
+    source: atReportField("source", () => line(row.source, "Source")), observedAt, historyCoverage: coverage,
     ...(historyRange ? { historyRange } : {}), ...(references ? { references } : {}),
     ...(repository !== undefined ? { referenceRepository: repository } : {}), sessions, questions,
     deliveries: reportOutcomes(row.deliveries, observedAt, true),
@@ -256,22 +283,26 @@ export type ForgeReference =
   | { kind: "issue"; number: number; state: "open" | "closed" | "unknown" }
   | { kind: "pull-request"; number: number; state: "open" | "draft" | "closed" | "merged" | "unknown" };
 
-function forgeReference(input: unknown): ForgeReference {
-  const { kind, number, state } = requireFields(input, ["kind", "number", "state"], "GitHub reference");
-  if (typeof number === "number" && Number.isSafeInteger(number) && number > 0) {
-    if (kind === "issue" && (state === "open" || state === "closed" || state === "unknown")) return { kind, number, state };
-    if (kind === "pull-request" && (state === "open" || state === "closed" || state === "draft" || state === "merged" || state === "unknown")) {
-      return { kind, number, state };
-    }
+function forgeReference(input: unknown, field?: string): ForgeReference {
+  const { kind, number, state } = requireFields(input, ["kind", "number", "state"], "GitHub reference", [], field);
+  if (kind !== "issue" && kind !== "pull-request") {
+    throw fieldError("Invalid GitHub reference", reportProperty(field, "kind"));
   }
-  throw new Error("Invalid GitHub reference");
+  if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0) {
+    throw fieldError("Invalid GitHub reference", reportProperty(field, "number"));
+  }
+  if (state === "open" || state === "closed" || state === "unknown") return { kind, number, state };
+  if (kind === "pull-request" && (state === "draft" || state === "merged")) return { kind, number, state };
+  throw fieldError("Invalid GitHub reference", reportProperty(field, "state"));
 }
 
-export function forgeReferences(input: unknown) {
-  if (!Array.isArray(input)) throw new Error("GitHub references must be a list");
-  const references = input.map(forgeReference);
-  if (new Set(references.map(({ number }) => number)).size !== references.length) {
-    throw new Error("Duplicate GitHub reference");
+export function forgeReferences(input: unknown, field?: "references") {
+  if (!Array.isArray(input)) throw fieldError("GitHub references must be a list", field);
+  const references = input.map((reference, index) => forgeReference(reference, reportProperty(field, String(index))));
+  const numbers = new Set<number>();
+  for (const [index, { number }] of references.entries()) {
+    if (numbers.has(number)) throw fieldError("Duplicate GitHub reference", reportProperty(field, index + ".number"));
+    numbers.add(number);
   }
   return references;
 }
@@ -282,58 +313,54 @@ export function archivedActivity(activity: string) {
 
 function sessionRecord(input: unknown, reportField?: string) {
   const row = requireFields(input,
-    ["id", "name", "state", "activity", "blockers", "next", "owner", "host", "harness", "checkedAt"], "Session", ["reference", "archived"]);
+    ["id", "name", "state", "activity", "blockers", "next", "owner", "host", "harness", "checkedAt"],
+    "Session", ["reference", "archived"], reportField);
+  const sessionLine = (key: string, label: string) => atReportField(reportProperty(reportField, key), () => line(row[key], label));
+  const blockersField = reportProperty(reportField, "blockers");
   if (!isSessionState(row.state)) {
-    throw new Error("Unsupported session state");
+    throw fieldError("Unsupported session state", reportProperty(reportField, "state"));
   }
-  if (!Array.isArray(row.blockers)) throw new Error("Blockers must be a list");
-  if (row.archived !== undefined && typeof row.archived !== "boolean") throw new Error("Invalid archived session flag");
+  if (!Array.isArray(row.blockers)) throw fieldError("Blockers must be a list", blockersField);
+  if (row.archived !== undefined && typeof row.archived !== "boolean") {
+    throw fieldError("Invalid archived session flag", reportProperty(reportField, "archived"));
+  }
   if (row.state === "blocked" && row.blockers.length === 0) {
-    throw new Error("A blocked session must name its blockers");
+    throw fieldError("A blocked session must name its blockers", blockersField);
   }
-  const blockers = row.blockers.map((input) => {
-    const blocker = requireFields(input, ["id", "label"], "Blocker");
-    return { id: identifier(blocker.id, "Blocker"), label: line(blocker.label, "Blocker label") };
+  const blockers = row.blockers.map((input, index) => {
+    const field = reportProperty(blockersField, String(index));
+    const blocker = requireFields(input, ["id", "label"], "Blocker", [], field);
+    return {
+      id: atReportField(reportProperty(field, "id"), () => identifier(blocker.id, "Blocker")),
+      label: atReportField(reportProperty(field, "label"), () => line(blocker.label, "Blocker label")),
+    };
   });
-  if (new Set(blockers.map(({ id }) => id)).size !== blockers.length) {
-    throw new Error("Duplicate blocker ID");
-  }
+  distinctIds(blockers, "blocker", blockersField);
   return {
-    id: identifier(row.id, "Session ID"),
-    name: line(row.name, "Session name"),
+    id: atReportField(reportProperty(reportField, "id"), () => identifier(row.id, "Session ID")),
+    name: sessionLine("name", "Session name"),
     state: row.state,
-    activity: line(row.activity, "Activity"),
+    activity: sessionLine("activity", "Activity"),
     blockers,
-    next: line(row.next, "Next step"),
-    owner: line(row.owner, "Owner action"),
-    host: line(row.host, "Host"),
-    harness: line(row.harness, "Harness"),
+    next: sessionLine("next", "Next step"),
+    owner: sessionLine("owner", "Owner action"),
+    host: sessionLine("host", "Host"),
+    harness: sessionLine("harness", "Harness"),
     checkedAt: row.checkedAt === null ? null : reportField
       ? atReportField(reportField + ".checkedAt", () => instant(reportInstant(row.checkedAt, "Session check"), "Session check"))
       : instant(row.checkedAt, "Session check"),
-    ...(Object.hasOwn(row, "reference") ? { reference: forgeReference(row.reference) } : {}),
+    ...(Object.hasOwn(row, "reference") ? { reference: forgeReference(row.reference, reportProperty(reportField, "reference")) } : {}),
     ...(row.archived !== undefined ? { archived: row.archived } : {}),
   };
 }
 
 function sessionList(value: unknown, publishedAt: string, reportField?: "sessions") {
-  const invalid = (message: string, path = ""): never => {
-    throw reportField ? new ReportFieldError(reportField + path, message) : new Error(message);
-  };
-  if (!Array.isArray(value)) return invalid("Sessions must be a list");
-  const sessions = value.map((input, index) => {
-    if (!reportField) return sessionRecord(input);
-    const field = `${reportField}.${index}`;
-    return atReportField(field, () => sessionRecord(input, field));
-  });
-  const ids = new Set<string>();
-  for (const [index, { id }] of sessions.entries()) {
-    if (ids.has(id)) invalid("Duplicate session ID", `.${index}.id`);
-    ids.add(id);
-  }
+  if (!Array.isArray(value)) throw fieldError("Sessions must be a list", reportField);
+  const sessions = value.map((input, index) => sessionRecord(input, reportProperty(reportField, String(index))));
+  distinctIds(sessions, "session", reportField);
   const future = sessions.findIndex(({ checkedAt }) => checkedAt !== null && checkedAt > publishedAt);
   if (future >= 0) {
-    invalid("A session check is newer than its publication", `.${future}.checkedAt`);
+    throw fieldError("A session check is newer than its publication", reportProperty(reportField, future + ".checkedAt"));
   }
   return sessions;
 }

@@ -185,7 +185,7 @@ macTest("a named current hub uses its own issuer and leaves the preceding unname
   } finally { currentIssuer.remove(); preceding.remove(); }
 });
 
-macTest("publication reports the invalid session field and the HTTPS view keeps the prior report", async () => {
+macTest("publication reports the invalid field and the HTTPS view keeps the prior report bytes", async () => {
   const f = fixture();
   try {
     const hub = await f.start();
@@ -200,8 +200,11 @@ macTest("publication reports the invalid session field and the HTTPS view keeps 
           Authorization: "Basic " + btoa("owner:" + hub.browserSecret),
         });
         expect(page.status).toBe(200);
-        const { revision, report } = JSON.parse(page.output.split("\r\n\r\n")[1]);
-        return { revision, report };
+        const body = page.output.split("\r\n\r\n")[1];
+        const { revision } = JSON.parse(body);
+        const report = /,"report":(.+),"remainingMs":\d+,/.exec(body);
+        if (!report) throw new Error("Missing serialized report in dashboard response");
+        return { revision, reportBytes: report[1] };
       };
       const initial = await (await owner("meta")).json();
       const { storeId, grantId } = await (await owner("activate", {
@@ -226,13 +229,19 @@ macTest("publication reports the invalid session field and the HTTPS view keeps 
       const receipt = (eventId: string) => owner("receipt?" + new URLSearchParams({ storeId, grantId, eventId }));
       const first = await publish(await attempt(0), "initial", report);
       expect(first.status).toBe(200);
-      const originalReceipt = await first.json();
+      const originalReceipt = await first.text();
       const original = await view();
       expect(original.revision).toBe(1);
-      expect(original.report).toEqual(report);
+      expect(JSON.parse(original.reportBytes)).toEqual(report);
       const target = await attempt(1);
+      const delivery = { id: "checked", title: "Checked dashboard", recordedAt: checkedAt,
+        source: "https://github.com/example/work/pull/42" };
       const refusals = [];
       for (const [field, invalid] of [
+        ["deliveries.0.recordedAt", { ...report, deliveries: [{ ...delivery, recordedAt: "invalid date" }] }],
+        ["deliveries.1.id", { ...report, deliveries: [delivery, delivery] }],
+        ["historyCoverage", { ...report, historyCoverage: "incomplete" }],
+        ["historyRange", { ...report, historyCoverage: "partial", historyRange: { start: checkedAt } }],
         ["sessions.1.id", { ...report, sessions: [session, session] }],
         ["sessions.0.reference", { ...report, references: [{ kind: "issue", number: 12, state: "closed" }],
           sessions: [{ ...session, reference: { kind: "issue", number: 12, state: "open" } }] }],
@@ -243,9 +252,15 @@ macTest("publication reports the invalid session field and the HTTPS view keeps 
         refusals.push({ reason, field: rejectedField });
         expect(await view()).toEqual(original);
         expect((await receipt(field)).status).toBe(404);
-        expect(await (await receipt("initial")).json()).toEqual(originalReceipt);
+        const preserved = await receipt("initial");
+        expect(preserved.status).toBe(200);
+        expect(await preserved.text()).toBe(originalReceipt);
       }
       expect(refusals).toEqual([
+        { reason: "invalid_report", field: "deliveries.0.recordedAt" },
+        { reason: "invalid_report", field: "deliveries.1.id" },
+        { reason: "invalid_report", field: "historyCoverage" },
+        { reason: "invalid_report", field: "historyRange" },
         { reason: "invalid_report", field: "sessions.1.id" },
         { reason: "invalid_report", field: "sessions.0.reference" },
       ]);
@@ -258,7 +273,7 @@ macTest("publication reports the invalid session field and the HTTPS view keeps 
       const nextReceipt = await next.json();
       expect(nextReceipt.revision).toBe(2);
       expect(await (await receipt("new-observation")).json()).toEqual(nextReceipt);
-      expect(await view()).toEqual({ revision: 2, report });
+      expect(await view()).toEqual({ revision: 2, reportBytes: original.reportBytes });
     } finally { hub.close(); }
   } finally { f.remove(); }
 });
