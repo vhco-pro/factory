@@ -205,7 +205,7 @@ export function validateHubReport(input: unknown) {
     ["historyRange", "references", "referenceRepository"]);
   version(row);
   const observedAt = reportInstant(row.observedAt, "Observation time");
-  const sessions = sessionList(row.sessions, observedAt);
+  const sessions = sessionList(row.sessions, observedAt, "sessions");
   const sessionIds = new Set(sessions.map(({ id }) => id));
   const questions = atReportField("questions", () => {
     if (!Array.isArray(row.questions)) throw new Error("Questions must be a list");
@@ -233,11 +233,11 @@ export function validateHubReport(input: unknown) {
     throw new ReportFieldError("referenceRepository", "Invalid reference repository");
   }
   const byNumber = new Map(references?.map((reference) => [reference.number, reference]));
-  for (const { reference } of sessions) {
+  for (const [index, { reference }] of sessions.entries()) {
     if (!reference) continue;
     const other = byNumber.get(reference.number);
     if (other && (other.kind !== reference.kind || other.state !== reference.state)) {
-      throw new Error("Contradictory GitHub reference");
+      throw new ReportFieldError(`sessions.${index}.reference`, "Contradictory GitHub reference");
     }
     byNumber.set(reference.number, reference);
   }
@@ -280,7 +280,7 @@ export function archivedActivity(activity: string) {
   return /(?:^|[,;]\s*)(?:(?:done|finished|merged|delivered)[,; ]+)?(?:stopped and )?archived\b(?!\s+(?:if|when|later|next)\b)/i.test(activity);
 }
 
-function sessionRecord(input: unknown) {
+function sessionRecord(input: unknown, reportField?: string) {
   const row = requireFields(input,
     ["id", "name", "state", "activity", "blockers", "next", "owner", "host", "harness", "checkedAt"], "Session", ["reference", "archived"]);
   if (!isSessionState(row.state)) {
@@ -308,20 +308,32 @@ function sessionRecord(input: unknown) {
     owner: line(row.owner, "Owner action"),
     host: line(row.host, "Host"),
     harness: line(row.harness, "Harness"),
-    checkedAt: row.checkedAt === null ? null : instant(row.checkedAt, "Session check"),
+    checkedAt: row.checkedAt === null ? null : reportField
+      ? atReportField(reportField + ".checkedAt", () => instant(reportInstant(row.checkedAt, "Session check"), "Session check"))
+      : instant(row.checkedAt, "Session check"),
     ...(Object.hasOwn(row, "reference") ? { reference: forgeReference(row.reference) } : {}),
     ...(row.archived !== undefined ? { archived: row.archived } : {}),
   };
 }
 
-function sessionList(value: unknown, publishedAt: string) {
-  if (!Array.isArray(value)) throw new Error("Sessions must be a list");
-  const sessions = value.map(sessionRecord);
-  if (new Set(sessions.map(({ id }) => id)).size !== sessions.length) {
-    throw new Error("Duplicate session ID");
+function sessionList(value: unknown, publishedAt: string, reportField?: "sessions") {
+  const invalid = (message: string, path = ""): never => {
+    throw reportField ? new ReportFieldError(reportField + path, message) : new Error(message);
+  };
+  if (!Array.isArray(value)) return invalid("Sessions must be a list");
+  const sessions = value.map((input, index) => {
+    if (!reportField) return sessionRecord(input);
+    const field = `${reportField}.${index}`;
+    return atReportField(field, () => sessionRecord(input, field));
+  });
+  const ids = new Set<string>();
+  for (const [index, { id }] of sessions.entries()) {
+    if (ids.has(id)) invalid("Duplicate session ID", `.${index}.id`);
+    ids.add(id);
   }
-  if (sessions.some(({ checkedAt }) => checkedAt !== null && checkedAt > publishedAt)) {
-    throw new Error("A session check is newer than its publication");
+  const future = sessions.findIndex(({ checkedAt }) => checkedAt !== null && checkedAt > publishedAt);
+  if (future >= 0) {
+    invalid("A session check is newer than its publication", `.${future}.checkedAt`);
   }
   return sessions;
 }

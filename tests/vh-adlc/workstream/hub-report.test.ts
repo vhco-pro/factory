@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
+import { validateSnapshot } from "../../../plugins/vh-adlc/scripts/workstream/ledger";
 import { readMarkdownLedger } from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
 
 const cli = fileURLToPath(new URL("../../../plugins/vh-adlc/scripts/workstream/cli.ts", import.meta.url));
@@ -115,6 +116,30 @@ test("a typed report refuses contradictory states for the same GitHub item", () 
   const result = run({ ...reportInput(), references: [{ kind: "issue", number: 12, state: "closed" }],
     sessions: [{ ...session, reference: { kind: "issue", number: 12, state: "open" } }] });
   expect(result.exitCode).toBe(2);
+});
+
+test("typed preparation normalizes session checks without relaxing legacy ledger timestamps", () => {
+  const session = { id: "worker", name: "Worker", activity: "Working", state: "active",
+    blockers: [], next: "Verify", owner: "None", host: "Mac", harness: "Codex", checkedAt: "2026-11-30T10:30:00+02:00" };
+  const report = { ...reportInput(), sessions: [
+    session,
+    { ...session, id: "night-worker", checkedAt: "2026-11-29T23:15:00.123456-06:00" },
+    { ...session, id: "unchecked", checkedAt: null },
+  ] };
+  expect(prepared(report).sessions.map(({ checkedAt }: { checkedAt: string | null }) => checkedAt))
+    .toEqual(["2026-11-30T08:30:00.000Z", "2026-11-30T05:15:00.123Z", null]);
+
+  for (const checkedAt of ["2026-11-31T10:00:00+02:00", "2026-11-30T10:00:00+00:60",
+    "2026-11-30T08:30:00", "2026-11-30T08:30:00-02:00"]) {
+    const result = run({ ...report, sessions: [{ ...session, checkedAt }] });
+    expect(result.exitCode).toBe(2);
+    expect(JSON.parse(result.stdout.toString())).toMatchObject({ status: "refused", reason: "invalid_report" });
+  }
+  const legacy = { schemaVersion: 1, revision: 1, publishedAt: observedAt,
+    workstream: { id: "mac", title: "Mac", description: "Mac workstream" } };
+  expect(() => validateSnapshot({ ...legacy, sessions: [session] })).toThrow("Session check must be an ISO timestamp in UTC");
+  expect(validateSnapshot({ ...legacy, sessions: [{ ...session, checkedAt: "2026-11-30T08:30:00.000Z" }] })
+    .sessions[0].checkedAt).toBe("2026-11-30T08:30:00.000Z");
 });
 
 test("different reply channels stay attached to the exact Markdown choices", () => {

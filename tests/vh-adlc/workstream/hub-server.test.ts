@@ -185,6 +185,84 @@ macTest("a named current hub uses its own issuer and leaves the preceding unname
   } finally { currentIssuer.remove(); preceding.remove(); }
 });
 
+macTest("publication reports the invalid session field and the HTTPS view keeps the prior report", async () => {
+  const f = fixture();
+  try {
+    const hub = await f.start();
+    try {
+      const owner = (endpoint: string, input?: Record<string, unknown>) =>
+        fetch("http://workstream-admin.localhost" + scope + "/" + endpoint, {
+          unix: hub.socket, headers: { authorization: "Bearer " + hub.adminSecret, "content-type": "application/json" },
+          ...(input ? { method: "POST", body: JSON.stringify({ schemaVersion: 1, ...input }) } : {}),
+        });
+      const view = async () => {
+        const page = await request(hub.url, f.cert, scope + "/view", {
+          Authorization: "Basic " + btoa("owner:" + hub.browserSecret),
+        });
+        expect(page.status).toBe(200);
+        const { revision, report } = JSON.parse(page.output.split("\r\n\r\n")[1]);
+        return { revision, report };
+      };
+      const initial = await (await owner("meta")).json();
+      const { storeId, grantId } = await (await owner("activate", {
+        storeId: initial.storeId, grantGeneration: initial.grantGeneration,
+      })).json();
+      const observedAt = new Date().toISOString();
+      const checkedAt = new Date(Date.parse(observedAt) - 1000).toISOString();
+      const metadata = { storeId, grantId, observedAt };
+      const session = { id: "worker", name: "Worker", state: "active", activity: "Working", blockers: [],
+        next: "Verify", owner: "None", host: "Mac", harness: "Codex", checkedAt };
+      const report = { schemaVersion: 1, ...binding, observedAt, historyCoverage: "unknown",
+        sessions: [session], questions: [], deliveries: [], decisions: [] };
+      const attempt = async (baseRevision: number) => {
+        const response = await owner("attempt", { ...metadata, baseRevision });
+        expect(response.status).toBe(200);
+        return { ...metadata, baseRevision, attemptId: (await response.json()).attemptId };
+      };
+      const publish = (target: Awaited<ReturnType<typeof attempt>>, eventId: string, report: object) =>
+        owner("publish", { ...target, eventId, prepared: JSON.stringify({
+          schemaVersion: 1, command: "prepare", status: "prepared", report,
+        }) });
+      const receipt = (eventId: string) => owner("receipt?" + new URLSearchParams({ storeId, grantId, eventId }));
+      const first = await publish(await attempt(0), "initial", report);
+      expect(first.status).toBe(200);
+      const originalReceipt = await first.json();
+      const original = await view();
+      expect(original.revision).toBe(1);
+      expect(original.report).toEqual(report);
+      const target = await attempt(1);
+      const refusals = [];
+      for (const [field, invalid] of [
+        ["sessions.1.id", { ...report, sessions: [session, session] }],
+        ["sessions.0.reference", { ...report, references: [{ kind: "issue", number: 12, state: "closed" }],
+          sessions: [{ ...session, reference: { kind: "issue", number: 12, state: "open" } }] }],
+      ] as const) {
+        const rejected = await publish(target, field, invalid);
+        expect(rejected.status).toBe(422);
+        const { reason, field: rejectedField } = await rejected.json();
+        refusals.push({ reason, field: rejectedField });
+        expect(await view()).toEqual(original);
+        expect((await receipt(field)).status).toBe(404);
+        expect(await (await receipt("initial")).json()).toEqual(originalReceipt);
+      }
+      expect(refusals).toEqual([
+        { reason: "invalid_report", field: "sessions.1.id" },
+        { reason: "invalid_report", field: "sessions.0.reference" },
+      ]);
+
+      const offset = new Date(Date.parse(checkedAt) + 2 * 60 * 60 * 1000).toISOString().replace("Z", "+02:00");
+      const next = await publish(target, "new-observation", {
+        ...report, sessions: [{ ...session, checkedAt: offset }],
+      });
+      expect(next.status).toBe(200);
+      const nextReceipt = await next.json();
+      expect(nextReceipt.revision).toBe(2);
+      expect(await (await receipt("new-observation")).json()).toEqual(nextReceipt);
+      expect(await view()).toEqual({ revision: 2, report });
+    } finally { hub.close(); }
+  } finally { f.remove(); }
+});
+
 macTest("authorized HTTPS navigation emits the exact Codex handoff and retired links have no destination", async () => {
   const f = fixture();
   try {
