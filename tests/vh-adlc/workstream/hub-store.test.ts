@@ -206,6 +206,9 @@ test("repository binding refuses colliding item numbers and leaves the attempt u
       ...request, prepared: JSON.stringify({ ...prepared, report: { ...prepared.report, referenceRepository } }),
     }));
     const before = readFileSync(path);
+    fault(() => commit(repository + "/issues/179"), 422, "invalid_report", "referenceRepository");
+    expect(readFileSync(path).equals(before)).toBe(true);
+    expect(hub.receipt(admin, request)).toBeNull();
     fault(() => commit("https://github.com/example/other"), 422, "scope_mismatch", "referenceRepository");
     expect(readFileSync(path).equals(before)).toBe(true);
     expect(hub.receipt(admin, request)).toBeNull();

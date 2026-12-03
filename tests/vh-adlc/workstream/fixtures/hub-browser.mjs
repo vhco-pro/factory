@@ -364,20 +364,48 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.equal(await page.locator(".session").count(), 0);
       await page.getByRole("button", { name: "Needs you" }).click();
       await recordedQuestion.waitFor({ state: "visible" });
-      for (const size of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
-        await page.setViewportSize(size);
-        const choice = recordedQuestion.locator(".recommended-option");
-        const reply = choice.locator("code");
-        await reply.scrollIntoViewIfNeeded();
-        assert.ok(await reply.evaluate((element) => {
-          const box = element.getBoundingClientRect();
-          return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
-        }));
-        assert.equal(await reply.innerText(), "cookie:  keep");
-        assert.match(await choice.locator(".choice-summary").innerText(), /Preserve the exact decision\./);
-        assert.equal(await choice.locator(".option-authority").innerText(), "Allows Update docs");
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      }
+      const action = recordedQuestion.getByRole("link", { name: "Open chat" });
+      const choice = recordedQuestion.locator(".recommended-option");
+      const summary = choice.locator(".choice-summary");
+      const reply = choice.locator("code");
+      const readLongChoice = async (paired) => {
+        for (const size of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+          await page.setViewportSize(size);
+          if (paired) {
+            await action.waitFor({ state: "visible" });
+            await filter.focus();
+            for (let count = 0; count < 12 && !(await action.evaluate(node => document.activeElement === node)); count++) {
+              await page.keyboard.press("Tab");
+            }
+            assert.ok(await action.evaluate(node => document.activeElement === node));
+          } else {
+            assert.equal(await action.count(), 0);
+          }
+          await summary.scrollIntoViewIfNeeded();
+          assert.ok(await summary.evaluate(node => {
+            const content = document.createRange();
+            content.selectNodeContents(node);
+            return Array.from(content.getClientRects()).every(box => box.left >= -1 && box.right <= innerWidth + 1);
+          }));
+          await reply.scrollIntoViewIfNeeded();
+          assert.ok(await reply.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+          }));
+          assert.equal(await reply.innerText(), "cookie:  keep");
+          assert.match(await summary.innerText(), /Preserve the exact decision\./);
+          assert.equal(await choice.locator(".option-authority").innerText(), "Allows Update docs");
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        }
+      };
+      await readLongChoice(true);
+      await page.route("**" + scope + "/view", (route) => route.fulfill({ status: 503 }));
+      await refresh();
+      await status("Stale").waitFor();
+      await readLongChoice(false);
+      await page.unroute("**" + scope + "/view");
+      await refresh();
+      await status("Fresh").waitFor();
       await page.setViewportSize(viewport);
 
       await page.getByRole("button", { name: "Archived", exact: true }).click();
