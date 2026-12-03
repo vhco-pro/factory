@@ -1469,6 +1469,10 @@ test.each([
   ["completed CI check", "PR #42 is open after CI passed.", "open"],
   ["completed GitHub checks", "PR #42 is open after GitHub checks passed.", "open"],
   ["completed check list", "PR #42 is open after CI, smoke tests, and type checks passed.", "open"],
+  ["separate completed results", "PR #42 is open after CI passed and smoke tests succeeded.", "open"],
+  ["leading coordinated results", "After CI passed, smoke tests succeeded, and type checks passed, PR #42 is open.", "open"],
+  ["leading mixed check list", "After CI passed, smoke tests are pending, PR #42 is open.", "unknown"],
+  ["trailing mixed check list", "PR #42 is open after CI passed and smoke tests are pending.", "unknown"],
   ["leading completed checks", "After GitHub Actions and smoke tests passed, PR #42 is open.", "open"],
   ["trailing after prerequisite", "PR #42 is open after the upload succeeds.", "unknown"],
   ["pending check list", "PR #42 is open after CI, smoke tests, and type checks pass.", "unknown"],
@@ -1483,6 +1487,10 @@ test.each([
   ["trailing assumption", "PR #42 is open assuming the upload succeeds.", "unknown"],
   ["leading assumption", "Assuming the upload succeeds, PR #42 is open.", "unknown"],
   ["confirmation pending", "PR #42 is open pending confirmation.", "unknown"],
+  ["owner confirmation pending", "PR #42 is open pending owner confirmation.", "unknown"],
+  ["named confirmation awaited", "PR #42 is open awaiting the maintainer’s verification.", "unknown"],
+  ["shared named confirmation", "PR #42 is open and PR #43 is closed pending reviewer approval.", "unknown"],
+  ["separate named confirmation", "PR #42 is open, but PR #43 is closed pending owner confirmation.", "open"],
   ["verification awaited", "PR #42 is open awaiting verification.", "unknown"],
   ["parenthesized confirmation", "PR #42 is open (pending confirmation).", "unknown"],
   ["subject to confirmation", "PR #42 is open subject to confirmation.", "unknown"],
@@ -1865,6 +1873,12 @@ test.each([
   ["named completed CI prerequisite", "The owner merged PR #42 after CI passed.", true],
   ["completed GitHub checks", "The owner merged PR #42 after GitHub checks passed.", true],
   ["completed comma-separated check list", "The owner merged PR #42 after CI, smoke tests, and type checks passed.", true],
+  ["separate completed check results", "The owner merged PR #42 after CI passed and smoke tests succeeded.", true],
+  ["comma-separated completed results", "The owner merged PR #42 after CI passed, smoke tests succeeded, and type checks passed.", true],
+  ["mixed shared and separate predicates", "The owner merged PR #42 after CI passed and smoke tests and type checks succeeded.", true],
+  ["completed leading results", "After CI passed, smoke tests succeeded, and type checks passed, the owner merged PR #42.", true],
+  ["mixed trailing results", "The owner merged PR #42 after CI passed and smoke tests are pending.", false],
+  ["mixed leading results", "After CI passed, smoke tests are pending, the owner merged PR #42.", false],
   ["completed unpunctuated final conjunction", "PR #42 was merged after CI, smoke tests and GitHub Actions succeeded.", true],
   ["completed leading check list", "After CI, smoke tests, and GitHub status checks passed, the owner merged PR #42.", true],
   ["named completed build prerequisite", "The owner merged PR #42 after the macOS build succeeded.", true],
@@ -1874,6 +1888,9 @@ test.each([
   ["pending trailing check list", "The owner merged PR #42 after CI, smoke tests and type checks pass.", false],
   ["conditional despite completed check list", "After CI, smoke tests and type checks passed, the owner merged PR #42 if approved.", false],
   ["conditional completed checks", "The owner merged PR #42 after CI passed if approved.", false],
+  ["unchecked reported merge", "The owner merged PR #42 (reported, not checked).", false],
+  ["named approval attached to merge", "The owner merged PR #42 (pending owner confirmation).", false],
+  ["named approval before merge", "Pending owner confirmation, the owner merged PR #42.", false],
   ["coordinated verification objects", "The owner merged PR #42 and verified the build and smoke test when CI finished.", true],
   ["verification object list", "The owner merged PR #42 and verified the build, integration tests, and CI when checks finished.", true],
   ["verification coordinates separate verbs", "The owner merged PR #42 and verified the build and ran smoke tests when CI finished.", false],
@@ -1899,6 +1916,32 @@ test.each([
   expect(report.references).toContainEqual({ kind: "pull-request", number: 42, state: isMerge ? "merged" : "unknown" });
   expect(observed.deliveries).toEqual(report.deliveries);
   expect(observed.references).toEqual(report.references);
+});
+
+test("provisional Markdown completions keep reported text and leave independent facts intact", () => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const activity = "PR #42 is merged (reported, not checked).";
+  const body = markdown.replace("working | wait", `${activity} | Inspect PR #45`)
+    .replace("PR #20 merged.", "The owner merged PR #42 (reported, not checked) and PR #43; " +
+      "PR #44 was merged; Correction: PR #44 was never merged (reported, not checked); " +
+      "PR #45 was delivered (pending the owner’s confirmation). " +
+      'The training note quotes "PR #44 was merged (reported, not checked)."');
+  const report = prepared(body, ["--markdown", ...args]);
+  const source = { repository, markdown: body, references: [] };
+  const observed = prepared(source, ["--markdown-observations", ...args]);
+  expect(report.sessions[0].activity).toBe(activity);
+  expect(observed.sessions).toEqual(report.sessions);
+  const deliveries = report.deliveries.filter(({ id }: { id: string }) => ["pr-42", "pr-43", "pr-44", "pr-45"].includes(id));
+  expect(deliveries.map(({ title }: { title: string }) => title)).toEqual(["PR #43 merged", "PR #44 merged"]);
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toEqual(report.references);
+  expect(report.references).toEqual(expect.arrayContaining([42, 45].map((number) => ({ kind: "pull-request", number, state: "unknown" }))));
+  const checked = [{ kind: "pull-request", number: 42, state: "closed" }, { kind: "pull-request", number: 44, state: "open" }];
+  const withChecked = prepared({ ...source, references: checked }, ["--markdown-observations", ...args]);
+  expect(withChecked.references).toEqual(expect.arrayContaining(checked));
+  expect(withChecked.deliveries).toEqual(report.deliveries);
 });
 
 test("links inside code and negated draft creation do not establish forge facts", () => {
