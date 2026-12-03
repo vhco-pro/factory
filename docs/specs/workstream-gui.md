@@ -7,10 +7,7 @@ goal: "An owner opens a private Mac dashboard, sees the orchestrator's current w
 covers:
   - .agents/plugins/marketplace.json
   - .claude-plugin/marketplace.json
-  - plugins/vh-adlc/skills/vh-adlc-orchestrate/
-  - plugins/vh-adlc/references/orchestrate.md
-  - plugins/vh-adlc/references/authority.md
-  - plugins/vh-adlc/scripts/workstream/
+  - plugins/vh-adlc/
   - docs/internal/prototypes/workstream-page/fixtures/initial.json
   - docs/internal/prototypes/workstream-page/fixtures/clear-startup-probe.json
   - docs/internal/prototypes/workstream-page/fixtures/ledger.md
@@ -69,33 +66,31 @@ current and the browser has time left to use the fresh result. If the report has
 expired, its questions and answer channels remain
 readable and the native conversations remain in their respective apps.
 
-The first milestone is the Mac dashboard. The feature list also covers automatic status
-publication, device and harness enrollment, direct replies, and moving the durable queue off
-GitHub. The installed Mac candidate at `7fc0b5ae` passed 79 dashboard tests
-and the trusted Chromium desktop and Firefox phone journeys. A disposable
-Mac preview published the real ledger and 69 checked GitHub states through
-the verified owner copy. The owner verified transfer and access boundaries with separate Mac UIDs at
-`66f89da4`. Signed-in Claude and the selected Codex desktop chat remain open for
-direct confirmation.
-The owner left the physical sleep checks open. Completion still requires either
-evidence from both checks or separate owner approval to track them as residual work.
+The first milestone is the private Mac dashboard. The latest installed candidate
+at `ef4b515b` passed 159 tests and both browser journeys. The owner verified
+transfer and the access boundary across separate Mac accounts at `70baa19c`.
+A single-browser signed-in Claude handoff, the Codex desktop handoff and a first
+start from the documented owner setup still need recorded proof. Automated checks
+cover recovery before expiry and refusal after expiry. At the owner's direction,
+the two physical sleep rehearsals remain open as follow-up D-08.
 
 ### Background
 
-The owner’s Cookie wait example from the Mac pilot showed four choices and
-exact reply text for Narrow while the next revision waited on a decision. To choose
-another option, the owner reported needing to find the native chat and answer
-there. The owner had to find the native chat and enter the chosen reply there.
-The next revision waited for that reply. The established procedure records the
-answer in the ledger or work-item issue. The owner reports other active Claude
-Code sessions on other devices. We have this example and no measured duration
-or frequency across workstreams. [Mac workstream ledger](https://github.com/michielvha/vh-adlc/issues/179)
+The owner reported that the Cookie wait decision delayed the next revision.
+Choosing an alternative required finding the native chat and answering there.
+The [ledger fixture](../../tests/vh-adlc/workstream/markdown-ledger.test.ts)
+records four choices and the exact Narrow reply. The ordinary workstream
+procedure records the decision in the ledger or work-item issue. The owner
+also reports active Claude Code sessions on other devices. This pilot supplied
+one example and no measured frequency or duration. [Mac workstream ledger](https://github.com/michielvha/vh-adlc/issues/179)
 
 The simplest alternative is to keep the GitHub issue with verified chat links. The
 [prototype CLI](../../plugins/vh-adlc/scripts/workstream/README.md#open-a-chat-or-send-a-reply)
 already supports a live reader and owner-configured links. A private dashboard adds a question
 inbox without relying on issue formatting or making new public writes. Start with one private
-report and an owner-reviewed publish. Automatically authenticating activity from more than
+report and an owner-reviewed publish. Separate grants let the owner stop a
+publisher while keeping history readable. A durable receipt resolves an
+ambiguous client result after the hub has committed. Automatically authenticating activity from more than
 one process or device merits its own implementation milestone.
 
 ### Product feature list
@@ -116,7 +111,7 @@ Later increments require their own reviewed scope and proof before implementatio
 - Keep the hub and publisher independent of forge and harness credentials. Ordinary coordination, owner answer recording, the Markdown ledger and its existing reader continue independently.
 - Not handled: remote ingress, automatic publication, remote enrollment, direct chat sends, moving the durable ledger, or importing private history. They are later increments.
 - Use a named store in this version's dedicated state directory. Preserve the preceding store and its installed version. In-place migration and automatic disposal of completed bundles or abandoned staging are deferred.
-- Verify locally. CI/CD changes are deferred by the owner.
+- Verify locally. This milestone uses controlled server and browser clocks to prove recovery before expiry and refusal after expiry. Keep both physical Mac sleep rehearsals open under D-08. The owner deferred CI/CD changes.
 
 ## Design
 
@@ -400,9 +395,12 @@ including a session's primary reference. Infer a fallback state only from the
 session's State cell or a recorded completed merge. A State assertion starts
 a clause with the item and its recorded state, such as `PR #42 is open` or
 `Draft PR #42`. Questions, conditions and rehearsal-only claims do not establish state.
-If recorded fallback states disagree for the same item, show unknown until a current
-checked observation supplies the state. Keep dated delivery history visible independently.
-Mentions in titles or next steps can identify the kind of item.
+If fallback states disagree for the same item, show unknown until a current
+checked observation supplies the state. If only shorthand gives conflicting
+kinds for the same number, leave the bare number as text until a checked
+observation supplies the kind. A validated same-repository Markdown item link
+outside a literal span takes precedence over conflicting shorthand. Keep its
+literal destination. Preserve dated delivery history independently.
 Preparation only reads the supplied input. The existing opt-in, byte-limit and owner-confirmed publication rules
 apply in both Markdown modes.
 
@@ -425,8 +423,9 @@ such a merge directive, leave a bare number as text. For an explicit matching
 repository URL, keep its literal path. If its kind conflicts with the report's
 kind, show a neutral icon beside that explicit link. Apply the same status rule
 to Source links. Preserve a decision target's explicit repository in the
-prepared report. Keep a foreign target and its revision as text. For an explicit
-foreign GitHub item link whose label omits the repository, show the repository beside it.
+prepared report. Keep a foreign target and its revision as text. In a decision's
+Target field, show the repository when an explicit foreign GitHub item link has a
+label that omits it.
 
 Decisions have their own ID, date and recorded source when available. Create a
 delivery only from a completed delivery recorded in status facts. The Mac
@@ -459,7 +458,9 @@ the question's heading or context. Put `Authorization: <what this allows>`
 on its own indented line or after a full stop, exclamation mark, question mark
 or semicolon, before the choice's optional `Reply` field.
 Copy that authorization beside the choice. Markdown preparation refuses a choice
-field that exceeds the typed report's limit and names the field. The owner can
+field that exceeds the typed report's limit and names the field. Validate
+each recorded reply channel before selecting a shared channel or rendering
+per-choice channels. The owner can
 edit the source before preparing again.
 
 For an exact reply, prefer its `replyChannel` and use the question channel as
@@ -589,7 +590,9 @@ of the same eligible revision after wake, restore its existing links when
 the browser's conservative age budget stays positive. Use the same pairing
 without another publication or confirmation. If the report expires during sleep, keep
 its questions and answer channels visible and let the owner continue from the
-native conversation in Claude or Codex.
+native conversation in Claude or Codex. The milestone exercises both paths
+with controlled clocks on the same publication and pairing. D-08 tracks
+verification on physically sleeping hardware.
 Ignore superseded results, including errors. The authenticated view makes a
 stale report's retained text available and sends its grant status and remaining
 eligible lifetime. For a fresh response, the browser deducts the larger nonnegative elapsed
@@ -717,254 +720,22 @@ use the recorded answer channel or find the original question in native chat.
 ## Acceptance Criteria
 
 - [ ] AC-01: The dashboard shows the orchestrator's progress, active work, blocker and next step, recorded deliveries and decision history. **Needs you** includes every current question as defined in the glossary, at desktop and phone widths.
-      Evidence: R-71 returned not met at `5b8cc285`.
-      Evidence: R-70 returned not met at `87632d2a`.
-      Evidence: R-69 returned not met at `13b6e773`.
-      Evidence: R-67 returned not met at `ae1f5abf`.
-      Evidence: R-65 returned not met at `6ce0d9e6`.
-      Evidence: R-64 returned not met at `fce5ba93`.
-      Evidence: R-63 returned not met at `df90aba1`.
-      Evidence: R-62 returned not met at `70baa19c`.
-      Evidence: R-61 returned not met at `8578812e`.
-      Evidence: R-60 returned not met at `a4334cb6`.
-      Evidence: R-59 returned not met at `a490776c`.
-      Evidence: R-58 returned not met at `a83c4792`.
-      Evidence: R-57 returned not met at `3e5f9d72`.
-      Evidence: R-56 returned not met at `a9a5f067`.
-      Evidence: R-55 returned not met at `0eaf6c62`.
-      Evidence: R-54 returned not met at `d5433467`.
-      Evidence: R-53 returned not met at `e66c7bd9`.
-      Evidence: R-52 returned not met at `59514008`.
-      Evidence: R-51 returned not met at `e4e04440`.
-      Evidence: R-50 returned not met at `39fb5f2f`.
-      Evidence: R-49 returned not met at `06bfcd20`.
-      Evidence: R-48 returned not met at `b69bff11`.
-      Evidence: R-47 returned not met at `657c57f7`.
-      Evidence: R-46 returned not met at `9847e6ef`.
-      Evidence: R-45 returned not met at `a1d29d3a`.
-      Evidence: R-44 returned not met at `6ed4b65e`.
-      Evidence: R-43 returned not met at `49d02c58`.
-      Evidence: R-42 returned not met at `542d6d05`.
-      Evidence: R-41 returned not met at `9fbd3410`.
 - [ ] AC-02: Opted-in preparation emits a typed report without hub access. Owner-confirmed local publication updates the private dashboard. Replays, conflicts and expiry preserve the intended report and state labels.
-      Evidence: R-71 returned met at `5b8cc285`.
-      Evidence: R-70 returned met at `87632d2a`.
-      Evidence: R-69 returned not verified at `13b6e773`.
-      Evidence: R-67 returned not verified at `ae1f5abf`.
-      Evidence: R-65 returned not verified at `6ce0d9e6`.
-      Evidence: R-64 returned not verified at `fce5ba93`.
-      Evidence: R-63 returned not verified at `df90aba1`.
-      Evidence: R-62 returned not verified at `70baa19c`.
-      Evidence: R-61 returned not verified at `8578812e`.
-      Evidence: R-60 returned met at `a4334cb6`.
-      Evidence: R-59 returned met at `a490776c`.
-      Evidence: R-58 returned met at `a83c4792`.
-      Evidence: R-57 returned not verified at `3e5f9d72`.
-      Evidence: R-56 returned not verified at `a9a5f067`.
-      Evidence: R-55 returned not verified at `0eaf6c62`.
-      Evidence: R-54 returned not verified at `d5433467`.
-      Evidence: R-53 returned met at `e66c7bd9`.
-      Evidence: R-52 returned met at `59514008`.
-      Evidence: R-51 returned not verified at `e4e04440`.
-      Evidence: R-50 returned not verified at `39fb5f2f`.
-      Evidence: R-49 returned not verified at `06bfcd20`.
-      Evidence: R-48 returned not verified at `b69bff11`.
-      Evidence: R-47 returned not verified at `657c57f7`.
-      Evidence: R-46 returned not verified at `9847e6ef`.
-      Evidence: R-45 returned not verified at `a1d29d3a`.
-      Evidence: R-44 returned not verified at `6ed4b65e`.
-      Evidence: R-43 returned not verified at `49d02c58`.
-      Evidence: R-42 returned met at `542d6d05`.
-      Evidence: R-41 returned not verified at `9fbd3410`.
 - [ ] AC-03: Every question shows its recorded action, choices and answer details, including distinct channels where recorded per choice. **Open chat** uses only the exact current owner-approved pairing and opens the intended Claude Remote Control session or local Codex desktop chat. A successful wake refresh with a positive browser budget restores eligible links for that same report. Changed or ambiguous decisions and failed verification leave the question readable.
-      Evidence: R-71 returned not met at `5b8cc285`.
-      Evidence: R-70 returned not met at `87632d2a`.
-      Evidence: R-69 returned not met at `13b6e773`.
-      Evidence: R-67 returned not met at `ae1f5abf`.
-      Evidence: R-65 returned not met at `6ce0d9e6`.
-      Evidence: R-64 returned not met at `fce5ba93`.
-      Evidence: R-63 returned not met at `df90aba1`.
-      Evidence: R-62 returned not met at `70baa19c`.
-      Evidence: R-61 returned not met at `8578812e`.
-      Evidence: R-60 returned not met at `a4334cb6`.
-      Evidence: R-59 returned not verified at `a490776c`.
-      Evidence: R-58 returned not met at `a83c4792`.
-      Evidence: R-57 returned not met at `3e5f9d72`.
-      Evidence: R-56 returned not met at `a9a5f067`.
-      Evidence: R-55 returned not met at `0eaf6c62`.
-      Evidence: R-54 returned not met at `d5433467`.
-      Evidence: R-53 returned not met at `e66c7bd9`.
-      Evidence: R-52 returned not verified at `59514008`.
-      Evidence: R-51 returned not verified at `e4e04440`.
-      Evidence: R-50 returned not verified at `39fb5f2f`.
-      Evidence: R-49 returned not verified at `06bfcd20`.
-      Evidence: R-48 returned not met at `b69bff11`.
-      Evidence: R-47 returned not met at `657c57f7`.
-      Evidence: R-46 returned not met at `9847e6ef`.
-      Evidence: R-45 returned not verified at `a1d29d3a`.
-      Evidence: R-44 returned not met at `6ed4b65e`.
-      Evidence: R-43 returned not met at `49d02c58`.
-      Evidence: R-42 returned not verified at `542d6d05`.
-      Evidence: R-41 returned not verified at `9fbd3410`.
 - [ ] AC-04: Dashboard reads, preparation, rejected inputs and owner publication create no forge write, model call or harness send. The ordinary orchestration procedure continues with or without preparation.
-      Evidence: R-71 returned met at `5b8cc285`.
-      Evidence: R-70 returned met at `87632d2a`.
-      Evidence: R-69 returned not verified at `13b6e773`.
-      Evidence: R-67 returned not verified at `ae1f5abf`.
-      Evidence: R-65 returned met at `6ce0d9e6`.
-      Evidence: R-64 returned met at `fce5ba93`.
-      Evidence: R-63 returned met at `df90aba1`.
-      Evidence: R-62 returned met at `70baa19c`.
-      Evidence: R-61 returned met at `8578812e`.
-      Evidence: R-60 returned met at `a4334cb6`.
-      Evidence: R-59 returned met at `a490776c`.
-      Evidence: R-58 returned met at `a83c4792`.
-      Evidence: R-57 returned met at `3e5f9d72`.
-      Evidence: R-56 returned met at `a9a5f067`.
-      Evidence: R-55 returned met at `0eaf6c62`.
-      Evidence: R-54 returned met at `d5433467`.
-      Evidence: R-53 returned met at `e66c7bd9`.
-      Evidence: R-52 returned met at `59514008`.
-      Evidence: R-51 returned not verified at `e4e04440`.
-      Evidence: R-50 returned not verified at `39fb5f2f`.
-      Evidence: R-49 returned not verified at `06bfcd20`.
-      Evidence: R-48 returned met at `b69bff11`.
-      Evidence: R-47 returned met at `657c57f7`.
-      Evidence: R-46 returned met at `9847e6ef`.
-      Evidence: R-45 returned met at `a1d29d3a`.
-      Evidence: R-44 returned met at `6ed4b65e`.
-      Evidence: R-43 returned not verified at `49d02c58`.
-      Evidence: R-42 returned met at `542d6d05`.
-      Evidence: R-41 returned met at `9fbd3410`.
 - [ ] AC-05: Browser sign-in uses trusted per-run HTTPS and current credentials. The separate untrusted account cannot reach private state, keys or the socket or modify trusted executable inputs and configuration, whether the hub is serving or stopped.
-      Evidence: R-71 returned not verified at `5b8cc285`.
-      Evidence: R-70 returned not verified at `87632d2a`.
-      Evidence: R-69 returned not verified at `13b6e773`.
-      Evidence: R-67 returned not verified at `ae1f5abf`.
-      Evidence: R-65 returned not verified at `6ce0d9e6`.
-      Evidence: R-64 returned not verified at `fce5ba93`.
-      Evidence: R-63 returned not verified at `df90aba1`.
-      Evidence: R-62 returned not verified at `70baa19c`.
-      Evidence: R-61 returned not verified at `8578812e`.
-      Evidence: R-60 returned not verified at `a4334cb6`.
-      Evidence: R-59 returned not verified at `a490776c`.
-      Evidence: R-58 returned not verified at `a83c4792`.
-      Evidence: R-57 returned not verified at `3e5f9d72`.
-      Evidence: R-56 returned not verified at `a9a5f067`.
-      Evidence: R-55 returned not verified at `0eaf6c62`.
-      Evidence: R-54 returned not verified at `d5433467`.
-      Evidence: R-53 returned not verified at `e66c7bd9`.
-      Evidence: R-52 returned not verified at `59514008`.
-      Evidence: R-51 returned not verified at `e4e04440`.
-      Evidence: R-50 returned not verified at `39fb5f2f`.
-      Evidence: R-49 returned not verified at `06bfcd20`.
-      Evidence: R-48 returned not verified at `b69bff11`.
-      Evidence: R-47 returned not verified at `657c57f7`.
-      Evidence: R-46 returned not verified at `9847e6ef`.
-      Evidence: R-45 returned not verified at `a1d29d3a`.
-      Evidence: R-44 returned not verified at `6ed4b65e`.
-      Evidence: R-43 returned not verified at `49d02c58`.
-      Evidence: R-42 returned not verified at `542d6d05`.
-      Evidence: R-41 returned not verified at `9fbd3410`.
 - [ ] AC-06: Browser and administration authority stay scoped to the configured workstream. No request crossing a scope or role boundary reads or changes its state. An admin can look up an earlier receipt in the same store. Current administrator authorization permits activation and withdrawal. Publication and pairing mutations require the current active grant.
-      Evidence: R-71 returned met at `5b8cc285`.
-      Evidence: R-70 returned met at `87632d2a`.
-      Evidence: R-69 returned met at `13b6e773`.
-      Evidence: R-67 returned met at `ae1f5abf`.
-      Evidence: R-65 returned met at `6ce0d9e6`.
-      Evidence: R-64 returned met at `fce5ba93`.
-      Evidence: R-63 returned met at `df90aba1`.
-      Evidence: R-62 returned met at `70baa19c`.
-      Evidence: R-61 returned met at `8578812e`.
-      Evidence: R-60 returned met at `a4334cb6`.
-      Evidence: R-59 returned met at `a490776c`.
-      Evidence: R-58 returned met at `a83c4792`.
-      Evidence: R-57 returned met at `3e5f9d72`.
-      Evidence: R-56 returned met at `a9a5f067`.
-      Evidence: R-55 returned met at `0eaf6c62`.
-      Evidence: R-54 returned met at `d5433467`.
-      Evidence: R-53 returned met at `e66c7bd9`.
-      Evidence: R-52 returned met at `59514008`.
-      Evidence: R-51 returned met at `e4e04440`.
-      Evidence: R-50 returned met at `39fb5f2f`.
-      Evidence: R-49 returned met at `06bfcd20`.
-      Evidence: R-48 returned met at `b69bff11`.
-      Evidence: R-47 returned met at `657c57f7`.
-      Evidence: R-46 returned met at `9847e6ef`.
-      Evidence: R-45 returned met at `a1d29d3a`.
-      Evidence: R-44 returned met at `6ed4b65e`.
-      Evidence: R-43 returned met at `49d02c58`.
-      Evidence: R-42 returned met at `542d6d05`.
-      Evidence: R-41 returned met at `9fbd3410`.
 - [ ] AC-08: Restart preserves the report and receipts while requiring a fresh grant and report for live links. A new store starts empty, rejects prior-store submissions and can rebuild from a newly prepared owner-approved report. Each installed payload can reopen its own compatible store with its receipts intact.
-      Evidence: R-71 returned met at `5b8cc285`.
-      Evidence: R-70 returned met at `87632d2a`.
-      Evidence: R-69 returned met at `13b6e773`.
-      Evidence: R-67 returned met at `ae1f5abf`.
-      Evidence: R-65 returned met at `6ce0d9e6`.
-      Evidence: R-64 returned met at `fce5ba93`.
-      Evidence: R-63 returned met at `df90aba1`.
-      Evidence: R-62 returned met at `70baa19c`.
-      Evidence: R-61 returned met at `8578812e`.
-      Evidence: R-60 returned met at `a4334cb6`.
-      Evidence: R-59 returned met at `a490776c`.
-      Evidence: R-58 returned met at `a83c4792`.
-      Evidence: R-57 returned met at `3e5f9d72`.
-      Evidence: R-56 returned met at `a9a5f067`.
-      Evidence: R-55 returned met at `0eaf6c62`.
-      Evidence: R-54 returned met at `d5433467`.
-      Evidence: R-53 returned met at `e66c7bd9`.
-      Evidence: R-52 returned met at `59514008`.
-      Evidence: R-51 returned met at `e4e04440`.
-      Evidence: R-50 returned met at `39fb5f2f`.
-      Evidence: R-49 returned met at `06bfcd20`.
-      Evidence: R-48 returned met at `b69bff11`.
-      Evidence: R-47 returned met at `657c57f7`.
-      Evidence: R-46 returned met at `9847e6ef`.
-      Evidence: R-45 returned met at `a1d29d3a`.
-      Evidence: R-44 returned met at `6ed4b65e`.
-      Evidence: R-43 returned met at `49d02c58`.
-      Evidence: R-42 returned met at `542d6d05`.
-      Evidence: R-41 returned met at `9fbd3410`.
 
 - [ ] AC-09: The dashboard links GitHub work items and commits, shows observed issue and PR states, and keeps archived sessions accessible under **Archived**. The orchestrator can prepare these facts with the Mac ledger using the protected report exchange.
-      Evidence: R-71 returned not met at `5b8cc285`.
-      Evidence: R-70 returned not met at `87632d2a`.
-      Evidence: R-69 returned not met at `13b6e773`.
-      Evidence: R-67 returned not met at `ae1f5abf`.
-      Evidence: R-65 returned not met at `6ce0d9e6`.
-      Evidence: R-64 returned not met at `fce5ba93`.
-      Evidence: R-63 returned not met at `df90aba1`.
-      Evidence: R-62 returned not met at `70baa19c`.
-      Evidence: R-61 returned not met at `8578812e`.
-      Evidence: R-60 returned not met at `a4334cb6`.
-      Evidence: R-59 returned not met at `a490776c`.
-      Evidence: R-58 returned not met at `a83c4792`.
-      Evidence: R-57 returned not met at `3e5f9d72`.
-      Evidence: R-56 returned not met at `a9a5f067`.
-      Evidence: R-55 returned not met at `0eaf6c62`.
-      Evidence: R-54 returned not met at `d5433467`.
-      Evidence: R-53 returned not met at `e66c7bd9`.
-      Evidence: R-52 returned not met at `59514008`.
-      Evidence: R-51 returned not met at `e4e04440`.
-      Evidence: R-50 returned not met at `39fb5f2f`.
-      Evidence: R-49 returned not met at `06bfcd20`.
-      Evidence: R-48 returned not met at `b69bff11`.
-      Evidence: R-47 returned not met at `657c57f7`.
-      Evidence: R-46 returned not met at `9847e6ef`.
-      Evidence: R-45 returned not met at `a1d29d3a`.
-      Evidence: R-44 returned not met at `6ed4b65e`.
-      Evidence: R-43 returned not met at `49d02c58`.
-      Evidence: R-42 returned not met at `542d6d05`.
-      Evidence: R-41 returned not met at `9fbd3410`.
 
 ## Test Plan
 
 | Criterion | Proof |
 | --- | --- |
 | AC-01 | Launch the installed candidate and seed current work, the named blocker and next step, one delivered PR, a later scheduling decision, a history gap and assigned, unassigned, attention-only and historical questions. Verify the latest delivery and exact **Needs you** membership. Inspect populated, stale, empty and unavailable captures at Chromium desktop and Firefox phone widths. Verify reading order, reachable controls, keyboard focus, no clipping and manual 200 percent browser zoom with measured viewport. Use preparation input with two recorded deliveries in reverse date order, an unchecked claim, a completed session and a scheduling decision. Assert the ordered delivery list and each permitted evidence link. Omit an older record from the next report and verify it is absent. Compare delivery times and evidence against the prepared input. Check known empty history and unknown Mac Markdown coverage, including after rebuild. Drive that preparation through the actual Mac Markdown path, including a scheduling decision that quotes merge wording. Compare times and evidence to the exact status facts. From the Reports specimen “the owner merged PR #200”, show 2026-11-27 at day precision and verify https://github.com/michielvha/vh-adlc/pull/200. Verify that “schedule a review of the note ‘the owner merged PR #200’” and “unchecked claim: owner merged PR #200” create no delivery. Give two proven deliveries the same normalized key and assert delivery ID order. Prepare typed source input with complete coverage and only start, then only end. Verify partial coverage and no range in both cases. Supply a malformed single bound and require preparation to refuse on historyRange before dropping that bound. Prepare typed input with historyCoverage complete and both historyRange bounds using distinct nonzero offsets. Assert historyCoverage partial and exact UTC bounds in the report. On-screen, require Incomplete history and both UTC bounds, including after rebuild. Replace a report while focus is on a session summary. Reuse its ID for a different session and require focus on the queue heading. |
-| AC-02 | Exercise routine status and the explicit prepare request with opt-in, then run the installed owner publisher and observe the open page update. With redirected streams parse versioned records and verify exit codes and receipt IDs. Prove only the exact confirmed bytes publish. Reject bad scope, unsupported schema, duplicate IDs, timestamps in the future, oversized input and stale revisions without changing the report. Race two writes and interrupt between view update and receipt insert. Distinguish loss before and after commit using a separate receipt lookup. Delay metadata and then stall the write to verify the combined budget. Exercise late refreshes, same-revision recovery from a transient failure, and browser and redirect refusal after expiry. Simulate a backward clock step during the confirmation prompt and after expiry without changing the report's deadline. Rehearse owner-mediated transfer of both prepared results across the two UIDs. Call the disabled prepare command directly and inspect skipped. Assert exact record sequences and exits for refusal before submit, conflict after submit, unconfirmed, authorized absent receipt and wrong store. Submit two prepared reports in reverse observation order using the latest revision each time. Transfer and compare the bytes for a report larger than typical shell inline output. Check a fresh report still publishes after the grant is two hours old. Hold an approved submit past its attempt deadline and require unchanged state and no receipt. Exercise skipped, oversized and failed staging. Require bounded writes, cleanup on ordinary failure and no completed bundle. After valid output, disable preparation or independently change only its source label, harness UID or owner UID before the final opt-in check. Test each UID mismatch with successfully loaded settings at final comparison, separately from invalid file ownership and caller cases. In each case require removal of incomplete staging and no finalization. Verify disabled orchestration creates no bundle, then retry successfully. Rehearse a quiet routine pass without a material change and an explicit request. Discover each complete pathname and checksum via the documented path, compare the private copy byte-for-byte and verify the completed bundles and other staging directories remain untouched. During transfer try a nonregular checksum, a growing report and a changed digest. Require bounded refusal and only exact private copies. A connect timeout after flush with proven zero bytes sent emits attempt, then refused/transport_unavailable with the same three IDs and exit 2. A possible send followed by an indeterminate result emits attempt, then unconfirmed with those IDs and exit 3. Exercise wrong store, stale scope, missing terminal and cancellation. Publish one event ID under two successive grants and query both receipts by original grant ID. In one grant advance the view then require the exact replay receipt and unchanged newer view. Jump the wall clock forward so ten minutes of eligibility remain. Correct it backward and advance the continuous clock across those ten minutes while holding awake-only elapsed time fixed. Verify the same observation is stale on read and cannot redirect, publish or create a receipt. Sleep a separately authorized disposable Mac across a report cutoff with the browser left visible. After its first wake refresh verify retained text, the Stale label, disabled links and old-route refusal. Confirm real continuous time advanced during sleep. In the browser fixture capture an actual Fresh response with positive remaining time, then hold those response bytes. Advance UTC across the cutoff while the elapsed-time clock pauses. Release those same bytes and assert that neither Fresh nor an enabled link appears on delivery or before the next response. Repeat with elapsed time crossing the cutoff while UTC moves backward. For the positive control advance both clocks by less than the budget but make their sum exceed it. Require Fresh with the original pairing. In another run start with a rendered Fresh state and advance UTC across its cutoff while holding the browser elapsed clock. With no explicit resume event, hold the next scheduled read. Require retained text, Stale and disabled links while that read is pending. With the previous result still within its budget, hold a scheduled poll and require Fresh and the exact existing links throughout the hold. In separate cases start revalidation while an earlier response is held. Release an older Fresh response with distinguishable text while the current read is pending, then repeat with an older failure. Compare retained text, state label, last read time and disabled links with their state at the start of revalidation. Both checks hold the browser clocks fixed. Repeat with the revalidation completing first with a changed pairing. Verify the newer text, label and exact link identities survive delivery of the superseded response. Repeat with the earlier request failing after the newer pairing is rendered. The current view and links must remain unchanged. Issue one valid attempt before correcting actual UTC backwards. Keep the observation at or before effective UTC and later than the corrected actual UTC. Call the issuance endpoint again and require 422 on observedAt with no issued attempt or preview. Submit the first attempt at the commit endpoint and require 422 on observedAt with the same report revision, report and receipts. With the opt-in held fixed, vary only the staged workspace, workstream and source in separate negative controls. Check refusal and zero completed bundles. Interrupt the command before rename and after rename but before the success record. Only the latter leaves a verified, discoverable complete bundle. Keep another valid completed bundle present, and verify that an ambiguous selection requires a new explicit preparation before copying. Submit malformed JSON and require 400. Submit a valid JSON array and require 422 on body. Verify report and receipts remain unchanged for each refusal. Send equivalent nonzero offsets in observedAt at issuance and commit. Require successful publication and the exact normalized timestamp in the read-back report. Use a new attempt with two distinct, otherwise eligible past instants in the negative control. Change only the commit request's observedAt. Keep the nested prepared report and all other inputs fixed. In a separate case change both commit timestamps to the same eligible instant different from the one bound to the attempt. In each case require refusal on observedAt with unchanged report, revision and receipts. Verify malformed and reversed history bounds return field historyRange. Interrupt owner copy after a partial staging write. Require no file at the requested final path, an unchanged source bundle and an exact retry at that path. At delivery of each superseded success or failure, require UTC to differ from the retained Last read timestamp and verify that timestamp in both response orders. Retain a digest before copy, then replace both source files with a different valid matched pair. Require refusal with invalid_bundle and no final path. Verify an exact selected digest succeeds. While a write is held before commit, look up its receipt and see not_found. Release it and require the committed receipt. For definite noncommit evidence, fence or stop the original request before checking continued absence. |
-| AC-03 | Click the dashboard link in a signed-in browser and observe the intended real disposable Claude Remote Control session there. Separately verify the local disposable Codex desktop chat opens through the browser app-open prompt. In each browser, verify the Codex URL handoff opens the intended chat after an owner click without sending a reply, and that following the old route after unpairing does not invoke the app. Verify provider-specific inputs, strict Codex UUID and route checks, the default Claude provider on a matched hub, and provider mismatch. Refuse both providers and unpair before confirmation and without a write on the preceding hub. Send otherwise valid pair and unpair requests with the protocol missing or unsupported to the current hub. Require 422 with unsupported_api and field pairingProtocol, with unchanged pairings and receipts. Verify both providers and unpair with protocol 2. Use a protocol 2 fixture that lists only Claude. Allow Claude and unpairing there. Refuse Codex before preview or confirmation and send no mutation request. Independently vary provider on a reused request ID and check the original receipt and pairing. Use revision-specific and informal questions, missing channel and recommendation, optional exact replies, duplicate texts, terminal controls and forged publisher URLs. Check the original-question guidance when Claude is unavailable. Use the Mac Markdown format and a typed report that repeats both source-looking IDs. Republish identical display text and the same report-local IDs. Verify the revision and full redirect identity change and the old route refuses. Then simulate a changed decision, a replaced session, and a missing intervening question. Every new publication needs fresh confirmation. Pair a per-view question, then verify the next publication clears it. At the API vary one redirect selector at a time with a working positive control. In the browser observe native navigation only after the owner clicks. Disable and replace a pairing at one revision and verify old links, stale mutations and changed request-ID reuses fail. With a real browser, verify no prefetch to the native route and check its no-store response. Open a working link, disable or replace its pairing, then follow that same link and observe zero further provider navigation. Compare exact mutation retry receipts after disable. While the earlier response still has positive budget, fail a refresh and require Stale and disabled links. Allow enough time for the next successful scheduled poll to have positive budget. Require it to restore the same revision and both original links without a focus event, replacement report or re-pairing. In each browser observe the Stale label, readable text and disabled links together before the next poll, including a delayed successful response that arrives after its deadline. Delay a near-cutoff request enough to exhaust the conservative browser budget while the hub still reports eligibility. Require Stale with links disabled after that first reply. Require an immediate successful read with budget remaining to restore the same revision and pairing. Check evidence links remain active under the configured repo. Reuse a pairing request ID for a different operation and target and require conflict without changing the prior receipt. Hold a view response after each resume trigger and verify disabled links while waiting. On a separately authorized Mac, sleep with the hub and tab still open and a report with enough remaining time for a positive browser budget after wake. Record the source of the recovery request. Require the scheduled poll to restore the same links without focus, page restoration, a visibility change, reloading, publishing or re-pairing. Check both original destinations. Check old-route refusal separately in the across-cutoff rehearsal. After expiry and after restart confirm all three states again. Pause an owner pairing mutation before it acquires the ordering guard, complete withdrawal, then resume it. Require no mutation or new receipt. With supported schema and pairing protocol, require 409 for each independently changed retry field and a byte-identical receipt after an exact retry. After the receipt exists, retry with the pairing protocol missing and separately with an unsupported value. Require 422 on pairingProtocol before receipt lookup and leave the receipt and pairing unchanged. Rehearse the normal browser app-open prompt for Codex and decline it in a separate run. Check the original question and answer channel remain reachable. Start a first-time pairing in one terminal, pair and unpair in another, then submit the stale first confirmation and require conflict. Verify focus through a same-revision refresh for a control that stays available. Focus an active link and make the report stale, then assert focus reaches the queue heading. Repeat when a new publication removes the focused question. Focus a link on a fresh report, unpair it and confirm the same-revision refresh moves focus to the queue heading. Prepare one question with two exact replies in different named channels. Require each browser row to retain its exact reply, show that choice's channel and mark the question Per choice. Check a channel on one of two exact replies, a shared channel and a typed choice override with a question-level fallback. Verify that Markdown choice authorization renders beside that choice. Use one Markdown question in the legacy reader and the hub preparer. With mixed or missing channels the old reply endpoint refuses before queueing with a disposable sender. A common channel sends only when it matches the configured chat. Verify the matched choice bytes. Exercise distinct valid channels whose display text would normalize to the same label. The configured lookalike receives nothing. Keep two choices with identical replies and distinct destinations readable in both paths. At the TLS cutoff, leave readable text and disable links when a fresh connection fails, even while the report's time budget remains positive. |
+| AC-02 | Exercise routine status and the explicit prepare request with opt-in, then run the installed owner publisher and observe the open page update. With redirected streams parse versioned records and verify exit codes and receipt IDs. Prove only the exact confirmed bytes publish. Reject bad scope, unsupported schema, duplicate IDs, timestamps in the future, oversized input and stale revisions without changing the report. Race two writes and interrupt between view update and receipt insert. Distinguish loss before and after commit using a separate receipt lookup. Delay metadata and then stall the write to verify the combined budget. Exercise late refreshes, same-revision recovery from a transient failure, and browser and redirect refusal after expiry. Simulate a backward clock step during the confirmation prompt and after expiry without changing the report's deadline. Rehearse owner-mediated transfer of both prepared results across the two UIDs. Call the disabled prepare command directly and inspect skipped. Assert exact record sequences and exits for refusal before submit, conflict after submit, unconfirmed, authorized absent receipt and wrong store. Submit two prepared reports in reverse observation order using the latest revision each time. Transfer and compare the bytes for a report larger than typical shell inline output. Check a fresh report still publishes after the grant is two hours old. Hold an approved submit past its attempt deadline and require unchanged state and no receipt. Exercise skipped, oversized and failed staging. Require bounded writes, cleanup on ordinary failure and no completed bundle. After valid output, disable preparation or independently change only its source label, harness UID or owner UID before the final opt-in check. Test each UID mismatch with successfully loaded settings at final comparison, separately from invalid file ownership and caller cases. In each case require removal of incomplete staging and no finalization. Verify disabled orchestration creates no bundle, then retry successfully. Rehearse a quiet routine pass without a material change and an explicit request. Discover each complete pathname and checksum via the documented path, compare the private copy byte-for-byte and verify the completed bundles and other staging directories remain untouched. During transfer try a nonregular checksum, a growing report and a changed digest. Require bounded refusal and only exact private copies. A connect timeout after flush with proven zero bytes sent emits attempt, then refused/transport_unavailable with the same three IDs and exit 2. A possible send followed by an indeterminate result emits attempt, then unconfirmed with those IDs and exit 3. Exercise wrong store, stale scope, missing terminal and cancellation. Publish one event ID under two successive grants and query both receipts by original grant ID. In one grant advance the view then require the exact replay receipt and unchanged newer view. Jump the wall clock forward so ten minutes of eligibility remain. Correct it backward and advance the continuous clock across those ten minutes while holding awake-only elapsed time fixed. Verify the same observation is stale on read and cannot redirect, publish or create a receipt. In the browser fixture capture an actual Fresh response with positive remaining time, then hold those response bytes. Advance UTC across the cutoff while the elapsed-time clock pauses. Release those same bytes and assert that neither Fresh nor an enabled link appears on delivery or before the next response. Repeat with elapsed time crossing the cutoff while UTC moves backward. For the positive control advance both clocks by less than the budget but make their sum exceed it. Require Fresh with the original pairing. In another run start with a rendered Fresh state and advance UTC across its cutoff while holding the browser elapsed clock. With no explicit resume event, hold the next scheduled read. Require retained text, Stale and disabled links while that read is pending. With the previous result still within its budget, hold a scheduled poll and require Fresh and the exact existing links throughout the hold. In separate cases start revalidation while an earlier response is held. Release an older Fresh response with distinguishable text while the current read is pending, then repeat with an older failure. Compare retained text, state label, last read time and disabled links with their state at the start of revalidation. Both checks hold the browser clocks fixed. Repeat with the revalidation completing first with a changed pairing. Verify the newer text, label and exact link identities survive delivery of the superseded response. Repeat with the earlier request failing after the newer pairing is rendered. The current view and links must remain unchanged. Issue one valid attempt before correcting actual UTC backwards. Keep the observation at or before effective UTC and later than the corrected actual UTC. Call the issuance endpoint again and require 422 on observedAt with no issued attempt or preview. Submit the first attempt at the commit endpoint and require 422 on observedAt with the same report revision, report and receipts. With the opt-in held fixed, vary only the staged workspace, workstream and source in separate negative controls. Check refusal and zero completed bundles. Interrupt the command before rename and after rename but before the success record. Only the latter leaves a verified, discoverable complete bundle. Keep another valid completed bundle present, and verify that an ambiguous selection requires a new explicit preparation before copying. Submit malformed JSON and require 400. Submit a valid JSON array and require 422 on body. Verify report and receipts remain unchanged for each refusal. Send equivalent nonzero offsets in observedAt at issuance and commit. Require successful publication and the exact normalized timestamp in the read-back report. Use a new attempt with two distinct, otherwise eligible past instants in the negative control. Change only the commit request's observedAt. Keep the nested prepared report and all other inputs fixed. In a separate case change both commit timestamps to the same eligible instant different from the one bound to the attempt. In each case require refusal on observedAt with unchanged report, revision and receipts. Verify malformed and reversed history bounds return field historyRange. On a prepared envelope with a malformed referenceRepository, require 422 invalid_report on referenceRepository and unchanged report and receipts. Interrupt owner copy after a partial staging write. Require no file at the requested final path, an unchanged source bundle and an exact retry at that path. At delivery of each superseded success or failure, require UTC to differ from the retained Last read timestamp and verify that timestamp in both response orders. Retain a digest before copy, then replace both source files with a different valid matched pair. Require refusal with invalid_bundle and no final path. Verify an exact selected digest succeeds. While a write is held before commit, look up its receipt and see not_found. Release it and require the committed receipt. For definite noncommit evidence, fence or stop the original request before checking continued absence. |
+| AC-03 | Click the dashboard link in a signed-in browser and observe the intended real disposable Claude Remote Control session there. Separately verify the local disposable Codex desktop chat opens through the browser app-open prompt. In each browser, verify the Codex URL handoff opens the intended chat after an owner click without sending a reply, and that following the old route after unpairing does not invoke the app. Verify provider-specific inputs, strict Codex UUID and route checks, the default Claude provider on a matched hub, and provider mismatch. Refuse both providers and unpair before confirmation and without a write on the preceding hub. Send otherwise valid pair and unpair requests with the protocol missing or unsupported to the current hub. Require 422 with unsupported_api and field pairingProtocol, with unchanged pairings and receipts. Verify both providers and unpair with protocol 2. Use a protocol 2 fixture that lists only Claude. Allow Claude and unpairing there. Refuse Codex before preview or confirmation and send no mutation request. Independently vary provider on a reused request ID and check the original receipt and pairing. Use revision-specific and informal questions, missing channel and recommendation, optional exact replies, duplicate texts, terminal controls and forged publisher URLs. Check the original-question guidance when Claude is unavailable. Use the Mac Markdown format and a typed report that repeats both source-looking IDs. Republish identical display text and the same report-local IDs. Verify the revision and full redirect identity change and the old route refuses. Then simulate a changed decision, a replaced session, and a missing intervening question. Every new publication needs fresh confirmation. Pair a per-view question, then verify the next publication clears it. At the API vary one redirect selector at a time with a working positive control. In the browser observe native navigation only after the owner clicks. Disable and replace a pairing at one revision and verify old links, stale mutations and changed request-ID reuses fail. With a real browser, verify no prefetch to the native route and check its no-store response. Open a working link, disable or replace its pairing, then follow that same link and observe zero further provider navigation. Compare exact mutation retry receipts after disable. While the earlier response still has positive budget, fail a refresh and require Stale and disabled links. Allow enough time for the next successful scheduled poll to have positive budget. Require it to restore the same revision and both original links without a focus event, replacement report or re-pairing. In each browser observe the Stale label, readable text and disabled links together before the next poll, including a delayed successful response that arrives after its deadline. Delay a near-cutoff request enough to exhaust the conservative browser budget while the hub still reports eligibility. Require Stale with links disabled after that first reply. Require an immediate successful read with budget remaining to restore the same revision and pairing. Check evidence links remain active under the configured repo. Reuse a pairing request ID for a different operation and target and require conflict without changing the prior receipt. Hold a view response after each resume trigger and verify disabled links while waiting. In the fixture, simulate wake with the tab still visible and a report that retains a positive browser budget. Require scheduled refresh to restore the same links without focus, page restoration, visibility change, reload, publication or pairing, and check both destinations. Use the AC-02 cutoff fixture to check stale text and old-route refusal. After expiry and after restart confirm all three states again. Pause an owner pairing mutation before it acquires the ordering guard, complete withdrawal, then resume it. Require no mutation or new receipt. With supported schema and pairing protocol, require 409 for each independently changed retry field and a byte-identical receipt after an exact retry. After the receipt exists, retry with the pairing protocol missing and separately with an unsupported value. Require 422 on pairingProtocol before receipt lookup and leave the receipt and pairing unchanged. Rehearse the normal browser app-open prompt for Codex and decline it in a separate run. Check the original question and answer channel remain reachable. Start a first-time pairing in one terminal, pair and unpair in another, then submit the stale first confirmation and require conflict. Verify focus through a same-revision refresh for a control that stays available. Focus an active link and make the report stale, then assert focus reaches the queue heading. Repeat when a new publication removes the focused question. Focus a link on a fresh report, unpair it and confirm the same-revision refresh moves focus to the queue heading. Prepare one question with two exact replies in different named channels. Require each browser row to retain its exact reply, show that choice's channel and mark the question Per choice. Check a channel on one of two exact replies, a shared channel and a typed choice override with a question-level fallback. Verify that Markdown choice authorization renders beside that choice. Use one Markdown question in the legacy reader and the hub preparer. With mixed or missing channels the old reply endpoint refuses before queueing with a disposable sender. A common channel sends only when it matches the configured chat. Verify the matched choice bytes. Exercise distinct valid channels whose display text would normalize to the same label. The configured lookalike receives nothing. Keep two choices with identical replies and distinct destinations readable in both paths. Repeat with both choices naming the same configured destination. Keep both choices readable and require the legacy reply endpoint to refuse each choice before calling the sender. At the TLS cutoff, leave readable text and disable links when a fresh connection fails, even while the report's time budget remains positive. |
 | AC-04 | Monitor the installed fixture's browser, hub, preparation and publisher for network calls. Assert zero model calls, harness sends and forge writes from these paths, including hostile text and unsupported actions. Observe no forge request from report links during rendering or refreshing. Run ordinary status and dated-answer recording on a disposable ledger with preparation enabled and disabled. Require no prepare invocation when disabled and verify an independent owner publication can still succeed. Re-run the previous documented ledger publish command without changing its output or exit behavior. Return to the previous reader without writing the hub store or ledger. Keep consumed and unselected completed bundles and another invocation's staging directory. Compare their paths and bytes after routine and explicit preparation, copy, publication and refusal. Inject ENOSPC on a staging write after its directory has been created. Require a refusal, no new completed bundle and removal of only that invocation's incomplete staging. |
 | AC-05 | Use Chromium and Firefox with certificate validation enabled. Compare genuine hub hostnames across two naturally assigned ports. Separately keep the original URL and reuse that retired port with plaintext, unrelated TLS and trusted TLS for the IP but wrong DNS identity. Require zero HTTP requests reaching the replacements. Test independent Host, Origin and cross-site checks, embedding refusal, rotation and no plaintext fallback. Verify PTY prompts, no echo and refusal without a controlling terminal. Check fixture secrets' allowed channels. Under a separate non-admin UID test live and stopped-state file, key, socket, executable payload, runtime and configuration protections, unsafe ancestry, symlinks and ACLs. From the separate UID attempt to substitute the source of the installed marketplace payload during an update. Verify owner-controlled revision and path selection and compare executable files before and after the denied attempt. Interrupt a trusted package update and start the launcher while selection changes. Verify it runs one complete verified revision or refuses startup. Inspect the exchange directory and completed report from an unrelated non-admin UID and require denial of directory traversal and data access. Check correct owner access and reject symlink or unexpected file type. Activate a package update with the preceding hub already serving. Verify the current CLI can withdraw the exact active grant by ID while the preceding hub serves its original assets. Verify matched pairing separately. Allow the preceding hub's existing authenticated metadata discovery. Verify the incompatible client sends no mutation after discovery. Separately replace the socket after successful discovery and before submission. Require the replacement to reject the first run's credentials before state access and compare its state and receipts. Require the current CLI's activate command to emit unsupported_api before a confirmation prompt or write when metadata lacks grantGeneration. Verify its active grant is unchanged after refusal, then use the current CLI to withdraw that exact grant from the same preceding hub. Require 422 on grantGeneration for an otherwise valid activation request to the current hub that omits the field, and check the active grant is unchanged. Check Claude operations compatible with the receiving version. Use current credentials and otherwise valid scope, grant and mutation state. For each mutation endpoint send an otherwise authorized request with schemaVersion absent, then unsupported, then 1. Require 422 with unsupported_api and field schemaVersion and no new state or receipt on both refusals. Observe the matching-version positive control. Review browser captures for state labels, disabled-link affordances and contrast. Use the preceding Claude-only dashboard package at a6886b6f as a disposable compatibility fixture and keep its version 1 store. With the new name and issuer absent, provision them by following the owner setup instructions and start the current payload. Read a publication receipt using the preceding CLI against the current hub, then verify its pairing request without the new protocol is refused. Rehearse Claude pairing and unpairing with each version matched to its own CLI and hub. Open the replacement link in the current hub and confirm the prior link stays disabled. Submit the same day-precision report with the current publisher against both hubs. Require refusal before any write request on the preceding hub and acceptance by the current hub. Assert that current hub metadata sends dayPrecisionDeliveries as the Boolean true and query the current report for both stored fields. Seed both publication and pairing receipts in each version's store. Use the same short store name with each verified package and a distinct trusted issuer in each directory. Check each served leaf against its own issuer and observe filesystem access for reads, writes and staging against the inactive directory. Leave its populated database and hot rollback journal in place and verify byte equality after launch. Also start a valid named current hub with a populated preceding unnamed store, its hot journal and an abandoned certificate staging directory in the shared settings root. Trace reads and mutations for the protected preceding store paths. Require zero reads, writes or recovery of the preceding dashboard database, sidecars, issuer and certificate staging. Compare those protected paths and bytes after launch. Reads of the selected verified payload and normal access to the shared lock and socket are allowed. Then omit the name and try invalid names on the current CLI. Require refusal without accessing the preceding store files. Reopen each package with its own store and verify normal journal recovery, retained history and original receipt identities and contents. Compare publication receipts through the endpoint and pairing receipts in the fixture database. Confirm the day-precision fields survive reopening the current store. Try omitted, matching and mismatched repository options on current-store restart and across a competing initialization. Require the current payload to keep the winning binding. On an interrupted current store with an active grant, vary each binding field independently at startup. Allow SQLite recovery for the selected store. Use a control that performs only SQLite recovery and compare its store ID, report revision, grant, grant generation, report, both receipt types and binding with the result of refused startup. Verify socket state is unchanged and no listener started. A matching reopen must still return the receipt at its original selectors. Install a protected YAML settings file for a separate exchange and refuse unknown and duplicate keys. Exercise the existing protected JSON path on its original exchange. Select a missing path and then a disabled path while a neighboring valid record is enabled. Require no completed bundles and verify the config files are unchanged. When a record is disabled before final authorization, require refusal. In a separate run disable it after final authorization but before rename. The approved bundle can finish and the next invocation must refuse. Require the exact CLI unsupported_api refusal after successful discovery when the hub lacks the required capability. Verify fixture-only marketplace sources stay separate from the protected upstream source selected by the owner. On a preceding hub, pause the current CLI at the withdrawal confirmation and replace the old grant. Require a conflict and verify that the replacement grant stays active. Exercise the same ordering in the local CLI fixture. |
 | AC-06 | Use colliding labels in distinct workspace and workstream fixtures. Try wrong roles and scopes for view, publish, receipts, pairing, activation and withdrawal. Verify no change to the active grant or link eligibility. Require pre-access refusal for incorrect identity and scope even with valid credentials. Pause publish and redirect before either acquires the final ordering guard, complete withdrawal, resume and require no commit, receipt or redirect. Separately let each request win the guard and select its result, then hold delivery after it releases the guard. Complete withdrawal while held, release and compare the original committed receipt or authorized redirect. Require a later request under the retired grant to produce neither receipt nor navigation. A competing hub fails before touching the live store or socket. Activate the first grant in a blank store using current administrator authority. Repeat after a restart without an active grant and verify that activation works while publication and pairing without a current grant fail. Drop responses after committed activation, withdrawal, pairing and unpairing. Recover through authenticated reads with no repeated mutation. Pause a first activation, read its old generation, complete a replacement activation against that generation, then resume the first and require conflict with no grant change. Present an old generation after withdrawal and after restart with valid current credentials. Require the same refusal and compare the current generation and grant immediately after each request. Then show activation succeeds with the current generation. Require an old-grant publish refusal with unchanged report and receipts, and require the old route response to have no redirect destination. |
@@ -978,9 +749,14 @@ production bundles, and unit, integration and browser tests. Use Chromium
 desktop at 1440 × 900 and Firefox phone size at 390 × 844. Inspect populated,
 empty, unavailable, stale, recovered and restarted captures. The browser
 journeys check visible state and user navigation. The API tests check response
-and state transitions. Record separate signed-in Claude browser navigation from the dashboard, real
-Codex desktop handoff, 200 percent zoom, two-account and both physical sleep
-rehearsals. Verify the
+and state transitions. Exercise long choices at 320 × 568 and 844 × 390 in both engines. Check
+that the owner can reach the question by keyboard, read the choice and its
+reply with no horizontal clipping, and reach its available action. Record
+signed-in Claude navigation, the Codex desktop handoff, 200 percent zoom and
+the two-account check. On a disposable owner account, follow the operator
+guide through trusted first start. Open the printed HTTPS URL in a normally
+configured browser and use terminal confirmation to publish a report. Verify
+the open page shows the exact report. Verify the
 candidate installed from a local fixture of both marketplace sources without source
 checkout imports. Use protected test paths, disposable PTYs and browser-trusted test
 certificates with normal TLS validation. Keep one interactive preview open at a time.
@@ -1005,7 +781,7 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T14 `tests/vh-adlc/workstream/browser-smoke.mjs`, `tests/vh-adlc/workstream/fixtures/` - Add failing installed-hub browser journeys for questions and history, focus, stale recovery, expiry and owner-confirmed native link navigation in Chromium and Firefox (AC-01, AC-02, AC-03, AC-04, AC-05, AC-08). Chromium loaded the trusted fixture and failed waiting for the missing private Empty state.
 - [x] T15 `plugins/vh-adlc/scripts/workstream/dashboard.ts`, `plugins/vh-adlc/scripts/workstream/dashboard.css`, `plugins/vh-adlc/scripts/workstream/index.html`, `plugins/vh-adlc/scripts/workstream/hub-server.ts` - Connect the dashboard to the private hub. The browser journeys pass with readable retained state and no native navigation from a stale or replaced pairing (AC-01, AC-02, AC-03, AC-04, AC-05, AC-08). The Chromium desktop and Firefox phone journeys passed with per-profile trusted issuers. Inspected both question-list captures.
 - [x] T16 `tests/vh-adlc/workstream/verify.ts`, `tests/vh-adlc/workstream/hub-install.test.ts` - Add the local aggregate verifier and failing installed-fixture cases for package provenance, isolated accounts, version switching, interrupted updates, rollback and supported client compatibility (AC-04, AC-05, AC-06, AC-08). The two installation tests failed because the launcher was absent before implementation.
-- [ ] T17 `plugins/vh-adlc/scripts/workstream/launch.sh`, `plugins/vh-adlc/scripts/workstream/README.md`, `tests/vh-adlc/workstream/verify.ts` - Finish the trusted launcher and local verification instructions. The aggregate command checks the installed marketplace fixtures, type and language checks, package build, tests and browser journeys. Record the separate authorized Mac sleep, account boundary and Claude link rehearsals and inspect the browser captures (AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-08). At `2f4b9e94`, `bun tests/vh-adlc/workstream/verify.ts` passed 129 tests, both marketplace installs, both builds, and Chromium desktop and Firefox phone journeys with certificate validation enabled. Both browsers sent zero HTTP requests to the three replacement listeners on the retired port. Inspected populated, empty, stale, recovered, and restarted captures. In disposable Chromium at 200 percent zoom the measured viewport and content width were both 720 CSS pixels and the keyboard-focused question filter and choices were visible. At `a6886b6f` the local aggregate passed 130 tests and both browsers. An installed fixture clicked through to the exact live disposable Claude URL and refused the old link with 409 after unpairing. The dashboard redirect stopped at Claude sign-in in the disposable browser. A separate signed-in Zen run showed a disposable Claude session connected. The owner asked to leave physical sleep open and continue the other checks. Full native handoff confirmation remains open.
+- [ ] T17 `plugins/vh-adlc/scripts/workstream/launch.sh`, `plugins/vh-adlc/scripts/workstream/README.md`, `tests/vh-adlc/workstream/verify.ts` - Finish the trusted launcher and local verification instructions. The aggregate command checks the installed marketplace fixtures, type and language checks, package build, tests and browser journeys. Record the owner first-start and account boundary checks and inspect the browser captures (AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-08). At `2f4b9e94`, `bun tests/vh-adlc/workstream/verify.ts` passed 129 tests, both marketplace installs, both builds, and Chromium desktop and Firefox phone journeys with certificate validation enabled. Both browsers sent zero HTTP requests to the three replacement listeners on the retired port. Inspected populated, empty, stale, recovered, and restarted captures. In disposable Chromium at 200 percent zoom the measured viewport and content width were both 720 CSS pixels and the keyboard-focused question filter and choices were visible. At `a6886b6f` the local aggregate passed 130 tests and both browsers. An installed fixture clicked through to the exact live disposable Claude URL and refused the old link with 409 after unpairing. The dashboard redirect stopped at Claude sign-in in the disposable browser. A separate signed-in Zen run showed a disposable Claude session connected. The owner asked to keep both physical checks open as follow-up. Full native handoff confirmation remains open.
       Evidence: At eb0ba90e, the local installed-package verifier passed 149 tests, strict TypeScript, both marketplace installs and bundles, and the Chromium desktop and Firefox phone journeys. The desktop and phone captures show reachable controls and readable choices. The first separate-account rehearsal reached preparation and reproduced a refusal. Local regression checks reproduced the directory open and Darwin ACL-name mismatches, then passed with the documented search-only grant. At `66f89da4`, the owner reran the separate-account rehearsal. The result confirmed a distinct harness UID, exact byte copies for routine and explicitly requested reports, denied access for an unrelated UID, denied access to private hub state and the socket both while serving and after shutdown, and denied writes to trusted inputs. The 151-test installed-package verifier and both browser journeys passed at the same commit.
       Evidence: The owner reran the disposable separate-account rehearsal at `70baa19c663a2e442799743aaf2a9b8dbc2812c1`. Its returned JSON was `{"result":"verified","commit":"70baa19c663a2e442799743aaf2a9b8dbc2812c1","differentUid":true,"routineCopyByteExact":true,"explicitCopyByteExact":true,"unrelatedUidDenied":true,"servingAndStoppedStateDenied":true,"trustedInputsWriteDenied":true}`. Through `13b6e773`, the launcher, path and ACL checks, transfer implementation, socket and TLS setup, and account fixture were byte-identical to the rehearsal. Changes to the CLI and store report validation errors, and the parser and dashboard changes do not change the tested account boundary. The original fixture used an empty typed report. Its cross-UID result applies to that preparation and transfer path. Later Markdown field validation and dashboard rendering use their own package checks. First start via the ordinary launcher on a disposable account and physical wake remain open.
       Evidence: The installed candidate at `87632d2a` passed 155 tests and both browser journeys. In a separate trusted Chromium fixture, both Open chat clicks requested their current pairing routes and those routes returned the exact disposable Claude and Codex destinations. The Claude request carried no hub authorization or referrer. Both routes returned 409 without a destination after unpairing. The same Claude session was shown as Connected in a separate signed-in Zen tab. Desktop automation lost its connection during the headful rehearsal and the Mac subsequently locked. The single-browser signed-in Claude journey and the Codex desktop app-open confirmation remain open.
@@ -1018,7 +794,7 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [x] T18 `tests/vh-adlc/workstream/hub-{store,server,cli}.test.ts`, `tests/vh-adlc/workstream/fixtures/hub-browser.mjs`, `tests/vh-adlc/workstream/fixtures/private-hub.mjs` - Add failing cases for both providers, matched pairing and unpairing, stale confirmations, scheduled link recovery, held Fresh responses and safe app handoff (AC-02, AC-03, AC-05, AC-06, AC-08).
       Evidence: The focused store, server and owner CLI suite failed five new cases on the missing Codex path and pairing protocol. A held Chrome response also marked an expired report Fresh before the wake fix.
-- [ ] T19 `plugins/vh-adlc/scripts/workstream/{hub-store,hub-server,hub-publisher,dashboard}.ts`, `plugins/vh-adlc/scripts/workstream/README.md`, `tests/vh-adlc/workstream/verify.ts` - Implement same-Mac Codex routing and the owner pairing flow. Pass the API, CLI, scheduled recovery and across-cutoff response checks, then record the signed-in Claude browser and real Codex desktop handoffs (AC-02, AC-03, AC-05, AC-06, AC-08).
+- [ ] T19 `plugins/vh-adlc/scripts/workstream/{hub-store,hub-server,hub-publisher,dashboard}.ts`, `plugins/vh-adlc/scripts/workstream/README.md`, `tests/vh-adlc/workstream/verify.ts` - Implement same-Mac Codex routing and the owner pairing flow. Pass the API, CLI, and controlled-clock recovery and cutoff checks. Record the signed-in Claude browser and real Codex desktop handoffs (AC-02, AC-03, AC-05, AC-06, AC-08).
       Evidence: All 16 focused store, server and owner CLI checks passed, as did strict TypeScript and the Chromium and Firefox dashboard journeys. Both browsers restored the two links on a scheduled poll and moved focus to the workstream queue when a focused link was withdrawn or expired. A December 1 rerun reached the exact live disposable Claude Remote Control URL from the trusted dashboard and confirmed a 409 after unpairing. The disposable Chrome profile reached Claude sign-in. The signed-in Claude landing and the selected Codex desktop chat still need direct dashboard-to-chat confirmation.
       Evidence: At `227a5309`, the installed dashboard clicked through to the exact live disposable Claude Remote Control URL and refused the old route with 409 after unpairing. The disposable Chrome profile reached Claude sign-in. A separate installed browser rehearsal requested the Codex route for an existing local chat and a certificate-validated request returned 303 with its exact `codex://threads/` destination. The Mac was locked, so the exact desktop chat could not be visually confirmed. Neither rehearsal sent a reply.
 - [x] T20 `tests/vh-adlc/workstream/hub-prepare.test.ts` - Add failing cases for strict owner settings, designation changes, uncertain preparation and retention of completed bundles and other staging (AC-02, AC-04, AC-05).
@@ -1164,6 +940,8 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
       Evidence: The three focused regressions failed before repair and all 99 report tests passed afterward. Controls cover an independently recorded merge, an unrelated question's Source link, a genuine Markdown link and a checked state.
       Evidence: The installed candidate at `ef4b515b` passed 159 tests, strict TypeScript, both marketplace installs and builds, and Chromium desktop and Firefox phone with certificate validation enabled. The account and native handoff paths exercised in the earlier rehearsals were byte-identical across the final parser changes. R-71 reviewed `5b8cc285`; T67 fixes its recorded examples. The next lifecycle step is a spec decision about the deferred physical sleep proof before the feature can complete.
 
+- [ ] T68 `tests/vh-adlc/workstream/{hub-store.test.ts,fixtures/hub-browser.mjs}`, `plugins/vh-adlc/scripts/workstream/README.md` - Check the malformed repository's 422 field and the keyboard, text and action proof at narrow and short viewports. Record each result (AC-01, AC-02, AC-03, AC-09).
+
 ## Open Questions
 
 None.
@@ -1177,6 +955,7 @@ None.
 - D-05: Add in-place migration of existing dashboard stores, with preservation and recovery proofs. From: owner cut on 2026-11-30. Verdict: pending.
 - D-06: Add automatic disposal of completed report bundles and abandoned staging, with proof that only the approved selection can be removed. From: owner cut on 2026-11-30. Verdict: pending.
 - D-07: Support pairing and unpairing across dashboard CLI and hub versions with the same stale-confirmation guarantees. From: owner cut on 2026-12-01. Verdict: pending.
+- D-08: On an authorized disposable Mac, verify physical sleep with a still-current report and separately across report expiry. Record wake refresh, exact eligible links, retained stale questions, continuous elapsed time and old-route refusal. From: drift re-review R-68. Verdict: pending.
 
 ## Review Log
 

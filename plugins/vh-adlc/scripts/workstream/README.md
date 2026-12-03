@@ -277,6 +277,8 @@ browser profiles and explicit fixture-only certificate trust. Chromium runs the
 full Playwright build so the fixture can load its profile trust store. The verifier checks
 that no fixture connects to a real Claude session. Review the populated,
 empty, stale, recovered, and restarted captures in both browser sizes.
+Use 320 × 568 and 844 × 390 to check long choices, reply text and available
+actions in both engines. Check keyboard reachability and horizontal clipping.
 
 Record the separate Mac rehearsals after obtaining the required access.
 
@@ -285,15 +287,20 @@ Record the separate Mac rehearsals after obtaining the required access.
   and after it stops. Exercise routine and requested bundles from that account.
   Verify the owner can copy each selected report and an unrelated account can
   neither traverse the exchange nor read a completed bundle.
-- On an authorized disposable Mac, leave the hub and dashboard running with a
-  report that will stay current across sleep. Verify that wake refresh restores
-  both exact chat destinations without publishing or pairing again. Repeat
-  across a short report cutoff and verify continuous elapsed time, the Stale
-  label, readable questions and rejection of the old routes.
+- From a disposable owner account, follow the installation and first-start
+  steps above. Open the printed HTTPS URL in a normally configured browser.
+  Confirm an exact report at the terminal and check that the open dashboard
+  shows it.
 - Follow a disposable Claude Remote Control link from a signed-in browser and
   a disposable Codex link through the Mac app prompt. Verify the intended chat
   opens, then unpair it and confirm the old link fails. Inspect keyboard focus
   and readability at 200 percent browser zoom.
+
+The automated checks simulate wake with a report that stays eligible and with a
+report that expires. While eligible, the next successful refresh restores the
+same two destinations. After expiry, the question stays readable and the old
+routes refuse. Both checks on physically sleeping hardware remain open as
+[follow-up D-08](../../../../docs/specs/workstream-gui.md#deferred).
 
 ## Prototype reader
 
