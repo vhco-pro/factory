@@ -132,6 +132,9 @@ test("typed report validation identifies known fields at their original indices"
   const invalid: [string, unknown][] = [
     ["report", []],
     ["report", { ...report, "unrecognized fixture property": true }],
+    ["extra_field7", { ...report, extra_field7: true }],
+    ["x".repeat(64), { ...report, ["x".repeat(64)]: true }],
+    ["historyRange", { ...report, historyRange: { ...report.historyRange, extra_field7: true } }],
     ["schemaVersion", { ...report, schemaVersion: 3 }],
     ["workstreamId", missingWorkstream],
     ["workspaceId", { ...report, workspaceId: "invalid field" }],

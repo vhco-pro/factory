@@ -236,42 +236,37 @@ macTest("publication reports the invalid field and the HTTPS view keeps the prio
       const target = await attempt(1);
       const delivery = { id: "checked", title: "Checked dashboard", recordedAt: checkedAt,
         source: "https://github.com/example/work/pull/42" };
+      const privateValue = "private-fixture-key-value";
+      const unsafeKeys = ["", "nested.key", "array[0]", "path/key", "line\nfeed", "end\r",
+        "nonASCIIé", "x".repeat(65), "__proto__", "prototype", "constructor", "toString"];
       const refusals = [];
-      for (const [field, invalid] of [
+      const invalidReports = [
         ["deliveries.0.recordedAt", { ...report, deliveries: [{ ...delivery, recordedAt: "invalid date" }] }],
         ["deliveries.1.id", { ...report, deliveries: [delivery, delivery] }],
         ["historyCoverage", { ...report, historyCoverage: "incomplete" }],
         ["historyRange", { ...report, historyCoverage: "partial", historyRange: { start: checkedAt } }],
-        ["report", { ...report, historyCoverge: "private-fixture-key-value" }],
-        ["deliveries.0", { ...report, deliveries: [{ ...delivery, recordedPrecison: "private-fixture-key-value" }] }],
+        ["historyCoverge", { ...report, historyCoverge: privateValue }],
+        ["deliveries.0.recordedPrecison", { ...report, deliveries: [{ ...delivery, recordedPrecison: privateValue }] }],
+        ["report", { ...report, ["path/key"]: privateValue }],
+        ...unsafeKeys.map((key) => ["deliveries.0", { ...report, deliveries: [{ ...delivery, [key]: privateValue }] }] as const),
         ["sessions.1.id", { ...report, sessions: [session, session] }],
         ["sessions.0.reference", { ...report, references: [{ kind: "issue", number: 12, state: "closed" }],
           sessions: [{ ...session, reference: { kind: "issue", number: 12, state: "open" } }] }],
-      ] as const) {
-        const rejected = await publish(target, field, invalid);
+      ] as const;
+      for (const [index, [, invalid]] of invalidReports.entries()) {
+        const eventId = "refused-" + index;
+        const rejected = await publish(target, eventId, invalid);
         expect(rejected.status).toBe(422);
         const errorBody = await rejected.text();
-        expect(errorBody).not.toContain("historyCoverge");
-        expect(errorBody).not.toContain("recordedPrecison");
-        expect(errorBody).not.toContain("private-fixture-key-value");
-        const { reason, field: rejectedField } = JSON.parse(errorBody);
-        refusals.push({ reason, field: rejectedField });
+        expect(errorBody).not.toContain(privateValue);
+        refusals.push(JSON.parse(errorBody));
         expect(await view()).toEqual(original);
-        expect((await receipt(field)).status).toBe(404);
+        expect((await receipt(eventId)).status).toBe(404);
         const preserved = await receipt("initial");
         expect(preserved.status).toBe(200);
         expect(await preserved.text()).toBe(originalReceipt);
       }
-      expect(refusals).toEqual([
-        { reason: "invalid_report", field: "deliveries.0.recordedAt" },
-        { reason: "invalid_report", field: "deliveries.1.id" },
-        { reason: "invalid_report", field: "historyCoverage" },
-        { reason: "invalid_report", field: "historyRange" },
-        { reason: "invalid_report", field: "report" },
-        { reason: "invalid_report", field: "deliveries.0" },
-        { reason: "invalid_report", field: "sessions.1.id" },
-        { reason: "invalid_report", field: "sessions.0.reference" },
-      ]);
+      expect(refusals).toEqual(invalidReports.map(([field]) => ({ schemaVersion: 1, reason: "invalid_report", field })));
 
       const offset = new Date(Date.parse(checkedAt) + 2 * 60 * 60 * 1000).toISOString().replace("Z", "+02:00");
       const next = await publish(target, "new-observation", {

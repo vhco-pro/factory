@@ -45,8 +45,12 @@ function requireFields(value: unknown, fields: string[], label: string, optional
     throw fieldError(message, reportField);
   }
   const missing = fields.find((key) => !Object.hasOwn(value, key));
-  if (missing || Object.keys(value).some((key) => !fields.includes(key) && !optional.includes(key))) {
-    throw fieldError(message, missing ? reportProperty(reportField, missing) : reportField);
+  if (missing) throw fieldError(message, reportProperty(reportField, missing));
+  const unsupported = Object.keys(value).find((key) => !fields.includes(key) && !optional.includes(key));
+  if (unsupported !== undefined) {
+    const safeSegment = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(unsupported) &&
+      unsupported !== "prototype" && !Object.hasOwn(Object.prototype, unsupported);
+    throw fieldError(message, safeSegment ? reportProperty(reportField, unsupported) : reportField);
   }
   return value as Record<string, unknown>;
 }
