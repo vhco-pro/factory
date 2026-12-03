@@ -206,9 +206,12 @@ const reportAnnotation = String.raw`(?: \([^()]+\))?`;
 const completionReference = String.raw`(?:(?:PR|pull request) )?#\d+` + reportAnnotation;
 const completionList = completionReference + String.raw`(?:(?:, and |, | and )` + completionReference + String.raw`)*`;
 const groupOfCompletions = completionReference + String.raw`(?:, and |, | and )` + completionList;
-const checkName = String.raw`(?:CI(?: checks)?|(?:(?:browser|integration|lint|macOS|release|smoke|type|unit) )?(?:builds?|checks?|tests?|test suites?))`;
+const checkName = String.raw`(?:CI(?: checks)?|GitHub Actions(?: checks)?|` +
+  String.raw`(?:(?:GitHub(?: status)?|browser|integration|lint|macOS|release|smoke|status|type|unit) )?(?:builds?|checks?|tests?|test suites?))`;
 const checkSubject = String.raw`(?:(?:all|both) )?(?:the )?` + checkName;
-const completedChecks = checkSubject + String.raw`(?: and ` + checkSubject + String.raw`)* (?:passed|succeeded)`;
+const listSeparator = String.raw`(?:, (?:and )?| and )`;
+const completedChecks = checkSubject + `(?:${listSeparator}${checkSubject})* (?:passed|succeeded)`;
+const completedCheckOpening = new RegExp("^After " + completedChecks + ", ", "i");
 const mergeDestination = String.raw`(?: into [\w./-]+)?(?: after ` + completedChecks + ")?";
 const conditionalWords = String.raw`(?:if|unless|when|once|provided|assuming|only after)`;
 const conditionalClaim = new RegExp(String.raw`\b` + conditionalWords + String.raw`\b`, "i");
@@ -217,8 +220,7 @@ const independentVerification = /^,? and verified(?: (?<object>[^().;:!?]+?))? (
 const otherVerificationClause = /,|\b(?:and|or|but|after|before)\b/i;
 const verificationObject = String.raw`(?:(?:the|a|an|its|our) )?(?:` + checkName +
   String.raw`|(?:(?:build|test) )?(?:results?|output)|artifacts?|logs?|it|them)`;
-const verificationObjectList = new RegExp("^" + verificationObject +
-  String.raw`(?:(?:, (?:and )?| and )` + verificationObject + String.raw`)+$`, "i");
+const verificationObjectList = new RegExp(`^${verificationObject}(?:${listSeparator}${verificationObject})+$`, "i");
 const reportedMergeList = new RegExp(
   String.raw`^(?:the )?(?:owner|orchestrator)(?: then)? merged (` + completionList + ")" + mergeDestination +
     String.raw`(?=$|\.(?: |$)|; |, accepted | and accepted | on its [^,.]+ reviews and green CI(?:[,.]|$)|` +
@@ -286,7 +288,12 @@ const stateClaimAtStart = new RegExp("^" + stateItem, "i");
 const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
 const nextStateClaim = new RegExp(String.raw`(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` + questionVerb +
   ")?" + stateItem + ")", "i");
-const statePrerequisite = new RegExp(String.raw`\b(?:after|before|` + conditionalWords + "|" + awaitedVerification + String.raw`)\b`, "i");
+const provisionalState = String.raw`(?:subject to (?:owner )?(?:approval|confirmation|review|verification|validation)|` +
+  String.raw`reported,?(?: but)? not (?:yet )?(?:independently )?(?:checked|confirmed|verified|validated))`;
+const statePrerequisite = new RegExp(String.raw`\b(?:after|before|` + conditionalWords + "|" + awaitedVerification + "|" +
+  provisionalState + String.raw`)\b`, "i");
+const completedStateTiming = new RegExp(String.raw`(\b(?:open|closed|merged|draft)|#[1-9]\d*) after ` + completedChecks +
+  String.raw`(?=[.!?;]?$)`, "i");
 const nonForgeState = new RegExp(nonFactualQualifier.source +
   String.raw`|\b(?:locally|(?:in|for|during) (?:an? |the )?local (?:run|test|check))\b`, "i");
 const sharedQualifier = new RegExp(String.raw`\b(?:both|all)(?:(?: (?:only|just))? (?:` + conditionalWords +
@@ -304,15 +311,20 @@ function conjoinedClauses(sentence: string, separator: RegExp, subjectsOnly: Reg
   return clauses;
 }
 
+function hasPendingStatePrerequisite(clause: string) {
+  return statePrerequisite.test(clause.replace(completedStateTiming, "$1"));
+}
+
 function stateClauses(sentence: string) {
+  sentence = sentence.replace(completedCheckOpening, "");
   const clauses = conjoinedClauses(sentence, nextStateClaim, stateSubjectsOnly);
   const [first] = clauses;
   const last = clauses.at(-1)!;
-  if (!stateClaimAtStart.test(first) && (statePrerequisite.test(first) || nonForgeState.test(first))) return [];
+  if (!stateClaimAtStart.test(first) && (hasPendingStatePrerequisite(first) || nonForgeState.test(first))) return [];
   if (sentence.endsWith("?") && !stateQuestionAtStart.test(last)) return [];
   const joinedByAnd = /\band +$/i.test(sentence.slice(0, sentence.length - last.length));
-  if (clauses.length > 1 && (sharedQualifier.test(last) || joinedByAnd && statePrerequisite.test(last))) return [];
-  return clauses.filter((clause) => !clause.endsWith("?") && !statePrerequisite.test(clause) && !nonForgeState.test(clause));
+  if (clauses.length > 1 && (sharedQualifier.test(last) || joinedByAnd && hasPendingStatePrerequisite(last))) return [];
+  return clauses.filter((clause) => !clause.endsWith("?") && !hasPendingStatePrerequisite(clause) && !nonForgeState.test(clause));
 }
 
 function assertionText(markdown: string) {
@@ -362,6 +374,7 @@ function recordedPullRequests(markdown: string, repository?: string) {
     const completions = clauses.flatMap((raw) => {
       const clause = completionText(raw);
       if (conditionalOpening.test(clause)) return [];
+      if (/^(?:after|before)\b/i.test(clause) && !completedCheckOpening.test(clause)) return [];
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly);
       return /^Correction:\s*/i.test(clause)
