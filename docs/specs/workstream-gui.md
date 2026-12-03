@@ -1,6 +1,6 @@
 ---
-status: draft
-status_description: "The Mac dashboard scope and verification plan are being revised for independent review and renewed acceptance."
+status: planned
+status_description: "The owner accepted the revised Mac dashboard verification plan. Installed and native handoff checks remain open."
 branch: prototype/workstream-page
 issue: https://github.com/michielvha/vh-adlc/issues/259
 goal: "An owner opens a private Mac dashboard, sees the orchestrator's current workstream report and choices, and can open the local Codex chat or Claude chat the owner verified for a decision."
@@ -1039,6 +1039,7 @@ None.
 | 2026-12-03 | R-70 | implementation | `87632d2aaf0707e9763dbfc3865900473356718f` | gpt-6.2-sol | procedural | 4 met, 3 not met, 1 not verified |
 | 2026-12-03 | R-71 | implementation | `5b8cc285658418d88b19e0d8a53fd00418480c2f` | gpt-6.2-sol | procedural | 4 met, 3 not met, 1 not verified |
 | 2026-12-03 | R-72 | spec | `9eef48b01352d1838e96a70f85b31c325e7dd129` | gpt-6.2-sol | procedural | 0 blocking, 11 should-fix, 1 nit |
+| 2026-12-03 | R-72 | spec | `9eef48b01352d1838e96a70f85b31c325e7dd129` | n/a | n/a | accepted by owner |
 
 ### R-1
 
