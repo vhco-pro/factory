@@ -1956,7 +1956,7 @@ test.each([
   ["unchecked pronoun correction", "Correction: it was never merged (reported, not checked).", true],
   ["unchecked correction before semicolon", "Correction: it was never merged (reported, not checked); PR #42 is open.", true],
   ["unchecked correction before conjunction", "Correction: it was never merged (reported, not checked) and PR #42 is open.", true],
-  ...["unchecked", "unverified", "unconfirmed", "unsubstantiated", "not yet verified", "not confirmed"].flatMap((marker) => [
+  ...["unchecked", "unverified", "unconfirmed", "unsubstantiated", "not yet verified", "not confirmed"].flatMap<[string, string, boolean, boolean?]>((marker) => [
     [`same-entry ${marker} correction`, `Correction: it was never merged (${marker}).`, true],
     [`later ${marker} correction`, `Correction: PR #42 was never merged (${marker}).`, true, true],
   ]),
