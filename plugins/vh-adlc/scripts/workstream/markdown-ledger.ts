@@ -210,11 +210,12 @@ const mergeDestination = String.raw`(?: into [\w./-]+)?(?: after (?:the )?checks
 const conditionalWords = String.raw`(?:if|unless|when|once|provided|only after)`;
 const conditionalClaim = new RegExp(String.raw`\b` + conditionalWords + String.raw`\b`, "i");
 const conditionalOpening = new RegExp("^" + conditionalWords + String.raw`\b`, "i");
-const independentVerification = /^ and verified (?:when|once|only after) /i;
+const independentVerification = /^,? and verified(?: (?<object>[^(),.;:!?]+?))? (?:when|once|(?:only )?after|before) (?<timing>\S.*)$/i;
+const otherVerificationClause = /\b(?:and|or|but|after|before)\b/i;
 const reportedMergeList = new RegExp(
   String.raw`^(?:the )?(?:owner|orchestrator)(?: then)? merged (` + completionList + ")" + mergeDestination +
     String.raw`(?=$|\.(?: |$)|; |, accepted | and accepted | on its [^,.]+ reviews and green CI(?:[,.]|$)|` +
-    String.raw` and (?:ran|completed|passed|verified) \S)`,
+    String.raw` and (?:ran|completed|passed|verified) \S|, and verified \S)`,
   "i",
 );
 const reportedMerge = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?merged` + mergeDestination + reportAnnotation + String.raw`\.?$`, "i");
@@ -227,7 +228,7 @@ const reportedPassiveDeliveryList = new RegExp("^(" + groupOfCompletions + Strin
   deliveryDestination, "i");
 const reportedDelivery = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?delivered` + deliveryDestination, "i");
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|simulated|rehearsal|dry[- ]run)`;
-const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last (?:night|week|month)|this (?:morning|week|month))[’']s) )?(?:(?:staging|test|sandbox|QA) )?` + exampleEvent;
+const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last (?:night|week|month)|this (?:morning|week|month))[’']s) )?(?:(?:local|staging|test|sandbox|QA) )?` + exampleEvent;
 const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|(?:pending|awaiting) (?:verification|confirmation|validation))`;
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const nonFactualQualifier = new RegExp(
@@ -276,6 +277,9 @@ const stateClaimAtStart = new RegExp("^" + stateItem, "i");
 const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
 const nextStateClaim = new RegExp(String.raw`(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` + questionVerb +
   ")?" + stateItem + ")", "i");
+const statePrerequisite = new RegExp(String.raw`\b(?:after|before|` + conditionalWords + String.raw`)\b`, "i");
+const nonForgeState = new RegExp(nonFactualQualifier.source +
+  String.raw`|\b(?:locally|(?:in|for|during) (?:an? |the )?local (?:run|test|check))\b`, "i");
 const sharedQualifier = new RegExp(String.raw`\b(?:both|all)(?:(?: (?:only|just))? (?:` + conditionalWords +
   String.raw`|in|for|during)| (?:are |were )?` +
   uncertainty + String.raw`)\b`, "i");
@@ -295,11 +299,11 @@ function stateClauses(sentence: string) {
   const clauses = conjoinedClauses(sentence, nextStateClaim, stateSubjectsOnly);
   const [first] = clauses;
   const last = clauses.at(-1)!;
-  if (!stateClaimAtStart.test(first) && (conditionalClaim.test(first) || nonFactualQualifier.test(first))) return [];
+  if (!stateClaimAtStart.test(first) && (statePrerequisite.test(first) || nonForgeState.test(first))) return [];
   if (sentence.endsWith("?") && !stateQuestionAtStart.test(last)) return [];
   const joinedByAnd = /\band +$/i.test(sentence.slice(0, sentence.length - last.length));
-  if (clauses.length > 1 && (sharedQualifier.test(last) || joinedByAnd && conditionalClaim.test(last))) return [];
-  return clauses.filter((clause) => !clause.endsWith("?") && !conditionalClaim.test(clause) && !nonFactualQualifier.test(clause));
+  if (clauses.length > 1 && (sharedQualifier.test(last) || joinedByAnd && statePrerequisite.test(last))) return [];
+  return clauses.filter((clause) => !clause.endsWith("?") && !statePrerequisite.test(clause) && !nonForgeState.test(clause));
 }
 
 function assertionText(markdown: string) {
@@ -358,9 +362,11 @@ function recordedPullRequests(markdown: string, repository?: string) {
     for (const raw of completions) {
       const clause = completionText(raw);
       const activeMerge = reportedMergeList.exec(clause);
-      // An immediate temporal clause after a bare "verified" qualifies the verification.
-      const qualifiedClaim = activeMerge && independentVerification.test(clause.slice(activeMerge[0].length))
-        ? activeMerge[0] : clause;
+      // Only a separate, temporal verification can leave the preceding merge unconditional.
+      const verification = activeMerge && independentVerification.exec(clause.slice(activeMerge[0].length))?.groups;
+      const object = verification?.object ?? "";
+      const qualifiedClaim = activeMerge && verification && !otherVerificationClause.test(object) &&
+        !conditionalClaim.test(object) && !conditionalClaim.test(verification.timing) ? activeMerge[0] : clause;
       if (conditionalClaim.test(qualifiedClaim)) continue;
       const references = [...clause.matchAll(/#(\d+)/g)].map((match) => match[1]);
       const mergeList = activeMerge?.[1] ?? reportedPassiveMergeList.exec(clause)?.[1];

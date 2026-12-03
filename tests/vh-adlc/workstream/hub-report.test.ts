@@ -1459,6 +1459,32 @@ test("prerequisite clauses leave conditional State unknown until checked in both
     { kind: "pull-request", number: 44, state: "open" });
 });
 
+test.each([
+  ["unconditional", "PR #42 is open.", "open"],
+  ["separate local note", "PR #42 is open. The local rehearsal starts tomorrow.", "open"],
+  ["trailing after prerequisite", "PR #42 is open after the upload succeeds.", "unknown"],
+  ["leading before prerequisite", "Before the upload completes, PR #42 is open.", "unknown"],
+  ["trailing before prerequisite", "PR #42 is open before the upload completes.", "unknown"],
+  ["draft after prerequisite", "Draft PR #42 after the upload succeeds.", "unknown"],
+  ["local rehearsal", "PR #42 is open only in a local rehearsal.", "unknown"],
+  ["local-only state", "PR #42 is open locally.", "unknown"],
+  ["parenthesized local rehearsal", "PR #42 is open (local rehearsal).", "unknown"],
+])("Markdown State qualification: %s", (_name, state, expected) => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const body = markdown.replace("working | wait", `${state} | wait`);
+  const reference = { kind: "pull-request", number: 42, state: expected };
+  const report = prepared(body, ["--markdown", ...args]);
+  const source = { repository, markdown: body, references: [] };
+  const observed = prepared(source, ["--markdown-observations", ...args]);
+  expect(report.references).toContainEqual(reference);
+  expect(observed.references).toEqual(report.references);
+  const checked = { ...reference, state: "closed" };
+  expect(prepared({ ...source, references: [checked] }, ["--markdown-observations", ...args]).references)
+    .toContainEqual(checked);
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",
@@ -1799,6 +1825,35 @@ test("merge prerequisites and independent verification have separate scope in bo
   expect(report.references).toEqual(expect.arrayContaining(conditional.map((number) =>
     ({ kind: "pull-request", number, state: "unknown" }))));
   expect(report.references).toContainEqual({ kind: "pull-request", number: 40, state: "merged" });
+});
+
+test.each([
+  ["independent verification with no object", "The owner merged PR #42 and verified when the checks finished.", true],
+  ["independent verification with an object", "The owner merged PR #42 and verified the result when the checks finished.", true],
+  ["verification with a pronoun", "The owner merged PR #42 and verified it once the checks finished.", true],
+  ["verification with a named object", "The owner merged PR #42 and verified CI only after checks passed.", true],
+  ["independent verification after a comma", "The owner merged PR #42, and verified the resulting build when the checks finished.", true],
+  ["completed merge prerequisite", "The owner merged PR #42 after checks passed.", true],
+  ["leading shared condition", "If review approves, the owner merged PR #42 and verified the result when checks finished.", false],
+  ["condition before verification", "The owner merged PR #42 if review approves and verified the result when checks finished.", false],
+  ["merge annotation condition", "The owner merged PR #42 (if review approves) and verified the result when checks finished.", false],
+  ["ambiguous trailing condition", "The owner merged PR #42 and verified the result if review approves.", false],
+  ["coordinated follow-up condition", "The owner merged PR #42 and verified the result and ran smoke tests when checks finish.", false],
+])("Markdown merge qualification: %s", (_name, wording, isMerge) => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const url = `${repository}/pull/42#verified`;
+  const cited = wording.includes("verified");
+  const body = markdown.replace("PR #20 merged.", cited ? `${wording} [Source](${url}).` : wording)
+    .replace("working | wait", "working | Inspect PR #42");
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  expect(report.deliveries.filter(({ id }: { id: string }) => id === "pr-42")).toMatchObject(isMerge
+    ? [{ title: "PR #42 merged", source: cited ? url : `${repository}/pull/42` }] : []);
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 42, state: isMerge ? "merged" : "unknown" });
+  expect(observed.deliveries).toEqual(report.deliveries);
+  expect(observed.references).toEqual(report.references);
 });
 
 test("links inside code and negated draft creation do not establish forge facts", () => {
