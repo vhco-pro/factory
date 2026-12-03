@@ -139,11 +139,11 @@ export function decisionChoices(detail: string, maximumReplyLength = 500) {
     choices.push(selected);
   }
   if (selected) selected.recommended = true;
-  const separate = replies.find((reply) => !assigned.has(reply.start) && reply.exact.length <= maximumReplyLength &&
-    !choices.some((choice) => choice.reply === reply.exact && choice.replyChannel === reply.channel));
-  if (separate) {
-    if (selected && !selected.reply) Object.assign(selected, replyDetails(separate));
-    else choices.push({ label: "Reply recorded in the ledger", detail: "", ...replyDetails(separate) });
+  for (const reply of replies) {
+    if (assigned.has(reply.start) || reply.exact.length > maximumReplyLength ||
+      choices.some((choice) => choice.reply === reply.exact && choice.replyChannel === reply.channel)) continue;
+    if (selected && !selected.reply) Object.assign(selected, replyDetails(reply));
+    else choices.push({ label: "Reply recorded in the ledger", detail: "", ...replyDetails(reply) });
   }
 
   return {

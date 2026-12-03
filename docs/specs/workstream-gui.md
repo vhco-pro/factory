@@ -945,6 +945,9 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T68 `tests/vh-adlc/workstream/{hub-store.test.ts,fixtures/hub-browser.mjs}`, `plugins/vh-adlc/scripts/workstream/README.md` - Check the malformed repository's 422 field and the keyboard, text and action proof at narrow and short viewports. Record each result (AC-01, AC-02, AC-03, AC-09).
       Evidence: A scratch negative control returned the generic report field and failed the new assertion. The actual store returned 422 on `referenceRepository` and left the database and receipts unchanged. Scratch candidate `0ac7f94e` passed the 159-test installed verifier. Both engines verified keyboard access to the paired action and unclipped choices and exact replies after a failed refresh at 320 × 568 and 844 × 390.
 
+- [x] T69 `plugins/vh-adlc/scripts/workstream/decision-choices.ts`, `tests/vh-adlc/workstream/{hub-report,reader}.test.ts` - Keep every distinct standalone reply and destination in the recorded order, and refuse legacy sends for ambiguous answers before the sender runs (AC-03).
+      Evidence: The scratch regressions reproduced dropped destinations in both Markdown inputs and the legacy HTTP reader. After the fix, all 105 report and reader tests passed on the feature branch. The first distinct reply still fills an unanswered recommendation. The reader refused mixed destinations and duplicate exact strings before calling the sender and accepted the unambiguous control.
+
 ## Open Questions
 
 None.

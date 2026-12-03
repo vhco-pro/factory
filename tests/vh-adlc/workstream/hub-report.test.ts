@@ -1473,7 +1473,7 @@ test("ambiguous forge kinds leave shorthand unresolved in either order", () => {
   }
 });
 
-test("aligned choice replies and a separate question-wide reply keep their destinations", () => {
+test("aligned choice replies and distinct question-wide replies keep their destinations in order", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",
     "  A: Ship it.",
@@ -1483,6 +1483,9 @@ test("aligned choice replies and a separate question-wide reply keep their desti
     "",
     '  Reply in "Worker": "ship  it".',
     '  Reply in "Owner": "ship  it".',
+    '  Reply in "Owner": "ship  it".',
+    '  Reply in "Owner": "notify owner".',
+    '  Reply in "Worker": "notify worker".',
   ].join("\n"));
   const args = ["--workspace", "local", "--workstream", "mac",
     "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
@@ -1494,7 +1497,35 @@ test("aligned choice replies and a separate question-wide reply keep their desti
     { label: "A", reply: "ship  it", replyChannel: "Worker" },
     { label: "B", reply: "hold it", replyChannel: "Orchestrator" },
     { label: "Reply recorded in the ledger", reply: "ship  it", replyChannel: "Owner" },
+    { label: "Reply recorded in the ledger", reply: "notify owner", replyChannel: "Owner" },
+    { label: "Reply recorded in the ledger", reply: "notify worker", replyChannel: "Worker" },
   ] });
+});
+
+test("the first distinct question-wide reply fills a recommendation without hiding later replies", () => {
+  const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
+    "**Which next step?** Choose the next action.",
+    "  A: Ship it.",
+    "  B: Hold it.",
+    "  Recommendation: A.",
+    '  Reply in "Worker": "ship  it".',
+    '  Reply in "Worker": "ship  it".',
+    '  Reply in "Owner": "ship  it".',
+    '  Reply in "Owner": "notify owner".',
+  ].join("\n"));
+  const args = ["--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [] },
+    ["--markdown-observations", ...args]);
+  expect(observed.questions).toEqual(report.questions);
+  expect(report.questions[2]).toMatchObject({ channel: null, options: [
+    { label: "A", recommended: true, reply: "ship  it", replyChannel: "Worker" },
+    { label: "B" },
+    { label: "Reply recorded in the ledger", reply: "ship  it", replyChannel: "Owner" },
+    { label: "Reply recorded in the ledger", reply: "notify owner", replyChannel: "Owner" },
+  ] });
+  expect(report.questions[2].options[1].reply).toBeUndefined();
 });
 
 test("overlong Markdown destinations fail before choosing a common channel", () => {
