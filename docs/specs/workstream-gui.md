@@ -1,6 +1,6 @@
 ---
-status: in-progress
-status_description: "The Mac dashboard is in implementation review. The separate-account rerun, signed-in chat handoffs and physical sleep proofs remain open."
+status: draft
+status_description: "The Mac dashboard scope and verification plan are being revised for independent review and renewed acceptance."
 branch: prototype/workstream-page
 issue: https://github.com/michielvha/vh-adlc/issues/259
 goal: "An owner opens a private Mac dashboard, sees the orchestrator's current workstream report and choices, and can open the local Codex chat or Claude chat the owner verified for a decision."
