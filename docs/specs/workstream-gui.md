@@ -796,7 +796,8 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
       Evidence: The focused store, server and owner CLI suite failed five new cases on the missing Codex path and pairing protocol. A held Chrome response also marked an expired report Fresh before the wake fix.
 - [ ] T19 `plugins/vh-adlc/scripts/workstream/{hub-store,hub-server,hub-publisher,dashboard}.ts`, `plugins/vh-adlc/scripts/workstream/README.md`, `tests/vh-adlc/workstream/verify.ts` - Implement same-Mac Codex routing and the owner pairing flow. Pass the API, CLI, and controlled-clock recovery and cutoff checks. Record the signed-in Claude browser and real Codex desktop handoffs (AC-02, AC-03, AC-05, AC-06, AC-08).
       Evidence: All 16 focused store, server and owner CLI checks passed, as did strict TypeScript and the Chromium and Firefox dashboard journeys. Both browsers restored the two links on a scheduled poll and moved focus to the workstream queue when a focused link was withdrawn or expired. A December 1 rerun reached the exact live disposable Claude Remote Control URL from the trusted dashboard and confirmed a 409 after unpairing. The disposable Chrome profile reached Claude sign-in. The signed-in Claude landing and the selected Codex desktop chat still need direct dashboard-to-chat confirmation.
-      Evidence: At `227a5309`, the installed dashboard clicked through to the exact live disposable Claude Remote Control URL and refused the old route with 409 after unpairing. The disposable Chrome profile reached Claude sign-in. A separate installed browser rehearsal requested the Codex route for an existing local chat and a certificate-validated request returned 303 with its exact `codex://threads/` destination. The Mac was locked, so the exact desktop chat could not be visually confirmed. Neither rehearsal sent a reply.
+      Evidence: At `227a5309`, the installed dashboard clicked through to the exact live disposable Claude Remote Control URL and refused the old route with 409 after unpairing. The disposable Chrome profile reached Claude sign-in. A separate installed browser rehearsal requested the Codex route for an existing local chat and a certificate-validated request returned 303 with its exact `codex://threads/` destination. The Mac was locked, so the exact desktop chat could not be visually confirmed. Neither rehearsal sent a reply.      Evidence: In the installed `ef4b515b` dashboard on the unlocked Mac, the Codex link opened the normal browser app prompt. Declining left the question visible and returned focus to its link. A second click accepted Open ChatGPT. The app connector resolved the exact disposable chat, but the desktop inspection tool could not inspect the destination window. The Claude link reached the exact disposable session path and asked for sign-in in the isolated trusted browser. The preview closed on its timer. Both unpaired routes refused with no destination. No reply was sent during either handoff.
+
 - [x] T20 `tests/vh-adlc/workstream/hub-prepare.test.ts` - Add failing cases for strict owner settings, designation changes, uncertain preparation and retention of completed bundles and other staging (AC-02, AC-04, AC-05).
       Evidence: The preparation suite failed on valid and disabled YAML records before YAML support. The injected ENOSPC case preserved the existing completed bundle and another invocation's staging.
 - [x] T21 `plugins/vh-adlc/scripts/workstream/cli.ts`, `plugins/vh-adlc/scripts/workstream/hub-transfer.ts`, `plugins/vh-adlc/scripts/workstream/README.md`, `plugins/vh-adlc/references/orchestrate.md` and `plugins/vh-adlc/references/authority.md` - Implement the verified exchange and retention rules. T20 passes and the explicit protected JSON path still works (AC-02, AC-04, AC-05).
@@ -942,6 +943,8 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [ ] T68 `tests/vh-adlc/workstream/{hub-store.test.ts,fixtures/hub-browser.mjs}`, `plugins/vh-adlc/scripts/workstream/README.md` - Check the malformed repository's 422 field and the keyboard, text and action proof at narrow and short viewports. Record each result (AC-01, AC-02, AC-03, AC-09).
 
+      Evidence: In scratch commit `afdc73c6` against the reviewed package, a malformed repository returned 422 on the exact field and left the database and receipts unchanged. Both engines passed the keyboard and text checks at 320 × 568 and 844 × 390. The 159-test disposable installed verifier passed. These expanded assertions are prepared in the scratch checkout and await acceptance before entering the feature branch.
+
 ## Open Questions
 
 None.
@@ -1035,6 +1038,7 @@ None.
 | 2026-12-02 | R-69 | implementation | `13b6e77335f5801d9973f08e1deb9fd79e45c930` | gpt-6.2-sol | procedural | 2 met, 3 not met, 3 not verified |
 | 2026-12-03 | R-70 | implementation | `87632d2aaf0707e9763dbfc3865900473356718f` | gpt-6.2-sol | procedural | 4 met, 3 not met, 1 not verified |
 | 2026-12-03 | R-71 | implementation | `5b8cc285658418d88b19e0d8a53fd00418480c2f` | gpt-6.2-sol | procedural | 4 met, 3 not met, 1 not verified |
+| 2026-12-03 | R-72 | spec | `9eef48b01352d1838e96a70f85b31c325e7dd129` | gpt-6.2-sol | procedural | 0 blocking, 11 should-fix, 1 nit |
 
 ### R-1
 
@@ -6298,6 +6302,92 @@ SEVERITY: should-fix
 WHERE: Design, Preparation and publishing, State assertions. AC-09.
 EVIDENCE: At TARGET, `Draft PR #42 was never actually created.` emitted a `draft` state in both Markdown modes with no checked observation. At `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts:546`, the negative predicate check misses this wording and the leading label establishes draft state.
 PROPOSAL: Treat an explicit denial of creation as leaving the state unknown. Verify it alongside an affirmative draft and a checked observation.
+
+### R-72
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > answer channels and older reader, Design > Preparation and publishing > question fields and answer channels, Design > Dashboard and native links > Per choice, AC-03, Test Plan > AC-03, Tasks > T65 and T67
+EVIDENCE: The changes since the previous spec review preserve a distinct standalone reply after a duplicate. The new fixture supplies exactly one distinct standalone reply (`hub-report.test.ts:1476-1497`). The parser still selects at most one unassigned reply (`decision-choices.ts:142-147`). The spec promises the recorded answer details but never says how to handle two distinct standalone replies. Both readers can silently omit the second valid destination while the current proof passes.
+PROPOSAL: Specify how both readers handle multiple distinct standalone replies. Require exact retention or an explicit ambiguity outcome with sending disabled, and verify that no distinct destination silently disappears.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > reported GitHub states, Design > Preparation and publishing > fallback states, dated completions and delivery ordering, AC-01 and AC-09, Test Plan > AC-01 and AC-09, Tasks > T38 through T43 and T56 through T67
+EVIDENCE: The design defines ordering for competing completions but leaves corrections tied on a calendar date undefined. `markdown-ledger.ts:471-495` normalizes each dated line to midnight UTC and discards a completion whenever its correction has an equal or later timestamp. A correction that accurately describes the morning can therefore hide a completion explicitly recorded later that same day. Reversing two completed reports, as AC-09 prescribes, cannot distinguish these cases.
+PROPOSAL: Define how a dated correction interacts with a later completion on the same day. Verify the resulting delivery history and GitHub state separately, including the case where the source establishes no ordering.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > workstream progress, Design > Preparation and publishing > report fields, Design > Dashboard and native links > queue summary, AC-01, Test Plan > AC-01, Tasks > T14 and T15
+EVIDENCE: AC-01 requires progress, active work, the blocker and the next step. Its proof seeds those facts but specifies assertions for delivery history, question membership and layout. The browser fixture checks a next-step link within a session row, while the summary independently selects the first blocked session or first active session at `dashboard.ts:683-694`. A summary with empty or unrelated values can pass the written check.
+PROPOSAL: Define whose progress and next step the summary shows when several sessions are active or blocked. Assert the visible summary text at desktop and phone widths with distinguishable facts on competing sessions.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > wake proof, Scope > controlled clocks, Design > Preparation and publishing > effective clock, Design > Dashboard and native links > wake recovery and expiry, AC-02 and AC-03, Test Plan > AC-02 and AC-03, Tasks > T18 and T19, workstream README > Verify the installed private dashboard
+EVIDENCE: The visible-tab recovery fixture aborts one poll and then allows another with ordinary clocks (`fixtures/hub-browser.mjs:171-192`). The held-response case advances browser UTC while leaving the serving hub on its ordinary clock (`fixtures/hub-browser.mjs:196-219`). The Test Plan does not specify the clock changes and checkpoints for one still-eligible wake on the same publication across server and browser. Recovery from an ordinary connection failure and rejection of a delayed response can both pass without establishing that combined behavior.
+PROPOSAL: Specify a controlled wake sequence with explicit server and browser clock values, a positive remaining lifetime, and the next scheduled read restoring both original routes. Use the same sequence across the cutoff to verify retained text and refusal of the original routes.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Browser and owner API > per-run HTTPS identity, AC-05, Test Plan > AC-05, Tasks > T10, T14 and T17
+EVIDENCE: The retired-port proof accepts any navigation failure with zero HTTP requests. The fixture accepts a broad browser error and does not first establish that the IP certificate is accepted for its IP identity in each browser (`fixtures/private-hub.mjs:86-109`, `fixtures/hub-browser.mjs:419-434`). A trust setup failure or a connection that never reaches the replacement can produce the same result as rejection of the wrong DNS identity.
+PROPOSAL: Establish that each replacement is reachable and that the browser accepts the IP certificate for its own identity without hub credentials. Then require the retired DNS navigation to fail for its identity check before any HTTP request reaches that listener.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > verification state, Design > Runtime, trust and installation > account boundary, AC-02 and AC-05, Test Plan > AC-02, AC-05 and installed dashboard verification, Tasks > T17 and T67, workstream README > Verify the installed private dashboard
+EVIDENCE: The tracking issue calls for repeating the two-account checks against the current candidate and recording its exact commit. The summary names the older `70baa19c` rehearsal but leaves the current account rehearsal out of its list of pending proofs. T17 records that the older transfer fixture used an empty typed report, and T67 cites unchanged paths. Neither establishes the complete current-candidate rehearsal requested by the issue. [Tracking issue #259](https://github.com/michielvha/vh-adlc/issues/259)
+PROPOSAL: List the current-candidate rehearsal as pending in the summary and give T17 that explicit done condition. Exercise routine and requested Mac Markdown bundles as well as running and stopped-state access, and record the candidate commit.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Dashboard and native links > Open chat and keyboard focus, AC-01 and AC-03, Test Plan > AC-03 and installed dashboard verification, Tasks > T64 and T68, workstream README > Verify the installed private dashboard
+EVIDENCE: The revised responsive proof asks the owner to reach the long choice's "available action" without requiring an active pairing. The current narrow and landscape loop does not pair that question or reach Open chat by keyboard (`fixtures/hub-browser.mjs:354-381`). The proof can pass on a question with readable text and no active handoff while the handoff itself is unreachable at those sizes.
+PROPOSAL: Pair the long-question fixture and require keyboard access to its visible Open chat control at both sizes in both engines. Check that the corresponding stale or unpaired state leaves the choice and reply reachable.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > report timestamps and publication validation, AC-02, Test Plan > AC-02
+EVIDENCE: The design and `conventions/http-api.md` accept valid RFC 3339 offsets on request timestamps. The proof exercises `observedAt` and the history bounds, while a session's `checkedAt` still goes through a UTC-only validator (`ledger.ts:64-83,301-313`). The existing offset test passes with that incompatibility (`hub-store.test.ts:430-461`).
+PROPOSAL: Exercise a nonzero offset in `checkedAt` through typed preparation and publication, and assert the corresponding UTC instant on read-back. Record an explicit compatibility boundary if a legacy input must retain the UTC-only format.
+
+FINDING: F-09
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > report validation, conflict ordering and refusal reasons, AC-02 and AC-09, Test Plan > AC-02 and AC-09, Tasks > T24, T25, T64 and T68
+EVIDENCE: The proof requires field-specific errors for malformed history bounds and repository values, but its duplicate-ID and contradictory-reference checks only require rejection. `ledger.ts:122,210-217,235-240` can report a duplicate choice at the question level and a contradictory session reference as the generic `report` field through `hub-store.ts:273-277`. Those results pass the written proof even though the design and pinned HTTP API convention require the invalid field.
+PROPOSAL: Define the error field for duplicate IDs and contradictory references. Check the returned field alongside the status, reason and unchanged report and receipts.
+
+FINDING: F-10
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Context > Owner summary > repository binding, Design > Browser and owner API > store binding, Design > Preparation and publishing > Markdown observations and referenceRepository, Design > Dashboard and native links > GitHub links, AC-05, AC-08 and AC-09, Test Plan > AC-05 and AC-09, workstream README > Configure trusted HTTPS and start the hub and Prepare and publish a report
+EVIDENCE: The design requires the same canonical repository at startup, preparation and publication without defining canonical case. GitHub treats owner and repository names as case-insensitive, while the application compares whole strings at preparation and publication (`markdown-ledger.ts:610-621`, `hub-publisher.ts:269-270`, `hub-store.ts:282-283`). The proof covers other repositories and an unset destination. An owner who copies the same repository with different casing can still be refused or told to choose a new store. [GitHub repository parameters](https://docs.github.com/en/rest/repos/repos#get-a-repository)
+PROPOSAL: Define repository identity and its stored representation across setup, preparation, publication and restart. Keep the matching-repository case variant distinct from the existing foreign-repository collision check.
+
+FINDING: F-11
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > installation and verification, Test Plan > installed dashboard verification, Tasks > T16 and T17, workstream README > Verify the installed private dashboard, repository README and AGENTS.md
+EVIDENCE: The pinned frontend testing convention requires a discoverable bootstrap, seed, run, verify and cleanup path in the repository README and agent instructions. Neither entry point mentions the private dashboard. The nested guide starts from preinstalled tools under `$qa` and describes verification, but it does not give a reproducible private-dashboard seed and cleanup procedure for a developer starting from a fresh checkout. The legacy `serve --demo` exercises the separate reader.
+PROPOSAL: Add entry-point links to a local fixture procedure that prepares its dependencies, seeds the private dashboard and identifies its owned cleanup paths. If the repository entry points need to change, record that scope decision in Open Questions.
+
+FINDING: F-12
+KIND: factual
+SEVERITY: nit
+WHERE: Design > Dashboard and native links > glossary, Design > Preparation and publishing > history coverage and answer channels, AC-01 and AC-03, Test Plan > AC-01 and AC-03
+EVIDENCE: The glossary defines the freshness, filter and handoff labels. The feature also introduces "Incomplete history" and "Answer channel not recorded", which carry distinct meanings in the design but have no glossary rows. The pinned feature-document convention requires new user-facing terms to appear in the glossary and be held to it by a criterion.
+PROPOSAL: Add rows for those labels and point the existing history and answer-channel checks to their defined meanings.
 
 ## Sources
 
