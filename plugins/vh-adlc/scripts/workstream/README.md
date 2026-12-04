@@ -80,8 +80,7 @@ catalog and exact Git blobs from the protected clone, verifies the full payload,
 and atomically selects one sealed version under
 `~/.vh-adlc-dashboard/versions`. Each running hub serves its original assets.
 A new owner CLI checks the running hub's API before it writes. Keep old
-directories while any process could use them. To revert the selection, run
-`"$dashboard" select "$previous_revision"` with a previously installed commit.
+directories while any process could use them.
 The installer removes its bootstrap copy from the disposable directory
 without writing it into the marketplace clone. For an upgrade that adds
 protected legacy reads and sends, run the inspected installer
@@ -89,14 +88,18 @@ from the new exact commit in the protected clone, as shown above. That
 installer updates the persistent launcher before selecting the new payload.
 Rerun the same verified installer after an interruption. If selection still
 names the preceding version, the hub uses its original store and the
-protected legacy route stays unavailable. Rollback keeps the compatible launcher
-in place and selects the earlier sealed payload.
+protected legacy route stays unavailable. The preceding hub can continue
+serving during an upgrade with its previous payload and store. Stop any
+protected legacy readers before changing the selection. The launcher
+refuses a selection change if one is still starting or running.
 
-A hub refuses an incompatible disk schema before altering the store. Stop the
-hub and all protected readers before switching versions. Let in-flight
+A hub refuses an incompatible disk schema before altering the store. Before
+rollback, stop the hub and all protected readers. Let in-flight
 launches and sends finish. If a reader exits before acknowledgement, keep
-the attempt's reservation and check the native chat. Start the selected
-version with its own store. Keep the existing
+the attempt's reservation and reconcile it in the native chat before
+repeating the reply. Run `"$dashboard" select "$previous_revision"` with a
+previously installed commit. The compatible launcher stays in place. Start
+the selected version with its own store. Keep the existing
 version 1 store with its installed revision. For this version, choose a fresh
 store name and use a newly prepared report from the ledger to populate it.
 
@@ -132,7 +135,8 @@ The launcher prints the public certificate path and fingerprint. Inspect
 the installed CA with `/usr/bin/openssl x509 -in "$issuer_certificate" -noout -text`
 using that public path. It must show certificate-signing usage, a critical
 CA constraint with path length zero and a critical permitted DNS subtree
-restricted to `.workstream.localhost`. Keep the
+restricted to `.workstream.localhost` and excluded IPv4 and IPv6 address
+identities. Keep the
 key in the protected store.
 
 Compare that SHA-256 fingerprint with the certificate you select in your
@@ -503,8 +507,9 @@ contrast, overflow, empty states and reduced motion where applicable.
 
 Use the disposable issuer produced by the installed command to verify both
 browser trust setups. Check the installed CA's constraints and show that a
-valid leaf inside `workstream.localhost` succeeds and a matching test leaf
-outside that namespace fails before HTTP. In both protected legacy modes,
+valid leaf inside `workstream.localhost` succeeds. Matching leaves outside
+that DNS namespace and for IPv4 and IPv6 loopback identities must fail
+before HTTP. In both protected legacy modes,
 verify that the replacement server on a retired port responds at its own
 trusted identity without receiving the reader's authorization. Then visit
 the retired hostname and require certificate refusal before HTTP.
@@ -1013,8 +1018,8 @@ This example sets one preceding spelling.
 
 The dashboard lists the choices in each owner question and marks the recorded
 recommendation. **Open chat** opens the Claude destination for the recorded
-channel. For Remote Control, check the active conversation in Claude before
-replying. If you cannot confirm it, use the answer channel shown on the
+channel. Check the active conversation in Claude before replying. If you
+cannot confirm it, use the answer channel shown on the
 question. Repeat `--chat-link NAME=URL` for each additional session, using
 the exact chat name from the ledger.
 
@@ -1032,8 +1037,9 @@ question using the generic `Orchestrator chat` label, explicitly supply
 `--claude-chat`. The question-wide Markdown check blocks sending when any
 declared reply is malformed or a choice has multiple distinct replies. When the
 question cannot send, use **Open chat** or its recorded answer channel.
-If **Send reply** is available, review the question, choice, exact text
-and destination before choosing **Send now**. The dashboard checks that
+If **Send reply** is available, review the question, choice, exact text,
+destination label and displayed Claude URL before choosing **Send now**.
+The dashboard checks that
 confirmation against a revalidated GitHub response at submission. An ordinary
 poll or cached view cannot authorize sending. Failed revalidation leaves
 the reply unsent. If another confirmation already holds the same ledger and
@@ -1059,13 +1065,17 @@ destination on native navigation if continuity is unknown. Before moving a
 workstream to the protected launcher, stop its older readers. Supply
 every exact previous GitHub locator spelling for that issue using
 `--prior-ledger-locator OWNER/REPO#ISSUE` for each spelling. For a workstream
-with no earlier sends, confirm that with `--no-prior-legacy-sends`. The protected
+with no earlier sends, confirm that with `--no-prior-legacy-sends`. For a
+previously used destination, check the exact conversation and your prior
+decision records. An earlier sender could remove its marker after a failure.
+An empty reservation directory alone cannot establish continuity. The protected
 reader keeps the binding so a later casing change still checks the earlier
 reservations. When the prior receipt history or effective home is uncertain,
 use **Open chat**. A reservation can also hold a newer question that reuses the same ID and
 destination. Formatting changes and a switch to structured data do not
-clear an earlier attempted send. While delivery or decision continuity is
-uncertain, check and answer in the native chat. A generic Claude failure
+clear an earlier attempted send. If delivery is uncertain, inspect the native
+chat and reconcile the earlier attempt before repeating that reply. Answer an
+independently verified new decision in the native chat. A generic Claude failure
 leaves delivery uncertain. The reader releases the hold for a definite
 local refusal before starting Claude. Successful queue acknowledgement
 preserves a durable reservation for the decision.
