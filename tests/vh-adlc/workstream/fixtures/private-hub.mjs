@@ -1,9 +1,12 @@
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createHash, X509Certificate } from "node:crypto";
+import { once } from "node:events";
+import { createConnection, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { userInfo } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Database } from "bun:sqlite";
+import { spyOn } from "bun:test";
 import { bunChild } from "./runtime.ts";
 
 export const binding = { workspaceId: "local", workstreamId: "mac", source: "Mac workstream" };
@@ -31,11 +34,16 @@ nameConstraints=critical,permitted;DNS:.workstream.localhost,permitted;IP:127.0.
   await rm(config);
 }
 
-export async function makeFixture() {
+export async function makeFixture(clock) {
   const directory = await mkdtemp(join(userInfo().homedir, ".vh-hub-browser-"));
   const clerk = process.env.WORKSTREAM_INSTALLED_SCRIPTS;
   const modules = clerk ? pathToFileURL(clerk + "/") : new URL("../../../../plugins/vh-adlc/scripts/workstream/", import.meta.url);
+  let override;
   try {
+    if (clock) {
+      const source = await import(new URL("hub-clock.ts", modules).href);
+      override = spyOn(source, "macContinuousClock").mockImplementation(() => () => ({ ...clock }));
+    }
     const { startHub } = await import(new URL("hub-server.ts", modules).href);
     const chosenCA = process.env.WORKSTREAM_FIXTURE_CA_DIR;
     for (const name of ["issuer.pem", "issuer-key.pem"]) {
@@ -47,11 +55,50 @@ export async function makeFixture() {
     await chmod(join(directory, "issuer-key.pem"), 0o600);
     return { directory, cert, externalTrust: Boolean(chosenCA),
       start: () => startHub({ ...binding, stateDir: directory, repository }),
-      close: () => rm(directory, { recursive: true, force: true }) };
+      close: () => {
+        override?.mockRestore();
+        return rm(directory, { recursive: true, force: true });
+      } };
   } catch (error) {
+    override?.mockRestore();
     await rm(directory, { recursive: true, force: true });
     throw error;
   }
+}
+
+export async function hubProxy(currentHub) {
+  const proxy = createServer((connection) => {
+    connection.once("data", (document) => {
+      const hub = currentHub();
+      const request = document.toString();
+      if (!hub || ![hub.url.host, `127.0.0.1:${hub.url.port}`].some(host => request.startsWith(`CONNECT ${host} HTTP/1.`))) {
+        connection.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      const loopback = createConnection({ host: "127.0.0.1", port: Number(hub.url.port) }, () => {
+        connection.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        connection.pipe(loopback).pipe(connection);
+      });
+      connection.on("close", () => loopback.destroy());
+      loopback.on("error", () => connection.destroy());
+    });
+    connection.on("error", () => connection.destroy());
+    connection.setTimeout(20_000, () => connection.destroy());
+  }).listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  return proxy;
+}
+
+export function attachHubBrowser(launcher, { engine, fixture, hub, proxy, profile, executablePath, signIn = true, ...options }) {
+  return launcher.launchPersistentContext(profile, {
+    ...options, executablePath, headless: true, ignoreHTTPSErrors: false,
+    ...(signIn ? { httpCredentials: { username: "owner", password: hub.browserSecret, origin: hub.url.origin } } : {}),
+    proxy: { server: "http://127.0.0.1:" + proxy.address().port },
+    ...(engine === "chromium" ? { args: ["--enable-features=EnableCertManagementUIV2Write"] } : {
+      firefoxUserPrefs: { "network.dns.localDomains": hub.url.hostname,
+        "security.enterprise_roots.enabled": fixture.externalTrust },
+    }),
+  });
 }
 
 export async function browserProfile(engine, fixture, executable) {

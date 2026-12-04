@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -162,5 +162,49 @@ test("the browser driver rejects an unknown mode before importing Playwright", (
     expect(result.success).toBe(false);
     expect(result.stderr.toString()).toContain("Unsupported browser verification mode: --mistyped-mode");
     expect(result.stderr.toString()).not.toContain("fixture Playwright module imported");
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("the visual modes validate their fixed fixture inputs before loading Playwright", () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "vh-workstream-visual-arguments-"));
+  try {
+    const playwright = join(directory, "playwright.mjs");
+    const input = join(directory, "input.json");
+    const reportPath = join(directory, "prepared.jsonl");
+    const legacyLedgerPath = join(directory, "ledger.md");
+    const expected = "fixture Playwright module imported";
+    const wallAt = "2026-11-30T12:00:01.000Z";
+    const run = (mode: string, ...args: string[]) => Bun.spawnSync(bunChild(join(repo, browser),
+      playwright, directory, mode, ...args), { env: { ...process.env,
+      WORKSTREAM_INSTALLED_SCRIPTS: join(repo, packageRoot) }, stdout: "pipe", stderr: "pipe" }).stderr.toString();
+    writeFileSync(playwright, `throw new Error(${JSON.stringify(expected)});\n`);
+    writeFileSync(reportPath, JSON.stringify({ schemaVersion: 1, command: "prepare", status: "prepared", report: {
+      observedAt: "2026-11-30T12:00:00.000Z", questions: [{ id: "fixture", title: "Fixture question" }],
+    } }) + "\n");
+    writeFileSync(legacyLedgerPath, "## Open decisions\n\n- **Fixture question.**\n");
+
+    for (const mode of ["--hub-visual", "--legacy-visual"]) {
+      expect(run(mode)).toContain("Pass an absolute visual fixture input path");
+      writeFileSync(input, JSON.stringify({ reportPath, legacyLedgerPath, wallAt, elapsedMs: -1 }));
+      const invalid = run(mode, input);
+      expect(invalid).toContain("Visual fixture requires a fixed UTC wall clock and nonnegative elapsed milliseconds");
+      expect(invalid).not.toContain(expected);
+      writeFileSync(input, JSON.stringify({ wallAt, elapsedMs: 0 }));
+      expect(run(mode, input)).toContain(mode === "--hub-visual" ? "Visual fixture needs an absolute reportPath"
+        : "Visual fixture needs an absolute legacyLedgerPath");
+      const missing = join(directory, "absent");
+      writeFileSync(input, JSON.stringify({ reportPath: missing, legacyLedgerPath: missing, wallAt, elapsedMs: 0 }));
+      expect(run(mode, input)).toContain("Missing visual fixture file");
+      writeFileSync(input, JSON.stringify({ reportPath, legacyLedgerPath, wallAt, elapsedMs: 0 }));
+      expect(run(mode, input)).toContain(expected);
+    }
+
+    writeFileSync(playwright, "export const chromium = {}; export const firefox = {};\n");
+    const result = Bun.spawnSync(bunChild(join(repo, browser), playwright, directory, "--legacy-visual", input), {
+      env: { ...process.env, WORKSTREAM_INSTALLED_SCRIPTS: directory }, stdout: "pipe", stderr: "pipe",
+    });
+    expect(result.exitCode).toBe(4);
+    expect(JSON.parse(readFileSync(join(directory, "incompatible.json"), "utf8"))).toEqual({ mode: "--legacy-visual",
+      reason: "Selected payload has no reader.ts" });
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

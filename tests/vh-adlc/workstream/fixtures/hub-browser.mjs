@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { createHash, X509Certificate } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createConnection, createServer } from "node:net";
-import { once } from "node:events";
-import { binding, browserProfile, makeFixture, owner, publish, repository, scope, wrongCertificates } from "./private-hub.mjs";
+import { attachHubBrowser, binding, browserProfile, hubProxy, makeFixture, owner, publish, repository, scope, wrongCertificates } from "./private-hub.mjs";
 import { bunChild } from "./runtime.ts";
 
 function prepareMarkdown() {
@@ -41,8 +40,26 @@ function prepareMarkdown() {
   return JSON.parse(result.stdout.toString()).report;
 }
 
+async function rejectUntrustedOrigin(launcher, options) {
+  const { engine, fixture, hub } = options;
+  const profile = join(fixture.directory, `${engine}-untrusted`);
+  await mkdir(profile, { mode: 0o700 });
+  const context = await attachHubBrowser(launcher, { ...options, profile, signIn: false });
+  try {
+    const page = await context.newPage();
+    const responses = [];
+    page.on("response", (response) => {
+      if (response.url().startsWith(hub.url.origin + "/")) responses.push(response.status());
+    });
+    const issuerError = engine === "chromium" ? /ERR_CERT_AUTHORITY_INVALID/ : /SEC_ERROR_UNKNOWN_ISSUER/;
+    await assert.rejects(page.goto(hub.url.href, { timeout: 7_000 }), issuerError);
+    assert.deepEqual(responses, []);
+  } finally { await context.close(); }
+}
+
 export async function hubBrowserJourney({ chromium, firefox }, captures) {
   await mkdir(captures, { recursive: true });
+  const trust = {};
   for (const [engine, launcher, viewport] of [
     ["chromium", chromium, { width: 1440, height: 900 }],
     ["firefox", firefox, { width: 390, height: 844 }],
@@ -50,44 +67,16 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
     if (engine === "firefox" && process.env.WORKSTREAM_SKIP_FIREFOX === "1") continue;
     const fixture = await makeFixture();
     let hub;
-    const proxy = createServer((connection) => {
-      connection.once("data", (document) => {
-        const request = document.toString();
-        if (!hub || ![hub.url.host, `127.0.0.1:${hub.url.port}`].some(host =>
-          request.startsWith(`CONNECT ${host} HTTP/1.`))) {
-          connection.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-          return;
-        }
-        const loopback = createConnection({ host: "127.0.0.1", port: Number(hub.url.port) }, () => {
-          connection.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-          connection.pipe(loopback).pipe(connection);
-        });
-        connection.on("close", () => loopback.destroy());
-        loopback.on("error", () => connection.destroy());
-      });
-      connection.on("error", () => connection.destroy());
-      connection.setTimeout(20_000, () => connection.destroy());
-    }).listen(0, "127.0.0.1");
-    await once(proxy, "listening");
+    const proxy = await hubProxy(() => hub);
     let context;
     try {
       hub = await fixture.start();
       const executablePath = (engine === "chromium" ? process.env.WORKSTREAM_CHROMIUM : process.env.WORKSTREAM_FIREFOX)
         ?? launcher.executablePath();
+      const options = { engine, fixture, hub, proxy, executablePath, viewport };
+      if (!fixture.externalTrust) await rejectUntrustedOrigin(launcher, options);
       const profile = await browserProfile(engine, fixture, executablePath);
-      const attach = () => launcher.launchPersistentContext(profile, {
-        viewport, ignoreHTTPSErrors: false,
-        httpCredentials: { username: "owner", password: hub.browserSecret, origin: hub.url.origin },
-        proxy: { server: "http://127.0.0.1:" + proxy.address().port },
-        ...(engine === "chromium" ? {
-          executablePath,
-          args: ["--enable-features=EnableCertManagementUIV2Write"],
-        } : {
-          executablePath,
-          firefoxUserPrefs: { "network.dns.localDomains": hub.url.hostname,
-            "security.enterprise_roots.enabled": fixture.externalTrust },
-        }),
-      });
+      const attach = () => attachHubBrowser(launcher, { engine, fixture, hub, proxy, profile, executablePath, viewport });
       context = await attach();
       const page = await context.newPage();
       page.setDefaultTimeout(7_000);
@@ -105,7 +94,8 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       const lastRead = () => page.locator("#read-status time").getAttribute("datetime");
       const refresh = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await page.route("**" + scope + "/view", (route) => route.fulfill({ status: 503 }));
-      await page.goto(hub.url.href);
+      const document = await page.goto(hub.url.href);
+      assert.equal(document?.status(), 200);
       await status("Unavailable").waitFor();
       await snapshot("unavailable");
       await page.unroute("**" + scope + "/view");
@@ -116,6 +106,15 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       const { queueFacts, queueFactsVersion } = await call("meta");
       assert.equal(queueFacts, true);
       assert.equal(queueFactsVersion, 2);
+      if (!fixture.externalTrust) {
+        const issuer = new X509Certificate(await Bun.file(fixture.cert).text());
+        const tls = await document.securityDetails();
+        assert.ok(tls?.issuer);
+        assert.equal(issuer.subject, `CN=${tls.issuer}`);
+        trust[engine] = { rejectedBeforeTrust: true, authenticatedAfterTrust: true, tlsIssuer: tls.issuer,
+          issuerSha256: createHash("sha256").update(issuer.raw).digest("hex"),
+          trustMethod: engine === "chromium" ? "Chromium disposable profile ServerCertificate" : "Firefox disposable profile NSS" };
+      }
       let pairing = await publish(call, 120_000);
       await refresh();
       await status("Fresh").waitFor();
@@ -509,5 +508,8 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       proxy.close();
       await fixture.close();
     }
+  }
+  if (trust.chromium && trust.firefox) {
+    await writeFile(join(captures, "tls-trust.json"), JSON.stringify(trust, null, 2) + "\n", { flag: "wx" });
   }
 }

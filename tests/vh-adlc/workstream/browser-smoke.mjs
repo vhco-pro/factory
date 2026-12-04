@@ -3,9 +3,17 @@ import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const [packageEntry, captures, mode] = Bun.argv.slice(2);
+const [packageEntry, captures, mode, inputPath, ...extra] = Bun.argv.slice(2);
 if (!packageEntry || !captures) throw new Error("Pass a playwright-core entry point and capture directory");
-if (mode !== undefined && mode !== "--hub") throw new Error("Unsupported browser verification mode: " + mode);
+const visual = mode === "--hub-visual" || mode === "--legacy-visual";
+if (mode !== undefined && mode !== "--hub" && !visual) throw new Error("Unsupported browser verification mode: " + mode);
+if (extra.length || (!visual && inputPath)) throw new Error("Unexpected browser verification arguments");
+if (visual) {
+  const { readVisualInput, visualJourney } = await import("./fixtures/visual.mjs");
+  const input = await readVisualInput(mode, inputPath);
+  await visualJourney(mode, input, await import(packageEntry), captures);
+  process.exit(process.exitCode ?? 0);
+}
 const { chromium, firefox } = await import(packageEntry);
 if (mode === "--hub") {
   const { hubBrowserJourney } = await import("./fixtures/hub-browser.mjs");

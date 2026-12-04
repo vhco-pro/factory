@@ -593,6 +593,18 @@ outside this rehearsal.
     test "$(cat "$root/current")" = "$candidate"
     /bin/bash -p "$root/launch.sh" --fixture "$root" exec --help
     /bin/bash -p "$root/launch.sh" --fixture "$root" exec hub prepare < "$qa/seed.json" > "$captures/prepared.jsonl"
+    fixture_bun -e '
+      const { isDeepStrictEqual } = await import("node:util");
+      const expected = await Bun.file(process.argv[1]).json();
+      const raw = await Bun.file(process.argv[2]).text();
+      const lines = raw.split("\n");
+      if (lines.length !== 2 || lines[1] !== "") process.exit(1);
+      const record = JSON.parse(lines[0]);
+      if (!isDeepStrictEqual(record, { schemaVersion: 1, command: "prepare", status: "prepared", report: expected })) {
+        process.exit(1);
+      }
+    ' "$qa/seed.json" "$captures/prepared.jsonl"
+    /usr/bin/shasum -a 256 "$captures/prepared.jsonl" > "$captures/prepared.sha256"
     selected="$root/versions/$candidate/scripts/workstream"
     fixture_bun build "$selected/cli.ts" --target=bun --outfile "$captures/cli-bundle.js"
     fixture_bun build "$selected/dashboard.ts" --target=browser --outfile "$captures/dashboard-bundle.js"
@@ -681,7 +693,6 @@ additional catalog comparison is required.
   source_git cat-file -e "$base^{commit}"
   source_git merge-base --is-ancestor "$base" "$candidate"
   package=plugins/vh-adlc/scripts/workstream
-  driver="$run/driver/tests/vh-adlc/workstream/browser-smoke.mjs"
   playwright="$qa/node_modules/playwright-core/index.mjs"
   head_root="$run/$catalog"
   test "$(cat "$head_root/current")" = "$candidate"
@@ -691,6 +702,20 @@ additional catalog comparison is required.
   mkdir -p "$qa/captures/$candidate"
   visual_run=$(mktemp -d "$qa/captures/$candidate/$catalog-visual.XXXXXX")
   printf '%s\n' "Visual proof: $visual_run"
+  driver_root="$visual_run/driver"
+  mkdir -m 700 "$driver_root"
+  source_git archive "$candidate" tests/vh-adlc/workstream > "$visual_run/driver.tar"
+  /usr/bin/tar -xf "$visual_run/driver.tar" -C "$driver_root"
+  source_git ls-tree -r --full-tree "$candidate" -- tests/vh-adlc/workstream > "$visual_run/driver-files.txt"
+  test -s "$visual_run/driver-files.txt"
+  while IFS=$'\t' read -r entry driver_path; do
+    IFS=' ' read -r mode type expected <<< "$entry"
+    case "$mode:$type" in 100644:blob|100755:blob) ;; *) exit 2 ;; esac
+    test -f "$driver_root/$driver_path"
+    test ! -L "$driver_root/$driver_path"
+    test "$(source_git hash-object --no-filters "$driver_root/$driver_path")" = "$expected"
+  done < "$visual_run/driver-files.txt"
+  driver="$driver_root/tests/vh-adlc/workstream/browser-smoke.mjs"
   make_visual_seed() {
     fixture_bun -e '
       const seed = await Bun.file(process.argv[1]).json();
@@ -755,7 +780,7 @@ LEDGER
     ' "$visual_run/$format.prepared.jsonl" "$visual_run/legacy.md" > "$visual_run/$format.input.json"
   done
   chmod 400 "$visual_run/"{shared,current}.{prepared.jsonl,input.json} "$visual_run/legacy.md"
-  /usr/bin/shasum -a 256 "$run/driver.tar" "$visual_run/"{shared,current}.{prepared.jsonl,input.json} \
+  /usr/bin/shasum -a 256 "$visual_run/driver.tar" "$visual_run/driver-files.txt" "$visual_run/"{shared,current}.{prepared.jsonl,input.json} \
     "$visual_run/legacy.md" > "$visual_run/digests.txt"
   printf '%s\n' "Driver and head: $candidate" "Base: $base" "Catalog: $catalog" > "$visual_run/revisions.txt"
 
