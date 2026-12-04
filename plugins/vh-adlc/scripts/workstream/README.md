@@ -274,10 +274,21 @@ name and repository. Use the protected issuer command while stopped.
 The launcher verifies the replacement pair in protected staging, keeps the
 previous pair, and reports only the new public certificate path and
 fingerprint. If the operation is interrupted, keep the hub stopped and run
-the same command to resume the validated staged pair. Startup refuses an
-incomplete pair. Verify the printed fingerprint and establish browser
-trust before restarting the same store. Verify its retained report and
-original receipt, then remove the retired trust entry. A new grant,
+the same command to resume the validated staged pair. If it reports that
+the replacement cannot be resumed, keep the hub stopped and restore the
+retained previous pair in this same store.
+
+```sh
+"$dashboard" exec hub issuer --store "$store_name" --restore-previous
+```
+
+The launcher checks the interrupted operation record and retained pair before
+restoring it. If restoration is interrupted, rerun `--restore-previous` for
+that same store. If its retained pair or operation record cannot be verified,
+leave the store stopped. Startup refuses an incomplete operation or mismatched
+pair. After either successful path, verify the printed fingerprint and establish
+browser trust before restarting the same store. Verify its retained report
+and original receipt. After a successful renewal, remove the retired trust entry. A new grant,
 publication and pairing restore live links.
 
 ### Pair a question
@@ -408,14 +419,23 @@ fixture_bun() (
     test "$(source_git hash-object --no-filters "$PWD/$driver_path")" = "$expected"
   done < "$qa/aggregate-inputs.txt"
   fixture_bun "$PWD/tests/vh-adlc/workstream/verify.ts" "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
+  test -z "$(source_git status --porcelain)"
+  fixture_bun "$PWD/tests/vh-adlc/workstream/verify.ts" "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate/aggregate-repeat"
+  test -z "$(source_git status --porcelain)"
 )
 ```
 
 The aggregate verifier snapshots the checked-in candidate through both
-marketplace catalogs, checks TypeScript and the launcher, builds the browser
+marketplace catalogs. It checks the complete extracted package and marketplace
+inventory, Git executable bits and original blob IDs before creating its
+synthetic commit or running the archived launcher. This also catches archive
+attributes that change extracted files despite a clean checkout. It checks
+TypeScript and the launcher, builds the browser
 and CLI bundles, and runs local tests and browser journeys. The aggregate
 uses the workstream TypeScript solution's build-mode `--noEmit` check and
-syntax checks the launcher and JavaScript browser drivers. The pinned
+keeps each project's incremental metadata in the disposable verification
+directory. The repeat run checks that the original checkout stays clean.
+The verifier also checks launcher and JavaScript syntax. The pinned
 physical Node executable runs the TypeScript compiler and browser driver
 syntax checks. Save both
 generated files, `package.json` and `package-lock.json`, with the verification
@@ -605,32 +625,38 @@ additional catalog comparison is required.
   mkdir -p "$qa/captures/$candidate"
   visual_run=$(mktemp -d "$qa/captures/$candidate/$catalog-visual.XXXXXX")
   printf '%s\n' "Visual proof: $visual_run"
-  fixture_bun -e '
-    const seed = await Bun.file(process.argv[1]).json();
-    seed.observedAt = "2026-11-30T12:00:00.000Z";
-    seed.sessions = [{ id: "worker", name: "Mac fixture worker", state: "active",
-      checkedAt: seed.observedAt, activity: "Reviewing the fixture", blockers: [],
-      next: "Verify the report", owner: "Fixture", host: "Mac", harness: "Codex" }];
-    seed.sessions.push({ ...seed.sessions[0], id: "archive", name: "Archived worker", state: "done", archived: true });
-    const question = seed.questions[0];
-    question.sessionId = "worker";
-    question.options = [
-      { id: "wait", label: "Wait", detail: "Read the report first.", reply: "wait  for checks",
-        replyChannel: "Worker", authorization: "Read only", recommended: true },
-      { id: "park", label: "Park", detail: "Leave the work open.", reply: "park",
-        replyChannel: "Coordinator" },
-    ];
-    seed.referenceRepository = "https://github.com/example/dashboard-fixture";
-    seed.references = [{ kind: "pull-request", number: 42, state: "merged" }];
-    seed.deliveries = [{ id: "change", title: "PR #42", recordedAt: "2026-11-29T00:00:00.000Z",
-      recordedPrecision: "day", detail: "Recorded delivery",
-      source: "https://github.com/example/dashboard-fixture/pull/42" }];
-    seed.decisions = [{ id: "schedule", title: "Review scheduled", detail: "Check at the next pass",
-      recordedAt: "2026-11-29T12:00:00.000Z" }];
-    console.log(JSON.stringify(seed));
-  ' "$qa/seed.json" > "$visual_run/seed.json"
-  /bin/bash -p "$head_root/launch.sh" --fixture "$head_root" exec hub prepare \
-    < "$visual_run/seed.json" > "$visual_run/prepared.jsonl"
+  make_visual_seed() {
+    fixture_bun -e '
+      const seed = await Bun.file(process.argv[1]).json();
+      const current = process.argv[2] === "current";
+      seed.observedAt = "2026-11-30T12:00:00.000Z";
+      seed.sessions = [{ id: "worker", name: "Mac fixture worker", state: "active",
+        checkedAt: seed.observedAt, activity: "Reviewing the fixture", blockers: [],
+        next: "Verify the report", owner: "Fixture", host: "Mac", harness: "Codex" }];
+      seed.sessions.push({ ...seed.sessions[0], id: "archive", name: "Archived worker", state: "done", activity: "Archived" });
+      const question = seed.questions[0];
+      question.sessionId = "worker";
+      question.channel = "Worker";
+      question.options = [
+        { id: "wait", label: "Wait", detail: "Read the report first.", reply: "wait  for checks",
+          authorization: "Read only", recommended: true },
+        { id: "park", label: "Park", detail: "Leave the work open.", reply: "park" },
+      ];
+      seed.deliveries = [{ id: "change", title: "PR #42", recordedAt: "2026-11-29T00:00:00.000Z",
+        detail: "Recorded delivery", source: "https://github.com/example/dashboard-fixture/pull/42" }];
+      seed.decisions = [{ id: "schedule", title: "Review scheduled", detail: "Check at the next pass",
+        recordedAt: "2026-11-29T12:00:00.000Z" }];
+      if (current) {
+        seed.sessions[1].archived = true;
+        question.options[0].replyChannel = "Worker";
+        question.options[1].replyChannel = "Coordinator";
+        seed.deliveries[0].recordedPrecision = "day";
+        seed.referenceRepository = "https://github.com/example/dashboard-fixture";
+        seed.references = [{ kind: "pull-request", number: 42, state: "merged" }];
+      }
+      console.log(JSON.stringify(seed));
+    ' "$qa/seed.json" "$1"
+  }
   cat > "$visual_run/legacy.md" <<'LEDGER'
 ## Sub-sessions
 
@@ -648,22 +674,30 @@ additional catalog comparison is required.
   A: Review first. Reply in "Worker": "wait".
   B: Park the change. Reply in "": "park".
 LEDGER
-  fixture_bun -e '
-    const reportPath = process.argv[1];
-    const legacyLedgerPath = process.argv[2];
-    const prepared = await Bun.file(reportPath).json();
-    if (prepared.schemaVersion !== 1 || prepared.status !== "prepared") process.exit(1);
-    const wallAt = new Date(Date.parse(prepared.report.observedAt) + 1000).toISOString();
-    console.log(JSON.stringify({ reportPath, legacyLedgerPath, wallAt, elapsedMs: 0 }));
-  ' "$visual_run/prepared.jsonl" "$visual_run/legacy.md" > "$visual_run/input.json"
-  chmod 400 "$visual_run/prepared.jsonl" "$visual_run/legacy.md" "$visual_run/input.json"
-  /usr/bin/shasum -a 256 "$run/driver.tar" "$visual_run/prepared.jsonl" "$visual_run/legacy.md" "$visual_run/input.json" > "$visual_run/digests.txt"
+  for format in shared current; do
+    make_visual_seed "$format" > "$visual_run/$format.seed.json"
+    /bin/bash -p "$head_root/launch.sh" --fixture "$head_root" exec hub prepare \
+      < "$visual_run/$format.seed.json" > "$visual_run/$format.prepared.jsonl"
+    fixture_bun -e '
+      const reportPath = process.argv[1];
+      const legacyLedgerPath = process.argv[2];
+      const prepared = await Bun.file(reportPath).json();
+      if (prepared.schemaVersion !== 1 || prepared.status !== "prepared") process.exit(1);
+      const wallAt = new Date(Date.parse(prepared.report.observedAt) + 1000).toISOString();
+      console.log(JSON.stringify({ reportPath, legacyLedgerPath, wallAt, elapsedMs: 0 }));
+    ' "$visual_run/$format.prepared.jsonl" "$visual_run/legacy.md" > "$visual_run/$format.input.json"
+  done
+  chmod 400 "$visual_run/"{shared,current}.{prepared.jsonl,input.json} "$visual_run/legacy.md"
+  /usr/bin/shasum -a 256 "$run/driver.tar" "$visual_run/"{shared,current}.{prepared.jsonl,input.json} \
+    "$visual_run/legacy.md" > "$visual_run/digests.txt"
   printf '%s\n' "Driver and head: $candidate" "Base: $base" "Catalog: $catalog" > "$visual_run/revisions.txt"
 
   WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" fixture_bun "$driver" "$playwright" \
-    "$visual_run/head-hub" --hub-visual "$visual_run/input.json"
+    "$visual_run/head-hub" --hub-visual "$visual_run/shared.input.json"
   WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" fixture_bun "$driver" "$playwright" \
-    "$visual_run/head-legacy" --legacy-visual "$visual_run/input.json"
+    "$visual_run/head-hub-current" --hub-visual "$visual_run/current.input.json"
+  WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" fixture_bun "$driver" "$playwright" \
+    "$visual_run/head-legacy" --legacy-visual "$visual_run/shared.input.json"
   if source_git cat-file -e "$base:$package/launch.sh" 2>/dev/null; then
     source_git cat-file blob "$base:$package/launch.sh" > "$run/base-launch.sh"
     test "$(source_git hash-object --no-filters "$run/base-launch.sh")" = "$(source_git rev-parse "$base:$package/launch.sh")"
@@ -677,7 +711,7 @@ LEDGER
       if ! source_git cat-file -e "$base:$package/$2" 2>/dev/null; then
         printf '%s\n' "$1 absent at $base" >> "$visual_run/base-results.txt"
       elif WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" fixture_bun "$driver" "$playwright" \
-          "$visual_run/base-$1" "$3" "$visual_run/input.json"; then
+          "$visual_run/base-$1" "$3" "$visual_run/shared.input.json"; then
         printf '%s\n' "$1 captured at $base" >> "$visual_run/base-results.txt"
       else
         capture_status=$?
@@ -706,11 +740,17 @@ LEDGER
 ```
 
 The visual driver applies the same test wall and elapsed time to both apps
-and browsers while TLS validation uses real time. If a base has a private
+and browsers while TLS validation uses real time. The shared earlier-format
+report compares common states. The current-format head capture covers
+repository binding, observed GitHub state and choice-level channels. Record
+which of these states the base cannot represent. If a base has a private
 screen but cannot use the shared fixture contract, the driver returns 4
 and records the exact reason in its output directory. Each base surface
 is evaluated independently. Other nonzero outcomes fail the comparison. Capture all changed states at head and
-explain any state left uncaptured.
+explain any state left uncaptured. In the legacy verification, submit a
+reply from the valid question to the recording sender while the other
+question still has a malformed choice. Compare the HTTP 202 and exact reply
+bytes with the malformed question's HTTP 409 and no delivery.
 
 After both catalogs and all visual captures finish, export the evidence,
 `package.json` and `package-lock.json`. Only then remove the recorded
@@ -846,11 +886,23 @@ exact reply text. The page shows the issue's update time and the last GitHub che
 separately. While the page is open, the reader checks GitHub at most once every
 90 seconds. A failed check keeps the last valid data and marks it stale.
 
-The public Mac ledger works without a GitHub token. For a private issue in the read-only checkout reader, set
-`VH_ADLC_WORKSTREAM_TOKEN` to a fine-grained **Issues: read** token for its
-repository. For the protected send reader, pass `--github-token-file` with
-the absolute path to the owner-only file containing that token. Keep the
-file outside the checkout and pass only its path on the command line.
+The public Mac ledger works without a GitHub token. To read a private issue,
+use the installed protected launcher with a fine-grained **Issues: read**
+token for that repository in an owner-only file outside the checkout.
+Pass only its absolute path on the command line. With no Claude send options,
+the reader has no send endpoint and requires no Claude profile.
+
+```sh
+"$dashboard" exec serve \
+  --workstream mac-workstream --github "$private_ledger" --markdown-ledger \
+  --github-token-file "$github_token_file"
+```
+
+Set `private_ledger` to the authorized `OWNER/REPO#ISSUE` and
+`github_token_file` to the protected absolute path. Clear any previously
+exported `VH_ADLC_WORKSTREAM_TOKEN` from the shell before starting a reader.
+The checkout CLI refuses that variable and private token-file arguments.
+Use the same installed token-file route when sending is enabled.
 
 For a ledger that already contains a structured snapshot, pass its configured ID
 with `--workstream`. The reader gives a structured snapshot precedence over the
@@ -913,7 +965,9 @@ If **Send reply** is available, review the question, choice, exact text
 and destination before choosing **Send now**. The dashboard checks that
 confirmation against a revalidated GitHub response at submission. An ordinary
 poll or cached view cannot authorize sending. Failed revalidation leaves
-the reply unsent.
+the reply unsent. If another confirmation already holds the same ledger and
+destination, the competing request refuses before revalidation. Wait for the
+first result and review the current ledger and chat before confirming again.
 If the format, choice or destination has changed, refresh and confirm
 the current reply. If two versions of the Markdown issue have the same
 displayed timestamp and the reader stays stale, check the ledger and
