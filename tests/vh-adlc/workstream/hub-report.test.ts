@@ -485,6 +485,9 @@ test.each([
   'Reply in "Worker": "unfinished',
   'Reply in "Worker": unquoted',
   "Reply in Worker queue: wait now.",
+  "Reply in: wait now.",
+  "**Reply in:** wait now.",
+  'Reply in"Worker": "wait now".',
 ])("malformed declarations inside choice prose keep a readable choice: %s", (declaration) => {
   const result = decisionChoices([
     'A: First choice Reply in "Worker": "ship  it".',
@@ -536,6 +539,39 @@ test("a malformed declaration leaves a separate exact reply on the same line rea
       { label: "B", detail: "Park", reply: "park  it" },
     ],
   });
+});
+
+test("other independent same-line fields do not reserve earlier reply prose", () => {
+  const result = decisionChoices([
+    'A: Please reply in the Worker chat tomorrow. Authorization: Update docs. Reply in "Worker": "ship  it".',
+    'B: Please reply in the Worker chat next week. Recommendation: B.',
+    'C: Please reply in the Worker chat when ready. D: Park. Reply in "Worker": "park  it".',
+  ].join("\n"));
+  expect(result).not.toHaveProperty("replyProblem");
+  expect(result.choices).toMatchObject([
+    { detail: "Please reply in the Worker chat tomorrow.", authorization: "Update docs", reply: "ship  it" },
+    { detail: "Please reply in the Worker chat next week.", recommended: true },
+    { detail: "Please reply in the Worker chat when ready." },
+    { detail: "Park.", reply: "park  it" },
+  ]);
+});
+
+test("target and revision after prose remain separate from reply fields", () => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status",
+    "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const original = '**Which next step?** Reply in "Worker": "continue".';
+  const updated = '**Which next step?** Please reply in the Worker chat tomorrow. Target: PR #42. Revision: 9d51f135.\n' +
+    '  A: Proceed. Reply in "Worker": "continue".';
+  expect(markdown).toContain(original);
+  const body = markdown.replace(original, updated);
+  const plain = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  for (const report of [plain, observed]) {
+    const question = report.questions.find(({ title }: { title: string }) => title === "Which next step?");
+    expect(question).toMatchObject({ target: "PR #42", targetRevision: "9d51f135",
+      channel: "Worker", options: [{ reply: "continue" }] });
+  }
 });
 
 test("Markdown keeps an answer channel local to its choice and preserves choice authorization", () => {

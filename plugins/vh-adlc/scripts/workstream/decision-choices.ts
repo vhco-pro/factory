@@ -38,12 +38,12 @@ const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+\*
 const replyPrefix = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*/;
 const replySuffix = /(?:\*\*)?\.?(?=[\s,;!?]|$)/;
 const codeReply = /(?<delimiter>\x60+)(?!\x60)(?<code>(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))+?)(?<!\x60)\k<delimiter>(?!\x60)/;
-const replyHeading = /(?:\*\*)?\bReply(?:[ \t]+in\b(?=[ \t]|$)|(?=(?:\*\*)?:))/gim;
-const boldDestinationLabel = /^[^*]+(?::\*\*|\*\*[ \t]*:)/;
+const replyHeading = /(?:\*\*)?\bReply(?:[ \t]+in\b|(?=(?:\*\*)?:))/gim;
 const destinationOperand = /^(?:"([^"\r\n]*)"|“([^”\r\n]*)”|\x60([^\x60\r\n]*)\x60)/;
 const replyField = new RegExp(replyPrefix.source + `(?:"(${doubleQuotedText.source})"|“([^”\r\n]+)”|${codeReply.source})` + replySuffix.source, "gi");
 const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/gi;
 const recommendationMark = /(?:\*\*)?\bRecommendation(?:\*\*)?:(?:\*\*)?/gi;
+const metadataHeading = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?(?:Authorization|Recommendation|Target|Revision)(?:\*\*)?:/gi;
 
 function alternatives(text: string) {
   const items: string[] = [];
@@ -83,19 +83,25 @@ export function fieldsOutsideLiterals(detail: string, field: RegExp) {
 type ReplyDeclaration = { index: number; end: number; channel?: string; reply?: string };
 
 function malformedDestination(tail: string) {
+  const fieldColon = fieldsOutsideLiterals(tail, /:/g).length > 0;
   const operand = destinationOperand.exec(tail);
   if (!operand) {
-    return { reserved: /^(?:["“\x60]|(?:\*\*)?:|\S+[ \t]*:|[^:]+:[ \t]*["“\x60])/.test(tail) };
+    return { reserved: fieldColon || /^["“\x60]/.test(tail) };
   }
   const remainder = tail.slice(operand[0].length).trimStart().replace(/^\*\*[ \t]*/, "");
   const channel = operand[1] ?? operand[2] ?? operand[3];
-  return { reserved: /^[:“"\x60]|^[.!?]*$/.test(remainder), ...(channel.trim() ? { channel } : {}) };
+  return { reserved: fieldColon || /^[“"\x60]|^[.!?]*$/.test(remainder), ...(channel.trim() ? { channel } : {}) };
 }
 
 function scanLedgerReplyFields(detail: string): ReplyDeclaration[] {
+  const headings = fieldsOutsideLiterals(detail, replyHeading);
+  if (!headings.length) return [];
   const complete = new Map(fieldsOutsideLiterals(detail, replyField).map((field) => [field.index, field]));
+  const fieldBoundaries = [choiceMark, metadataHeading]
+    .flatMap((field) => fieldsOutsideLiterals(detail, field).map(({ index }) => index))
+    .sort((left, right) => left - right);
   const fields: ReplyDeclaration[] = [];
-  for (const heading of fieldsOutsideLiterals(detail, replyHeading)) {
+  for (const [position, heading] of headings.entries()) {
     const index = heading.index;
     if (index < (fields.at(-1)?.end ?? 0)) continue;
     const match = complete.get(index);
@@ -113,11 +119,13 @@ function scanLedgerReplyFields(detail: string): ReplyDeclaration[] {
     }
 
     const lineBreak = detail.indexOf("\n", index);
-    const end = lineBreak < 0 ? detail.length : lineBreak;
-    const tail = detail.slice(index + heading[0].length, end).trim();
-    const explicitLabel = detail.startsWith("**", index) && boldDestinationLabel.test(tail);
+    const lineEnd = lineBreak < 0 ? detail.length : lineBreak;
+    const tailStart = index + heading[0].length;
+    const fieldBoundary = fieldBoundaries.find((boundary) => boundary >= tailStart);
+    const end = Math.min(lineEnd, headings[position + 1]?.index ?? lineEnd, fieldBoundary ?? lineEnd);
+    const tail = detail.slice(tailStart, end).trim();
     const { reserved, channel } = malformedDestination(tail);
-    if (explicitLabel || reserved) fields.push({ index, end, ...(channel ? { channel } : {}) });
+    if (reserved) fields.push({ index, end, ...(channel ? { channel } : {}) });
   }
   return fields;
 }
