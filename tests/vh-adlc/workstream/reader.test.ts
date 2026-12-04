@@ -121,7 +121,11 @@ function recordingSender(sent: string[], label = "Worker", url = "https://claude
   };
 }
 
-test("a malformed inline declaration blocks only its question from legacy sending", async () => {
+test.each([
+  'Reply in "": "park".',
+  "**Reply in Worker queue:** wait now.",
+  "**Reply in Worker queue**: wait now.",
+])("the legacy reader blocks only the question with a malformed declaration: %s", async (declaration) => {
   const malformed = [
     "## Sub-sessions",
     "| Feature | State | Next step |",
@@ -130,12 +134,12 @@ test("a malformed inline declaration blocks only its question from legacy sendin
     "## Open decisions",
     "- **Which release?**",
     '  A: Ship Reply in "Worker": "ship  it".',
-    '  B: Deploy using the approved procedure Reply in "": "park".',
+    "  B: Deploy using the approved procedure " + declaration,
     "- **Which check?**",
-    '  A: Review Reply in "Worker": "check  it".',
+    '  A: Review. Please reply in Worker queue when ready: include the result. Reply in "Worker": "check  it".',
   ].join("\n");
   const sent: string[] = [];
-  let body = malformed.replace('Reply in "": "park".', 'Reply in "Worker": "park".');
+  let body = malformed.replace(declaration, 'Reply in "Worker": "park".');
   let updatedAt = "2026-11-30T10:19:17Z";
   let fresh = 0;
   const poll = async () => ({ title: "Workstream", body, updatedAt });
@@ -152,11 +156,6 @@ test("a malformed inline declaration blocks only its question from legacy sendin
   updatedAt = "2026-11-30T10:20:17Z";
   const { snapshot, replyProblems, replyApprovals } = await (await running.get()).json();
   const [blocked, valid] = snapshot.asks;
-  expect(blocked.options).toMatchObject([
-    { reply: "ship  it" }, { label: "B", detail: "Deploy using the approved procedure" },
-  ]);
-  expect(replyProblems).toEqual({ [blocked.id]: "malformed" });
-  expect(replyApprovals[blocked.id].tokens).toBeUndefined();
   const submit = (askId: string, revision: number, approvalToken?: string) => running.get("/api/replies", {
     method: "POST",
     headers: { origin: running.server.url.origin, "content-type": "application/json" },
@@ -166,10 +165,21 @@ test("a malformed inline declaration blocks only its question from legacy sendin
   expect((await submit(blocked.id, snapshot.revision)).status).toBe(422);
   expect((await submit(blocked.id, snapshot.revision, "bad token")).status).toBe(422);
   expect(fresh).toBe(0);
-  const refused = await submit(oldAsk.id, original.snapshot.revision, originalToken);
-  expect(refused.status).toBe(409);
-  expect(await refused.text()).toContain("malformed reply");
-  expect(sent).toEqual([]);
+  const previous = await submit(oldAsk.id, original.snapshot.revision, originalToken);
+  const currentToken = replyApprovals[blocked.id]?.tokens?.[0];
+  const current = await submit(blocked.id, snapshot.revision, currentToken ?? "A".repeat(43));
+  expect({
+    previous: [previous.status, (await previous.text()).includes("malformed reply")],
+    current: [current.status, (await current.text()).includes("malformed reply")],
+    sent,
+  }).toEqual({ previous: [409, true], current: [409, true], sent: [] });
+  expect(blocked.options).toMatchObject([
+    { reply: "ship  it" }, { label: "B", detail: "Deploy using the approved procedure" },
+  ]);
+  expect(blocked.options[1].reply).toBeUndefined();
+  expect(replyProblems).toEqual({ [blocked.id]: "malformed" });
+  expect(currentToken).toBeUndefined();
+  expect(valid.options[0].detail).toContain("reply in Worker queue when ready: include the result");
   expect((await submit(valid.id, snapshot.revision, replyApprovals[valid.id].tokens[0])).status).toBe(202);
   expect(sent).toEqual(["check  it"]);
 });
