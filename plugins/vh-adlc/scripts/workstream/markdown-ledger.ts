@@ -265,22 +265,24 @@ const rehearsalQualifier = new RegExp(
     String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*` +
     String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)`, "i");
 const nonFactualQualifier = new RegExp(rehearsalQualifier.source + "|" + uncertaintyQualifier.source, "i");
-const unconfirmedMerge = new RegExp(String.raw`\b(?:correction\s*:|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
+const correctionPrefix = String.raw`Correction(?: to \d{4}-\d{2}-\d{2})?:\s*`;
+const datedCorrection = /^Correction to (\d{4}-\d{2}-\d{2}):/i;
+const unconfirmedMerge = new RegExp(String.raw`\b(?:${correctionPrefix}|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
 const sharedSubjects = String.raw`(?:(?:both|all) )?`;
 const openPredicate = String.raw`(?:(?:is|are) ` + sharedSubjects +
   String.raw`(?:still |now |currently )?|still |remains? )open`;
 const openCorrectionEnd = String.raw`(?: \([^()]+\))?(?=$|[.;](?: |$)| (?:because|since) )`;
 const retractedMerge = new RegExp(
-  String.raw`^(?:Correction:\s*)?(` + completionList +
+  String.raw`^(?:${correctionPrefix})?(` + completionList +
     String.raw`) (?:(?:was|were) )?(?:(?:only|just) merged|merged (?:only|just)) (?:in|for|during) ` + exampleContext +
-    String.raw`\b|^Correction:\s*(` + completionList + ") " + openPredicate + openCorrectionEnd, "i");
+    String.raw`\b|^${correctionPrefix}(` + completionList + ") " + openPredicate + openCorrectionEnd, "i");
 const standaloneOpen = new RegExp("^" + completionList + " " + openPredicate + openCorrectionEnd, "i");
-const reportOpenClaim = new RegExp(String.raw`^(?:(?:Update|Correction):\s*)?(?:${completionList}|it|this|that) ` +
+const reportOpenClaim = new RegExp(String.raw`^(?:Update:\s*|${correctionPrefix})?(?:${completionList}|it|this|that) ` +
   String.raw`(?:only |just )?${openPredicate}\b`, "i");
-const completionSubjectsOnly = new RegExp(String.raw`^(?:Correction:\s*)?` + completionList + "$", "i");
+const completionSubjectsOnly = new RegExp(String.raw`^(?:${correctionPrefix})?` + completionList + "$", "i");
 const deniedCompletion = String.raw`(?:(?:was|were) )?(?:never|not) |(?:has|have|had) (?:never|not) been `;
 const groupedRetraction = new RegExp(
-  String.raw`^(?:Correction:\s*)?(?:(` + completionList + ") (?:" + deniedCompletion + ")(merged|delivered)" +
+  String.raw`^(?:${correctionPrefix})?(?:(` + completionList + ") (?:" + deniedCompletion + ")(merged|delivered)" +
     String.raw`|(?:the )?(?:owner|orchestrator) (?:did not|never) (merge|deliver) (` + completionList + String.raw`))\b`, "i");
 const completionTiming = /\b(?:never|not) (?:been )?(?:merge(?:d)?|deliver(?:ed)?)\b.*?\b(?:until|before)\b/i;
 const stillOpen = /\b(?:still|remains) open\b/i;
@@ -306,7 +308,7 @@ const completionQuestion = String.raw`(?:${questionVerb}${completionSubjectList}
 const completionQuestionOpening = new RegExp("^" + completionQuestion, "i");
 const reportQuestionJoin = new RegExp(reportLiteral +
   String.raw`|(?<boundary>,\s*(?:(?:and|but) )?|\s+(?:and|but) )(?=${completionQuestion})`, "gi");
-const completionAssertion = String.raw`(?:Correction:\s*)?` + completionSubjectList +
+const completionAssertion = String.raw`(?:${correctionPrefix})?` + completionSubjectList +
   String.raw` (?:(?:(?:was|were) )?(?:(?:only|just) )?(?:merged|delivered)|(?:` + deniedCompletion +
   ")(?:merged|delivered)|" + openPredicate + String.raw`)\b` +
   String.raw`|(?:(?:the )?(?:owner|orchestrator) (?:then (?=merged ))?)?(?:merged|delivered) (?:` + completionSubject +
@@ -314,9 +316,9 @@ const completionAssertion = String.raw`(?:Correction:\s*)?` + completionSubjectL
 const nextCompletion = new RegExp(reportLiteral + String.raw`|(?<boundary>,\s*(?:and\s+)?|\s+and\s+)(?=` + completionAssertion + ")", "gi");
 const completedReportOpening = new RegExp(completedCheckOpening + "(?=" + completionAssertion + ")", "i");
 const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "gu");
-const correctionOpening = /^Correction:\s*/i;
-const followsPreviousClaim = /^(?:(?:update|correction):\s*|(?:it|this|that|the merge|the delivery)\b)/i;
-const namedFollowUp = /^(?:(?:update|correction):\s*)?the (merge|delivery)\b/i;
+const correctionOpening = new RegExp("^" + correctionPrefix, "i");
+const followsPreviousClaim = new RegExp(String.raw`^(?:Update:\s*|${correctionPrefix}|(?:it|this|that|the merge|the delivery)\b)`, "i");
+const namedFollowUp = new RegExp(String.raw`^(?:Update:\s*|${correctionPrefix})?the (merge|delivery)\b`, "i");
 const sourceClause = /^\s*\[(?:source|evidence)\]\(https:\/\/[^\s)]+\)\s*$/i;
 const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b`;
 const stateSubjectList = stateItem + String.raw`(?:(?:, and |, | and )` + stateItem + String.raw`)*`;
@@ -467,7 +469,10 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   return { text: text.trim(), uncertain, excludedEvidence };
 }
 
-function recordedPullRequests(markdown: string, repository?: string) {
+type PullCompletion = { number: string; event: string; source?: string; sequence: number };
+type PullCorrection = PullCompletion & { correctedDay?: string };
+
+function recordedPullRequests(markdown: string, repository?: string): { claims: PullCompletion[]; retractions: PullCorrection[] } {
   if (repository) {
     const assertions = assertionText(markdown);
     // Keep the original links with each assertion. Only clause boundaries outside
@@ -504,8 +509,8 @@ function recordedPullRequests(markdown: string, repository?: string) {
     }
     addClause(assertions.slice(start));
 
-    const events = new Map<string, Map<string, string>>();
-    const retractions = new Set<string>();
+    const events = new Map<string, PullCompletion>();
+    const retractions: PullCorrection[] = [];
     let previous: string[] = [];
     let previousEvent: string | undefined;
     const completions = clauses.flatMap(({ raw, inheritedUncertainty }) => {
@@ -531,12 +536,12 @@ function recordedPullRequests(markdown: string, repository?: string) {
         return { part, inheritedUncertainty: [] };
       });
     });
-    for (const { part, inheritedUncertainty } of completions) {
+    for (const [sequence, { part, inheritedUncertainty }] of completions.entries()) {
       const scoped = scopeUncertaintyNotes(part, repository, previous);
       const uncertain = [...scoped.uncertain, ...inheritedUncertainty];
       const clause = completionText(scoped.text);
-      const evidence = (number: string, targets: string[], establishingContext = false) =>
-        pullEvidence(part, repository, number, targets, establishingContext, scoped.excludedEvidence);
+      const evidence = (number: string, targets: string[], establishingContext = false, selectorOnly = false) =>
+        pullEvidence(part, repository, number, targets, establishingContext, scoped.excludedEvidence, selectorOnly);
       const activeMerge = reportedMergeList.exec(clause);
       // Only a separate, temporal verification can leave the preceding merge unconditional.
       const verification = activeMerge && independentVerification.exec(clause.slice(activeMerge[0].length))?.groups;
@@ -570,10 +575,21 @@ function recordedPullRequests(markdown: string, repository?: string) {
         if (!targets.length && followUp) targets.push(...previous);
         const confirmed = targets.filter((number) => !includesTarget(uncertain, number, "pull-request"));
         if (!confirmed.length) continue;
-        const localTargets = confirmed.filter((number) => evidence(number, targets));
-        for (const number of localTargets) {
-          if (retraction) retractions.add(`${event}:${number}`);
-          events.get(number)?.delete(event);
+        const correctedDay = datedCorrection.exec(clause)?.[1];
+        const localTargets: string[] = [];
+        for (const number of confirmed) {
+          const source = evidence(number, targets, false, correctedDay !== undefined);
+          if (source === null) continue;
+          // In ordinary follow-ups the citation supports the correction. The explicit
+          // date selector also allows a link to identify the original event exactly.
+          const selectedSource = correctedDay === undefined ? undefined : source;
+          localTargets.push(number);
+          if (retraction) retractions.push({ number, event, source: selectedSource, sequence, correctedDay });
+          else {
+            const matches = [...events].filter(([, claim]) => claim.number === number && claim.event === event &&
+              (selectedSource === undefined || claim.source === selectedSource));
+            if (matches.length === 1) events.delete(matches[0][0]);
+          }
         }
         if (references.length) {
           previous = localTargets;
@@ -597,11 +613,8 @@ function recordedPullRequests(markdown: string, repository?: string) {
         if (includesTarget(uncertain, number, "pull-request")) continue;
         const source = evidence(number, targets);
         if (!source) continue;
-        const existing = events.get(number) ?? new Map<string, string>();
-        if (source.localeCompare(existing.get(event) ?? "") > 0) existing.set(event, source);
-        events.set(number, existing);
+        events.set(JSON.stringify([number, event, source]), { number, event, source, sequence });
         verified.push(number);
-        retractions.delete(`${event}:${number}`);
       }
       if (verified.length) {
         previous = verified;
@@ -624,13 +637,13 @@ function recordedPullRequests(markdown: string, repository?: string) {
       }
     }
     return {
-      claims: [...events].flatMap(([number, kinds]) => [...kinds].map(([event, source]) => ({ number, event, source }))),
+      claims: [...events.values()],
       retractions,
     };
   }
   const merged = /\b(?:PR #(\d+) (?:was )?merged|(?:owner|orchestrator) merged (?:PR )?#(\d+))\b/i.exec(markdown);
   const number = merged?.[1] ?? merged?.[2];
-  return { claims: number ? [{ number, event: "merged", source: undefined }] : [], retractions: [] };
+  return { claims: number ? [{ number, event: "merged", sequence: 0 }] : [], retractions: [] };
 }
 
 const comparisonLink = /\b(?:compare(?: with| to)?|versus|vs\.?|cf\.?|see also)\s*:?\s*$/i;
@@ -640,7 +653,7 @@ function pullRequestNumber(url: URL | null) {
 }
 
 function pullEvidence(markdown: string, repository: string, number: string, targets: string[], establishingContext: boolean,
-  excludedEvidence: ReadonlySet<number>) {
+  excludedEvidence: ReadonlySet<number>, selectorOnly = false) {
   const canonical = `${repository}/pull/${number}`;
   const pr = new URL(canonical);
   let source: string | undefined;
@@ -656,9 +669,10 @@ function pullEvidence(markdown: string, repository: string, number: string, targ
       (destinationNumber ? !targets.includes(destinationNumber) : /^(?:source|evidence)$/i.test(plain(label)));
     if (!explicit) continue;
     if (!url || url.origin !== pr.origin || url.pathname !== pr.pathname || url.username || url.password) return null;
+    if (selectorOnly && source !== undefined && source !== href) return null;
     if (!source || href.localeCompare(source) > 0) source = href;
   }
-  return source ?? canonical;
+  return source ?? (selectorOnly ? undefined : canonical);
 }
 
 type RecordedOrder = { day: number; relativeDayOrder: number };
@@ -667,11 +681,56 @@ function compareRecordedOrder(a: RecordedOrder, b: RecordedOrder) {
   return a.day - b.day || a.relativeDayOrder - b.relativeDayOrder;
 }
 
+type RecordedPosition = RecordedOrder & { entry: number; sequence: number };
+type RecordedCompletion = { number: string; event: string; positions: RecordedPosition[]; outcome: Outcome };
+type RecordedCorrection = PullCorrection & { position: RecordedPosition };
+
+function earlierCompletion(completion: RecordedPosition, correction: RecordedPosition) {
+  const chronological = compareRecordedOrder(completion, correction);
+  return chronological < 0 || (chronological === 0 && (completion.entry !== correction.entry ||
+    completion.sequence < correction.sequence));
+}
+
+function compareDisplayedEvents(current: Outcome, previous: Outcome) {
+  return current.recordedAt.localeCompare(previous.recordedAt) ||
+    Number(current.title.endsWith(" merged")) - Number(previous.title.endsWith(" merged")) ||
+    (current.source ?? "").localeCompare(previous.source ?? "") || current.detail.localeCompare(previous.detail);
+}
+
+function correctedCompletions(events: Iterable<RecordedCompletion>, corrections: RecordedCorrection[]) {
+  const byItemAndKind = new Map<string, RecordedCompletion[]>();
+  for (const event of events) {
+    const id = `${event.event}:${event.number}`;
+    const matches = byItemAndKind.get(id) ?? [];
+    matches.push(event);
+    byItemAndKind.set(id, matches);
+  }
+  const confirmed = new Set<RecordedCompletion>();
+  const tied = new Set<RecordedCompletion>();
+  let previous: RecordedPosition | undefined;
+  for (const correction of corrections.toSorted((a, b) => compareRecordedOrder(a.position, b.position))) {
+    if (previous && compareRecordedOrder(previous, correction.position) !== 0) {
+      for (const event of tied) confirmed.add(event);
+      tied.clear();
+    }
+    previous = correction.position;
+    const candidates = (byItemAndKind.get(`${correction.event}:${correction.number}`) ?? []).filter((event) =>
+      !confirmed.has(event) &&
+      (correction.correctedDay === undefined || event.outcome.recordedAt.slice(0, 10) === correction.correctedDay) &&
+      (correction.source === undefined || event.outcome.source === correction.source) &&
+      event.positions.every((position) => earlierCompletion(position, correction.position)));
+    if (candidates.length === 1) tied.add(candidates[0]);
+  }
+  for (const event of tied) confirmed.add(event);
+  return confirmed;
+}
+
 function recorded(entries: Map<string, string[]>, publishedAt: string, ledgerUrl: string, localReport = false) {
   const outcomes: Outcome[] = [];
   const repoUrl = ledgerUrl.replace(/\/issues\/\d+$/, "");
-  const completions: { number: string; event: string; order: RecordedOrder; outcome: Outcome }[] = [];
-  const retractions = new Map<string, RecordedOrder>();
+  const completions = new Map<string, RecordedCompletion>();
+  const retractions: RecordedCorrection[] = [];
+  let entry = 0;
   for (const [section, kind] of [["owner decisions", "decision"], ["reports", "built"]] as const) {
     const lines = entries.get(section) ?? [];
     const records = localReport ? listItems(lines).map((item) => "- " + item.replaceAll("\n", " ")) : lines;
@@ -688,34 +747,32 @@ function recorded(entries: Map<string, string[]>, publishedAt: string, ledgerUrl
       const recordedAt = date.toISOString();
       const relative = note[2]?.trim().toLowerCase();
       // Relative markers only order corrections and completions within a day.
-      const order = { day: +date, relativeDayOrder: relative === "later that day" ? 1 : relative === "earlier that day" ? -1 : 0 };
+      const order = { day: +date, relativeDayOrder: relative === "later that day" ? 1 : relative === "earlier that day" ? -1 : 0,
+        entry: entry++ };
       const { claims, retractions: corrected } = localReport
         ? recordedPullRequests(note[3], repoUrl) : recordedPullRequests(detail);
-      for (const claim of corrected) {
-        const previous = retractions.get(claim);
-        if (!previous || compareRecordedOrder(order, previous) > 0) retractions.set(claim, order);
-      }
-      for (const { number, event, source = `${repoUrl}/pull/${number}` } of claims) {
-        completions.push({ number, event, order, outcome: { id: "pr-" + number, kind: "built",
-          title: "PR #" + number + " " + event, detail, recordedAt, source } });
+      for (const correction of corrected) retractions.push({ ...correction, position: { ...order, sequence: correction.sequence } });
+      for (const { number, event, sequence, source = `${repoUrl}/pull/${number}` } of claims) {
+        const id = JSON.stringify([number, event, recordedAt, source]);
+        const position = { ...order, sequence };
+        const outcome: Outcome = { id: "pr-" + number, kind: "built", title: "PR #" + number + " " + event, detail, recordedAt, source };
+        const existing = completions.get(id);
+        if (existing) {
+          existing.positions.push(position);
+          if (localReport && compareDisplayedEvents(outcome, existing.outcome) > 0) existing.outcome = outcome;
+        } else completions.set(id, { number, event, positions: [position], outcome });
       }
     }
   }
   const completed = new Map<string, Outcome>();
   const merged = new Set<string>();
-  for (const { number, event, order, outcome } of completions) {
-    const correction = retractions.get(`${event}:${number}`);
-    if (correction && compareRecordedOrder(correction, order) >= 0) continue;
+  const corrected = correctedCompletions(completions.values(), retractions);
+  for (const completion of completions.values()) {
+    if (corrected.has(completion)) continue;
+    const { number, event, outcome } = completion;
     if (event === "merged") merged.add(number);
     const previous = completed.get(number);
-    if (!previous) {
-      completed.set(number, outcome);
-    } else if (localReport) {
-      const compare = outcome.recordedAt.localeCompare(previous.recordedAt) ||
-        Number(event === "merged") - Number(previous.title.endsWith(" merged")) ||
-        (outcome.source ?? "").localeCompare(previous.source ?? "") || outcome.detail.localeCompare(previous.detail);
-      if (compare > 0) completed.set(number, outcome);
-    }
+    if (!previous || (localReport && compareDisplayedEvents(outcome, previous) > 0)) completed.set(number, outcome);
   }
   const history = [...new Map([...outcomes, ...completed.values()].map((outcome) => [outcome.id, outcome])).values()];
   return { history, merged };

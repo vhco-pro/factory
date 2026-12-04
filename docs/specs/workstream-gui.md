@@ -1684,8 +1684,8 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [x] T108 `tests/vh-adlc/workstream/fixtures/hub-browser.mjs` - Record failing rendered cases for queue summary fallback and exact Source state binding before changing the view (AC-01, AC-09).
       Evidence: The disposable Chromium and Firefox fixtures reproduced a merged icon on Source PR #42 when only delivery title PR #41 was recorded as merged. They also cover all four queue summary fallback states.
 
-- [ ] T92 `plugins/vh-adlc/scripts/workstream/{dashboard,markdown-ledger}.ts`, `tests/vh-adlc/workstream/{hub-report.test.ts,fixtures/hub-browser.mjs}` - Prove queue summary selection and exact Source state binding. Check dated corrections, same-day evidence anchors and unmatched or ambiguous selectors in both Markdown modes (R-88 F-06 and F-08, R-89 F-07, AC-01, AC-09).
-      Evidence: Both pinned browser journeys passed at scratch `ad4d83c6` after removing title-based Source inference. A Source link stays neutral until its exact PR has a recorded state. The same-day dated evidence corrections are tracked separately in this task.
+- [x] T92 `plugins/vh-adlc/scripts/workstream/{dashboard,markdown-ledger}.ts`, `tests/vh-adlc/workstream/{hub-report.test.ts,fixtures/hub-browser.mjs}` - Prove queue summary selection and exact Source state binding. Check dated corrections, same-day evidence anchors and unmatched or ambiguous selectors in both Markdown modes (R-88 F-06 and F-08, R-89 F-07, AC-01, AC-09).
+      Evidence: Both pinned browser journeys passed at scratch `ad4d83c6` after removing title-based Source inference. A Source link stays neutral until its exact PR has a recorded state. The correction-selector cases reproduced five failures before the fix. All 376 report and Markdown tests then passed, including unique dates, successive same-day corrections, and preservation of history for unmatched or ambiguous anchors in both Markdown modes.
 
 - [ ] T101 `tests/vh-adlc/workstream/{hub-store.test.ts,fixtures/hub-browser.mjs}` - Record failing cutoff, trusted reconnect and stopped-store issuer renewal cases before changing the TLS path (AC-03, AC-05).
 

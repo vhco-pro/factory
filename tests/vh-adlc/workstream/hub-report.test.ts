@@ -2338,6 +2338,55 @@ test.each([
   expect(observed.references).toEqual(report.references);
 });
 
+const correctionAnchor = (anchor: string) => `https://github.com/example/work/pull/46#${anchor}`;
+const completionAt = (day: string, anchor: string) => `- ${day}: The owner merged [PR #46](${correctionAnchor(anchor)}).`;
+const earlierCompletion = completionAt("2026-11-25", "a-proof");
+const sameDayCompletion = completionAt("2026-11-27", "a-proof");
+const laterCompletion = completionAt("2026-11-27", "z-proof");
+const correctionAt = (selector: string) => `- 2026-11-28: ${selector} was never delivered.`;
+const mergeCorrectionAt = (selector: string) => `- 2026-11-28: ${selector} was never merged.`;
+const exactAnchorCorrection = (anchor: string) => mergeCorrectionAt(
+  `Correction to 2026-11-27: [PR #46](${correctionAnchor(anchor)})`);
+
+test.each([
+  ["a unique recorded day", [earlierCompletion, laterCompletion, mergeCorrectionAt("Correction to 2026-11-27: PR #46")],
+    "2026-11-25", "a-proof"],
+  ["an unqualified ambiguous correction", [earlierCompletion, laterCompletion, mergeCorrectionAt("Correction: PR #46")],
+    "2026-11-27", "z-proof"],
+  ["a same-day exact evidence selector", [sameDayCompletion, laterCompletion, exactAnchorCorrection("z-proof")],
+    "2026-11-27", "a-proof"],
+  ["a same-day unmatched evidence selector", [sameDayCompletion, laterCompletion, exactAnchorCorrection("absent")],
+    "2026-11-27", "z-proof"],
+  ["an unmatched selector followed by a matching selector",
+    [sameDayCompletion, laterCompletion, exactAnchorCorrection("absent"), exactAnchorCorrection("z-proof").replace("2026-11-28", "2026-11-29")],
+    "2026-11-27", "a-proof"],
+  ["a foreign evidence selector", [sameDayCompletion, laterCompletion, exactAnchorCorrection("z-proof").replace("/example/work/", "/example/foreign/")],
+    "2026-11-27", "z-proof"],
+  ["distinct evidence in the same report entry",
+    [sameDayCompletion.slice(0, -1) + "; " + laterCompletion.replace(/^- [^:]+: /, ""), exactAnchorCorrection("z-proof")],
+    "2026-11-27", "a-proof"],
+  ["the wrong event kind", [earlierCompletion, laterCompletion, correctionAt("Correction to 2026-11-27: PR #46")],
+    "2026-11-27", "z-proof"],
+  ["a date without a matching event", [earlierCompletion, laterCompletion, mergeCorrectionAt("Correction to 2026-11-26: PR #46")],
+    "2026-11-27", "z-proof"],
+  ["a date alone still ambiguous among same-day anchors",
+    [sameDayCompletion, laterCompletion, mergeCorrectionAt("Correction to 2026-11-27: PR #46")], "2026-11-27", "z-proof"],
+])("Markdown correction selectors preserve the exact latest event for %s", (_name, reports, day, anchor) => {
+  const repository = "https://github.com/example/work";
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  for (const entries of [reports, reports.toReversed()]) {
+    const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/, "## Reports\n" + entries.join("\n") + "\n\n## Owner decisions")
+      .replace("working | wait", "working | Inspect PR #46");
+    const explicit = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+    const standard = prepared(body, ["--markdown", ...args]);
+    expect(explicit.deliveries).toEqual(standard.deliveries);
+    expect(explicit.references).toEqual(standard.references);
+    expect(standard.deliveries).toMatchObject([{ id: "pr-46", recordedAt: day + "T00:00:00.000Z", source: correctionAnchor(anchor) }]);
+    expect(standard.references).toContainEqual({ kind: "pull-request", number: 46, state: "merged" });
+  }
+});
+
 test("links inside code and negated draft creation do not establish forge facts", () => {
   const body = markdown.replace("| #163 Cookie wait", "| #42 Release")
     .replace("working | wait", "Issue #42 is closed. Draft PR #43 was never actually created. Draft PR #44. | " +
