@@ -1468,6 +1468,7 @@ None.
 | 2026-12-03 | R-90 | spec | `204067933c9f4521439aebba2fcb17e49a9f387b` | gpt-6.2-sol | procedural | 1 blocking, 9 should-fix, 0 nit |
 | 2026-12-04 | R-91 | spec | `33b21b55768f019163a848f984a6ce22d92eb99a` | gpt-6.2-sol | procedural | 3 blocking, 7 should-fix, 1 nit |
 | 2026-12-04 | R-92 | spec | `affa2d561c0b5cbb84c5300d2cb0faf3c2029cc0` | gpt-6.2-sol | procedural | 2 blocking, 6 should-fix, 1 nit |
+| 2026-12-04 | R-93 | spec | `bbbb5ad53a27f69886dfce60113c3edd9e0a7063` | gpt-6.2-sol | procedural | 1 blocking, 8 should-fix, 1 nit |
 
 ### R-1
 
@@ -8152,6 +8153,78 @@ SEVERITY: nit
 WHERE: Frontmatter > issue, Context > Background, Sources.
 EVIDENCE: The Background cites the Mac ledger for the pilot's harm. The linked tracking issue directly describes the manual chat lookup and its effect on the next revision, but it is missing from Sources. [Mac dashboard milestone](https://github.com/michielvha/vh-adlc/issues/259).
 PROPOSAL: Cite the tracking issue beside the workflow harm it documents and list it in Sources.
+
+### R-93
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Frontmatter > status description, Context > Owner summary > legacy sends, Scope > older ledger reader, Design > Preparation and publishing > duplicate-attempt reservations and protected launcher, AC-03 and AC-05, Test Plan > AC-03 and AC-05, Tasks > T90 and T98, workstream README > Open a chat or send a reply.
+EVIDENCE: The revision requires legacy sends to move to the protected launcher while keeping existing duplicate-attempt reservations. `replies.ts:61-73` locates those reservations under `homedir()`, and `launch.sh:263` sets `HOME` to the dashboard settings root. A scratch Bun check confirmed that changing `HOME` selects a different reservation directory. The proof restarts a reader and switches ledger formats, but it never starts with a reservation from the previous launch path. An owner who refreshes after an uncertain send can therefore queue the same instruction again after upgrading.
+PROPOSAL: Keep the reservation directory anchored to the verified owner account across the launch change and protect existing reservations. Seed queued and uncertain reservations through the preceding reader, then verify the installed reader makes zero sender calls for those keys.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > protected legacy reader, Scope > older ledger reader, Design > Preparation and publishing > legacy GitHub read credential, AC-03 and AC-05, Test Plan > AC-03 and AC-05, Tasks > T98, workstream README > Read the live Mac workstream and Open a chat or send a reply.
+EVIDENCE: The revision permits an explicit GitHub read credential at `docs/specs/workstream-gui.md:688-692`. The guide documents `VH_ADLC_WORKSTREAM_TOKEN` for private ledgers at `workstream/README.md:555-557`, but the new protected send command at lines 580-585 gives no way to supply it. `cli.ts:169-172` reads the token from the environment, which `launch.sh:263` clears. The public-ledger sender rehearsal can pass while eligible private-ledger sends remain unavailable.
+PROPOSAL: Define and document how the owner supplies the credential to the protected reader. Use a disposable authenticated GitHub fixture to verify that the token reaches only the ledger read and stays out of the sender environment, browser, arguments and logs.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Frontmatter > status description, Context > Owner summary > legacy sends, Design > Preparation and publishing > fresh send authorization, AC-03, Test Plan > AC-03, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: The revised design at `docs/specs/workstream-gui.md:657-663` requires a unique cache key, client cache bypass, request cache directives and refusal on redirects and bare 304 responses. The revised AC-03 proof specifies a withdrawn source, an aged response and an origin error. It can pass with a cache fixture that returns the newest body on every second read, even when the real submit request omits the required revalidation controls.
+PROPOSAL: Check the actual submit-time GitHub request and make the cache fixture retain the eligible body when the required controls are absent. Verify that a redirect and a bare 304 each result in zero sender calls.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > local verification, Test Plan > installed dashboard verification, Tasks > T16, T17 and T95, workstream README > Verify the installed private dashboard.
+EVIDENCE: The revised `workstream/README.md:343-345` tells the reader to save the generated lockfile and use `npm ci` to repeat the run. With npm 11.20.0 in a fresh scratch directory, restoring only that lockfile failed with `ENOENT` for `package.json`. Restoring both files succeeded and ran TypeScript 7.0.2.
+PROPOSAL: Save and restore `package.json` and `package-lock.json` together with the verification record. Document the fresh-directory `npm ci` step using both files.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > local verification, Design > Runtime, trust and installation > both catalog checks, AC-01 and AC-05, Test Plan > installed dashboard verification, Tasks > T14 through T17 and T95, workstream README > Verify the installed private dashboard and Verify both exact catalog installs.
+EVIDENCE: The revision clears the browser overrides in the aggregate setup at `workstream/README.md:332`. The exact-catalog loop at lines 373-414 inherits its own invocation environment. `fixtures/hub-browser.mjs:45-49,73-88` can skip Firefox or use overridden executables, and the loop does not record the executable that ran. A catalog rerun can exit successfully with only Chromium and leave the operator without the required evidence.
+PROPOSAL: Enforce the browser requirements at the exact-catalog entry point and record the executable and capture paths for both engines for each catalog. Make a missing engine fail the rehearsal.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > disposable first start, Design > Preparation and publishing > report age, AC-02 and AC-05, Test Plan > AC-05 and installed dashboard verification, Tasks > T17 and T95, workstream README > Verify both exact catalog installs and Open a seeded private dashboard.
+EVIDENCE: `workstream/README.md:388-400` timestamps the seed once. Lines 458-466 say to prepare it again if it ages out, but the publication command still reads the original prepared file. In a read-only check, `hub prepare` accepted the synthetic seed and returned its original `observedAt` unchanged. The hub rejects that observation after its age limit at `hub-store.ts:184`.
+PROPOSAL: Give the first-start rehearsal a seed command that sets a fresh observation time and prepares a new record in private scratch storage immediately before publication.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: AC-01 and AC-03, Test Plan > installed dashboard verification and fixed-commit visual evidence, Tasks > T17 and T95, workstream README > Verify both exact catalog installs > before captures.
+EVIDENCE: `docs/specs/workstream-gui.md:1088-1091` requires the same report in before and after captures. The guide at `workstream/README.md:444-449` calls for the same fixture, but `fixtures/private-hub.mjs:124-134` creates a new visible observation timestamp each run, and `fixtures/hub-browser.mjs:33-38` does the same for the Markdown report. Repeating the documented procedure at the base and head therefore changes the report as well as the screen.
+PROPOSAL: Use a fixed report and controlled clock for the comparison, or explicitly identify which run-time metadata may differ. Record the shared fixture with the two capture sets.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > final-candidate evidence, Scope > local verification, AC-05, Test Plan > AC-05 and installed dashboard verification, Tasks > T95 and T98.
+EVIDENCE: T95 calls for final-candidate account verification after T91 and T93. The revision adds T98 after T95 and changes `launch.sh` and `cli.ts`, which are exercised by that verification. Completing the tasks in their listed order leaves T95's final-candidate evidence tied to the launcher before the protected legacy route was added.
+PROPOSAL: Put the protected legacy launch work before the final aggregate and account rehearsals. Record the candidate SHA that includes the launcher change.
+
+FINDING: F-09
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > restart and pairing, Design > Browser and owner API > grant retirement, Design > Preparation and publishing > report-local identity, Design > Dashboard and native links > pairing, AC-03 and AC-08, Test Plan > AC-03 and AC-08, workstream README > Configure trusted HTTPS and start the hub and Pair a question.
+EVIDENCE: `workstream/README.md:145-148` says to activate a grant and publish a report to enable chat links again after restart. Design at `docs/specs/workstream-gui.md:919-921` makes pairing specific to the publication, and the AC-08 proof explicitly pairs again. An owner can follow the restart recipe and still have no live chat link.
+PROPOSAL: Add the new pairing to the restart sequence and link to the existing pairing commands.
+
+FINDING: F-10
+KIND: factual
+SEVERITY: nit
+WHERE: Design > Preparation and publishing > fresh send authorization, Sources.
+EVIDENCE: The revision cites RFC 9111 at `docs/specs/workstream-gui.md:677`, but the page is missing from Sources. [RFC 9111 request cache directives](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.1).
+PROPOSAL: List RFC 9111 in Sources and name the request cache directives it supports.
 
 ## Sources
 
