@@ -121,12 +121,15 @@ function recordingSender(sent: string[], label = "Worker", url = "https://claude
   };
 }
 
+const quotedReplyProse = 'Please reply in "Worker" when ready. Read PR #41: it has the checklist.';
+const unquotedReplyProse = "Please reply in the Worker chat tomorrow. Read PR #41: it has the checklist.";
+
 test.each([
-  'Reply in "": "park".',
-  "Reply in Worker queue: wait now.",
-  "**Reply in Worker queue:** wait now.",
-  "**Reply in Worker queue**: wait now.",
-])("the legacy reader blocks only the question with a malformed declaration: %s", async (declaration) => {
+  ['Reply in "": "park".', quotedReplyProse],
+  ["Reply in Worker queue: wait now.", unquotedReplyProse],
+  ["**Reply in Worker queue:** wait now.", quotedReplyProse],
+  ["**Reply in Worker queue**: wait now.", unquotedReplyProse],
+])("the legacy reader blocks only the question with a malformed declaration: %s", async (declaration, siblingProse) => {
   const malformed = [
     "## Sub-sessions",
     "| Feature | State | Next step |",
@@ -137,7 +140,7 @@ test.each([
     '  A: Ship Reply in "Worker": "ship  it".',
     "  B: Deploy using the approved procedure " + declaration,
     "- **Which check?**",
-    '  A: Review. Please reply in the Worker chat tomorrow. Reply in "Worker": "check  it".',
+    '  A: Review. ' + siblingProse + ' Reply in "Worker": "check  it".',
   ].join("\n");
   const sent: string[] = [];
   let body = malformed.replace(declaration, 'Reply in "Worker": "park".');
@@ -180,7 +183,7 @@ test.each([
   expect(blocked.options[1].reply).toBeUndefined();
   expect(replyProblems).toEqual({ [blocked.id]: "malformed" });
   expect(currentToken).toBeUndefined();
-  expect(valid.options[0].detail).toContain("Please reply in the Worker chat tomorrow.");
+  expect(valid.options[0].detail).toContain(siblingProse);
   expect((await submit(valid.id, snapshot.revision, replyApprovals[valid.id].tokens[0])).status).toBe(202);
   expect(sent).toEqual(["check  it"]);
 });

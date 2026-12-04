@@ -485,6 +485,8 @@ test.each([
   'Reply in "Worker": "unfinished',
   'Reply in "Worker": unquoted',
   "Reply in Worker queue: wait now.",
+  "Reply in Worker.Team queue: wait now.",
+  'Reply in "Worker queue" wait now: use the checklist.',
   "Reply in: wait now.",
   "**Reply in:** wait now.",
   'Reply in"Worker": "wait now".',
@@ -539,6 +541,25 @@ test("a malformed declaration leaves a separate exact reply on the same line rea
       { label: "B", detail: "Park", reply: "park  it" },
     ],
   });
+});
+
+test.each([
+  'Please reply in "Worker" when ready. Read PR #41: it has the checklist.',
+  "Please reply in the Worker chat tomorrow. Read PR #41: it has the checklist.",
+  'Please reply in "Worker" when ready! Read PR #41: it has the checklist.',
+  "Please reply in the Worker chat tomorrow; read PR #41: it has the checklist.",
+])("both Markdown preparers preserve ordinary instructions before later prose: %s", (prose) => {
+  const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".',
+    '**Which next step?** Review the checklist.\n  A: ' + prose + ' Reply in "Worker": "check  it".');
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status",
+    "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+  const plain = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [] },
+    ["--markdown-observations", ...args]);
+  const questions = [plain, observed].map(({ questions }) =>
+    questions.find(({ title }: { title: string }) => title === "Which next step?"));
+  const expected = { channel: "Worker", options: [{ detail: prose, reply: "check  it" }] };
+  expect(questions).toMatchObject([expected, expected]);
 });
 
 test("other independent same-line fields do not reserve earlier reply prose", () => {
