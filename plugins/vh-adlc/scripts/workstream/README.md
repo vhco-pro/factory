@@ -250,7 +250,10 @@ to retain those links if you cancel at preview.
 The default grant accepts observations up to two hours old. Review the
 binding and full report in the terminal, then enter `yes` to publish those
 bytes. The [publication contract](../../../../docs/specs/workstream-gui.md#preparation-and-publishing)
-defines four plain terminal outcomes.
+defines four plain terminal outcomes. The labels below use ASCII by default.
+On a Unicode-capable controlling terminal, add `--unicode` to `hub publish`
+for `∅`, `✓`, `✗` and `›` respectively. Both modes keep the words and JSON
+records identical.
 
 - `SKIP Publish cancelled` means confirmation ended before submission.
 - `OK Publish committed` prints the committed revision.
@@ -380,9 +383,12 @@ Playwright browser builds with no executable overrides and no skipped
 engine. Record each engine's executable and captures under its catalog.
 Keep any overridden run separate from the installed proof. For each browser,
 record the fixture issuer's public SHA-256 fingerprint, the profile trust
-method and the observed TLS issuer. The same origin must fail in a fresh
-profile without that issuer and then work with the issuer installed in its
-disposable profile. Keep the account trust store outside this rehearsal.
+method and the observed TLS issuer. The planned acceptance driver writes
+these to `tls-trust.json` for both engines. In the first visit a fresh profile
+without the issuer must reject the serving origin before HTTP. In the second,
+a distinct profile with only that fixture issuer added must reach the same
+origin with normal certificate validation. Keep the account trust store
+outside this rehearsal.
 
 ```sh
 (
@@ -415,8 +421,9 @@ disposable profile. Keep the account trust store outside this rehearsal.
   ' > "$qa/seed.json"
   for catalog in claude codex; do
     root="$run/$catalog"
-    captures="$qa/captures/$candidate/$catalog"
-    mkdir -p "$captures"
+    mkdir -p "$qa/captures/$candidate"
+    captures=$(mktemp -d "$qa/captures/$candidate/$catalog.XXXXXX")
+    printf '%s\n' "Candidate $candidate, $catalog captures: $captures"
     /bin/bash -p "$run/launcher.sh" --fixture "$root" install "$catalog" "$run/marketplace" "$candidate" "$runtime"
     test "$(cat "$root/current")" = "$candidate"
     /bin/bash -p "$root/launch.sh" --fixture "$root" exec --help
@@ -426,6 +433,15 @@ disposable profile. Keep the account trust store outside this rehearsal.
     "$runtime" build "$selected/dashboard.ts" --target=browser --outfile "$captures/dashboard-bundle.js"
     WORKSTREAM_INSTALLED_SCRIPTS="$selected" "$runtime" "$run/driver/tests/vh-adlc/workstream/browser-smoke.mjs" \
       "$qa/node_modules/playwright-core/index.mjs" "$captures" --hub
+    test -s "$captures/tls-trust.json"
+    "$runtime" -e '
+      const results = await Bun.file(process.argv[1]).json();
+      for (const engine of ["chromium", "firefox"]) {
+        const record = results[engine];
+        if (!record?.rejectedBeforeTrust || !record?.authenticatedAfterTrust ||
+            !record?.issuerSha256 || !record?.tlsIssuer || !record?.trustMethod) process.exit(1);
+      }
+    ' "$captures/tls-trust.json"
     for engine in chromium firefox; do
       test -s "$captures/$engine-populated.png"
       executable=$("$runtime" -e '
@@ -466,19 +482,35 @@ The browser driver normally stops its hub and removes its owned profile when
 it exits. If force-termination leaves a browser fixture behind, discard the
 disposable verification environment after retaining captures.
 
-For the before captures, resolve `git merge-base "$candidate" origin/main`
-and check out that exact commit in a separate disposable source. If that
-commit has the same private screen, use its selected payload with the same
-synthetic browser fixture, browser build, viewport, zoom and theme. For
-the paired visual run, pass one fixed report and common observation and
-session check times to both captures. Use the same controlled wall and
-elapsed time inputs in the test server and browser. Keep TLS certificate
-validation on the host's real time. Record the prepared-report digest and
-clock inputs with both capture sets.
-Use only the compatible capture steps when the base lacks a new assertion.
-Record any screen or state absent at either commit in the capture index.
-At head, capture each new or changed state. Keep the matching base and
-candidate SHA and the fixture, browser and catalog beside the images.
+For before captures, resolve `git merge-base "$candidate" origin/main`.
+Record that SHA and any private screen absent there. If both commits contain
+a compatible screen, use the planned `--hub-visual` fixture driver. Use a
+fresh `visual_run` directory, the absolute prepared record path and one
+fixed clock input. Set `driver` to the protected candidate driver, `head_scripts`
+and `base_scripts` to the respective sealed installed workstream directories.
+
+```sh
+visual_run=$(mktemp -d "$qa/visual.XXXXXX")
+cp "$prepared_visual_report" "$visual_run/prepared.jsonl"
+"$runtime" -e '
+  const reportPath = process.argv[1];
+  const prepared = await Bun.file(reportPath).json();
+  const wallAt = new Date(Date.parse(prepared.report.observedAt) + 1000).toISOString();
+  console.log(JSON.stringify({ reportPath, wallAt, elapsedMs: 0 }));
+' "$visual_run/prepared.jsonl" > "$visual_run/input.json"
+playwright="$qa/node_modules/playwright-core/index.mjs"
+WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" "$runtime" "$driver" "$playwright" \
+  "$visual_run/head" --hub-visual "$visual_run/input.json"
+WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" "$runtime" "$driver" "$playwright" \
+  "$visual_run/base" --hub-visual "$visual_run/input.json"
+```
+
+The visual driver takes the fixed observation and session checks from the
+shared report. It applies the same test wall and elapsed time to the app
+and browser in both runs and leaves TLS validation on real time. Keep the
+clock values, report and input digests, candidate SHAs and viewport with the
+images. Run only the existing side when the corresponding screen is absent.
+Capture all changed states at head and record any state left uncaptured.
 
 #### Open a seeded private dashboard
 
@@ -492,23 +524,40 @@ under a catalog fixture root does not set up this ordinary launcher.
 
 Follow [the store and issuer setup](#configure-trusted-https-and-start-the-hub)
 for a new store with workspace `local`, workstream `mac` and source
-`Mac workstream`. The catalog check creates the synthetic `$qa/seed.json`.
-Start the hub in one terminal and open its printed HTTPS URL. In a second
-terminal, activate the grant, set a fresh observation time and prepare a new
-private record immediately before publication.
+`Mac workstream`. Start the hub in one terminal and open its printed HTTPS
+URL. In the second terminal, paste the block below. Enter the full candidate
+commit you installed when prompted. The block checks that commit against the
+current selection, verifies the launcher and loads the checked Bun path from
+that installation. It creates a new synthetic report in this shell.
 
 ```sh
 (
   set -eu
   umask 077
+  dashboard="$HOME/.vh-adlc-dashboard/launch.sh"
+  printf '%s' 'Expected full candidate commit: '
+  IFS= read -r candidate
+  test "$(cat "$HOME/.vh-adlc-dashboard/current")" = "$candidate"
+  "$dashboard" exec --help >/dev/null
+  IFS= read -r runtime < "$HOME/.vh-adlc-dashboard/versions/$candidate/.verification/runtime"
+  test -x "$runtime"
   "$dashboard" exec hub activate --workspace local --workstream mac
-  fresh_report=$(mktemp "$qa/first-start.XXXXXX")
+  qa=$(mktemp -d "$HOME/.vh-workstream-first-start.XXXXXX")
+  printf '%s\n' "Disposable report directory: $qa"
   "$runtime" -e '
-    const seed = await Bun.file(process.argv[1]).json();
-    seed.observedAt = new Date().toISOString();
-    console.log(JSON.stringify(seed));
-  ' "$qa/seed.json" | "$dashboard" exec hub prepare > "$fresh_report"
-  "$dashboard" exec hub publish --workspace local --workstream mac < "$fresh_report"
+    console.log(JSON.stringify({
+      schemaVersion: 1, workspaceId: "local", workstreamId: "mac",
+      source: "Mac workstream", observedAt: new Date().toISOString(),
+      historyCoverage: "unknown", sessions: [], deliveries: [], decisions: [],
+      questions: [{
+        id: "fixture-question", sessionId: null, title: "Ship the fixture?",
+        reason: "Confirm the local dashboard can display a new report.",
+        target: null, channel: null,
+        options: [{ id: "wait", label: "Wait", detail: "Read the report first." }],
+      }],
+    }));
+  ' | "$dashboard" exec hub prepare > "$qa/prepared.jsonl"
+  "$dashboard" exec hub publish --workspace local --workstream mac < "$qa/prepared.jsonl"
 )
 ```
 
@@ -681,8 +730,9 @@ with no earlier sends, confirm that with `--no-prior-legacy-sends`. The protecte
 reader keeps the binding so a later casing change still checks the earlier
 reservations. When the prior receipt history or effective home is uncertain,
 use **Open chat**. A reservation can also hold a newer question that reuses the same ID and
-destination. Check the original chat and answer a genuinely new decision
-there. The reader releases that reservation only after a confirmed rejection.
+destination. Formatting changes and a switch to structured data do not
+clear an earlier attempted send. While delivery or decision continuity is
+uncertain, check and answer in the native chat. The reader releases that reservation only after a confirmed rejection.
 Receipts contain no message text.
 
 ## Local verification
