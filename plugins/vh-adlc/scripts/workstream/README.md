@@ -371,6 +371,8 @@ question IDs with the uncertain request. An expired report refuses with
 question ID, or a conflict if it arrives during lookup. Return to the
 current dashboard after either case and confirm a pairing only for an
 eligible current question. Status shows the presently effective pairing.
+A `null` destination means the question currently has no enabled link, even
+when the record includes a pairing ID from a removal.
 Even with matching IDs and destination, another operation may have created
 the current pairing. Status carries no receipt for the earlier request.
 

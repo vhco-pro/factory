@@ -50,6 +50,102 @@ async function request(url: URL, cert: string, route: string, headers: HeadersIn
 
 const macTest = process.platform === "darwin" ? test : test.skip;
 
+macTest("authenticated status observes the current pairing across uncertain changes, replacement and expiry", async () => {
+  const f = fixture();
+  const realNow = Date.now;
+  let now = realNow();
+  const maxAgeMs = 120_000;
+  try {
+    const hub = await f.start();
+    const db = new Database(join(f.stateDir, "dashboard.sqlite"), { readonly: true });
+    const adminUrl = "http://workstream-admin.localhost" + scope + "/";
+    const owner = (action: string, input?: Record<string, unknown>, adminSecret = hub.adminSecret) => fetch(adminUrl + action, {
+      unix: hub.socket, method: input ? "POST" : "GET",
+      headers: { authorization: `Bearer ${adminSecret}`, ...(input ? { "content-type": "application/json" } : {}) },
+      ...(input ? { body: JSON.stringify({ schemaVersion: 1, ...input }) } : {}),
+    });
+    async function successful(response: Promise<Response>) {
+      const received = await response;
+      const body = await received.json();
+      expect(received.status, JSON.stringify(body)).toBe(200);
+      return body;
+    }
+
+    try {
+      Date.now = () => now;
+      const { storeId, grantGeneration } = await successful(owner("meta"));
+      const { grantId } = await successful(owner("activate", { storeId, grantGeneration, maxAgeMs }));
+      const question = { id: "cookie", sessionId: null, target: null, channel: null,
+        title: "Current question", reason: "Confirm the correct chat", options: [] };
+      const observedAt = new Date(now).toISOString();
+      const report = { schemaVersion: 1, ...binding, observedAt, historyCoverage: "unknown", decisions: [], deliveries: [],
+        sessions: [], questions: [question] };
+      async function publish(revision: number, eventId: string) {
+        const base = { storeId, grantId, baseRevision: revision, observedAt };
+        const { attemptId } = await successful(owner("attempt", base));
+        return successful(owner("publish", { ...base, attemptId, eventId, prepared: JSON.stringify({
+          schemaVersion: 1, command: "prepare", status: "prepared", report,
+        }) }));
+      }
+
+      const firstPublication = await publish(0, "first-publication");
+      const selectors = { storeId, grantId, revision: firstPublication.revision, questionId: question.id };
+      const status = (revision = selectors.revision) =>
+        "question?" + new URLSearchParams({ ...selectors, revision: String(revision) });
+      const destination = "https://claude.ai/code/session_fixture";
+      const pair = { ...selectors, pairingProtocol: 2, url: destination };
+      const pairings = db.query("SELECT * FROM pairings ORDER BY question_id");
+      const receipts = db.query("SELECT * FROM pairing_receipts ORDER BY request_id");
+      async function inspect(revision = selectors.revision) {
+        const before = { pairings: pairings.all(), receipts: receipts.all() };
+        const current = await successful(owner(status(revision)));
+        expect({ pairings: pairings.all(), receipts: receipts.all() }).toEqual(before);
+        expect(Object.keys(current).sort()).toEqual(["destination", "pairingId", "question"]);
+        return current;
+      }
+
+      expect((await owner(status(), undefined, "wrong-boundary")).status).toBe(403);
+      expect(await inspect()).toMatchObject({ question, pairingId: null, destination: null });
+      // Discard the mutation response. Recovery sees current state through a separate authenticated read.
+      void await owner("pair", { ...pair, expectedPairingId: null, requestId: "unseen-pair" });
+      const first = await inspect();
+      expect(typeof first.pairingId).toBe("string");
+      expect(first).toEqual({ question, pairingId: first.pairingId, destination });
+      expect(receipts.all()).toContainEqual(expect.objectContaining({ request_id: "unseen-pair" }));
+      const replacement = await successful(owner("pair", { ...pair, expectedPairingId: first.pairingId, requestId: "replace-pair" }));
+      expect(replacement.pairingId).not.toBe(first.pairingId);
+      expect(await inspect()).toMatchObject({ question, pairingId: replacement.pairingId, destination });
+
+      const { url: _notNeeded, ...remove } = pair;
+      void await owner("unpair", { ...remove, expectedPairingId: replacement.pairingId, requestId: "unseen-unpair" });
+      const retired = await inspect();
+      expect(typeof retired.pairingId).toBe("string");
+      expect(retired).toEqual({ question, pairingId: retired.pairingId, destination: null });
+      expect(retired.pairingId).not.toBe(replacement.pairingId);
+      expect(receipts.all()).toContainEqual(expect.objectContaining({ request_id: "unseen-unpair" }));
+      const another = await successful(owner("pair", { ...pair, expectedPairingId: retired.pairingId, requestId: "after-unpair" }));
+      expect(await inspect()).toMatchObject({ question, pairingId: another.pairingId, destination });
+
+      const secondPublication = await publish(selectors.revision, "replacement-publication");
+      expect(secondPublication.revision).toBe(selectors.revision + 1);
+      const stale = await owner(status());
+      expect(stale.status).toBe(409);
+      expect(await stale.json()).toEqual({ schemaVersion: 1, reason: "conflict", field: "revision" });
+      expect(await inspect(secondPublication.revision)).toMatchObject({ question, pairingId: null, destination: null });
+      const newDestination = "codex://threads/01a22e78-1af9-7470-91a2-cb02677717d7";
+      const newest = await successful(owner("pair", { ...pair, revision: secondPublication.revision, expectedPairingId: null,
+        requestId: "replacement-publication-pair", url: newDestination, provider: "codex" }));
+      expect(await inspect(secondPublication.revision)).toMatchObject({ question, pairingId: newest.pairingId, destination: newDestination });
+      const beforeExpiry = { pairings: pairings.all(), receipts: receipts.all() };
+      now += maxAgeMs;
+      const expired = await owner(status(secondPublication.revision));
+      expect(expired.status).toBe(422);
+      expect(await expired.json()).toEqual({ schemaVersion: 1, reason: "expired_report", field: "observedAt" });
+      expect({ pairings: pairings.all(), receipts: receipts.all() }).toEqual(beforeExpiry);
+    } finally { db.close(); hub.close(); }
+  } finally { Date.now = realNow; f.remove(); }
+}, 10_000);
+
 macTest("a new HTTPS leaf does not outlive a short-lived issuer", async () => {
   const f = fixture();
   try {

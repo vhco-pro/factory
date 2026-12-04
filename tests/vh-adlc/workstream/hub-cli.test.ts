@@ -262,6 +262,34 @@ macTest("withdrawal keeps the confirmed grant when an earlier hub replaces it af
   });
 });
 
+macTest("an uncertain unpair returns its request identity and status reads the disabled link without replay", async () => {
+  const identity = { ...ids, revision: 1, questionId: "cookie" };
+  const question = { id: "cookie", title: "Cookie wait" };
+  let disabled = false;
+  await fixture(async ({ tty, requests }) => {
+    const outcome = await tty("unpair", ["--question", "cookie", "--request-id", "lost-unpair"]);
+    expect(outcome.exitCode).toBe(3);
+    expect(outcome.records).toEqual([{ schemaVersion: 1, command: "unpair", status: "unconfirmed",
+      ...identity, requestId: "lost-unpair" }]);
+    expect(requests.map(({ action }) => action)).toEqual(["meta", "question", "unpair"]);
+    expect(requests[2]?.input).toMatchObject({ ...identity, pairingProtocol: 2,
+      requestId: "lost-unpair", expectedPairingId: "before-unpair" });
+
+    const after = await tty("status", ["--question", "cookie"]);
+    expect(after.exitCode).toBe(0);
+    expect(after.records).toEqual([{ schemaVersion: 1, command: "status", status: "current",
+      ...identity, pairingId: "after-unpair", destination: null }]);
+    expect(requests.slice(3).map(({ action }) => action)).toEqual(["meta", "question"]);
+  }, (action) => {
+    if (action === "question") return Response.json({ question, pairingId: disabled ? "after-unpair" : "before-unpair",
+      destination: disabled ? null : "https://claude.ai/code/session_fixture" });
+    if (action === "unpair") {
+      disabled = true;
+      return Response.json({ reason: "state_unavailable" }, { status: 503 });
+    }
+  });
+});
+
 macTest("an incomplete success response leaves a pairing unconfirmed", async () => {
   await fixture(async ({ tty, requests }) => {
     const outcome = await tty("pair", ["--question", "cookie", "--url", "https://claude.ai/code/session_test", "--request-id", "missing-receipt"]);
