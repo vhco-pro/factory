@@ -46,7 +46,16 @@ accounts.
 
 Set `marketplace` to the protected clone, `revision` to its approved full
 40-character commit, and `runtime` to that physical Bun executable. Inspect the
-launcher at the selected commit before running it.
+launcher at the selected commit before running it. Define `dashboard_git`
+in each shell used for installation or verification.
+
+```sh
+dashboard_git() {
+  /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    /usr/bin/git --no-replace-objects -c core.hooksPath=/dev/null "$@"
+}
+```
 
 ```sh
 dashboard="$HOME/.vh-adlc-dashboard/launch.sh"
@@ -57,9 +66,9 @@ dashboard="$HOME/.vh-adlc-dashboard/launch.sh"
   bootstrap_dir=$(mktemp -d "$HOME/.vh-workstream-bootstrap.XXXXXX")
   bootstrap="$bootstrap_dir/launch.sh"
   trap '/bin/rm -f -- "$bootstrap"; /bin/rmdir -- "$bootstrap_dir"' EXIT
-  /usr/bin/git --no-replace-objects -C "$marketplace" cat-file blob "$revision:$entry" > "$bootstrap"
-  expected=$(/usr/bin/git --no-replace-objects -C "$marketplace" rev-parse "$revision:$entry")
-  actual=$(/usr/bin/git --no-replace-objects -C "$marketplace" hash-object --no-filters "$bootstrap")
+  dashboard_git -C "$marketplace" cat-file blob "$revision:$entry" > "$bootstrap"
+  expected=$(dashboard_git -C "$marketplace" rev-parse "$revision:$entry")
+  actual=$(dashboard_git -C "$marketplace" hash-object --no-filters "$bootstrap")
   if [ "$actual" != "$expected" ]; then exit 2; fi
   /bin/bash -p "$bootstrap" install codex "$marketplace" "$revision" "$runtime"
   "$dashboard" exec --help
@@ -84,8 +93,10 @@ protected legacy route stays unavailable. Rollback keeps the compatible launcher
 in place and selects the earlier sealed payload.
 
 A hub refuses an incompatible disk schema before altering the store. Stop the
-hub and let any in-flight launch finish before switching versions for rollout or
-rollback. Start the selected version with its own store. Keep the existing
+hub and all protected readers before switching versions. Let in-flight
+launches and sends finish. If a reader exits before acknowledgement, keep
+the attempt's reservation and check the native chat. Start the selected
+version with its own store. Keep the existing
 version 1 store with its installed revision. For this version, choose a fresh
 store name and use a newly prepared report from the ledger to populate it.
 
@@ -117,7 +128,11 @@ settings="$HOME/.vh-adlc-dashboard/stores-v2/$store_name"
 "$dashboard" exec hub issuer --store "$store_name" --init
 ```
 
-The launcher prints the public certificate path and fingerprint. Keep the
+The launcher prints the public certificate path and fingerprint. Inspect
+the installed CA with `/usr/bin/openssl x509 -in "$issuer_certificate" -noout -text`
+using that public path. It must show certificate-signing usage, a critical
+CA constraint with path length zero and a critical permitted DNS subtree
+restricted to `.workstream.localhost`. Keep the
 key in the protected store.
 
 Compare that SHA-256 fingerprint with the certificate you select in your
@@ -297,7 +312,8 @@ pair. Check the restored public certificate's expiry using
 issuer has expired, keep both services stopped and run `--renew` again on
 the same store. After either successful path with a currently valid issuer,
 verify the printed fingerprint and establish
-browser trust before restarting the same store. Verify its retained report
+browser trust before restarting the same store. Check a renewed CA for the
+same constraints as a newly installed CA. Verify its retained report
 and original receipt. After a successful renewal, remove the retired trust entry. A new grant,
 publication and pairing restore live links.
 
@@ -362,7 +378,7 @@ settings, dashboard state, keys or socket. Use a standalone protected clone
 inside the verification account's real home. Bring in the independently
 verified candidate and comparison base from a protected source. The source
 owner records the two full SHAs before transfer. Derive the base there
-with `/usr/bin/git --no-replace-objects merge-base "$candidate" origin/main`.
+with `dashboard_git merge-base "$candidate" origin/main`.
 Import both commit objects in the approved clone or bundle. A full-history
 candidate bundle can already contain the base as an ancestor. Check it
 explicitly. Set `candidate` and `base` to the recorded full SHAs. Use
@@ -376,9 +392,9 @@ verifies readiness. Set `runtime` to the verified physical Bun executable
 and `node_runtime` to the absolute physical Node executable from the
 approved installation in this account. Verify Node before browser setup
 and carry its exact path into the aggregate. Set `candidate` to the selected full SHA, confirm
-`/usr/bin/git --no-replace-objects rev-parse --verify HEAD` prints it.
-Confirm `/usr/bin/git --no-replace-objects cat-file -t "$base"` prints
-`commit` and `/usr/bin/git --no-replace-objects merge-base --is-ancestor "$base" "$candidate"`
+`dashboard_git rev-parse --verify HEAD` prints it.
+Confirm `dashboard_git cat-file -t "$base"` prints
+`commit` and `dashboard_git merge-base --is-ancestor "$base" "$candidate"`
 succeeds. The disposable checkout does not need an `origin/main` ref.
 Create the temporary dependencies and captures outside that checkout.
 
@@ -405,7 +421,8 @@ chmod 400 "$fixture_config"
 fixture_bun() (
   cd "$qa" || exit 2
   /usr/bin/env -i HOME="$HOME" PATH=/opt/homebrew/bin:/usr/bin:/bin LC_ALL=C \
-    GIT_NO_REPLACE_OBJECTS=1 PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
+    GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
     WORKSTREAM_VERIFY_TSC="$WORKSTREAM_VERIFY_TSC" WORKSTREAM_VERIFY_TYPES="$WORKSTREAM_VERIFY_TYPES" \
     WORKSTREAM_VERIFY_BUN_DECLARATION="$WORKSTREAM_VERIFY_BUN_DECLARATION" \
     WORKSTREAM_VERIFY_BUN_CONFIG="$fixture_config" WORKSTREAM_VERIFY_NODE="$node_runtime" \
@@ -416,14 +433,14 @@ fixture_bun() (
   set -eu
   source="$PWD"
   snapshot="$qa/aggregate-source"
-  /usr/bin/git --no-replace-objects clone --no-local --no-checkout "$source" "$snapshot"
-  snapshot_git() { /usr/bin/git --no-replace-objects -C "$snapshot" "$@"; }
+  dashboard_git clone --no-local --no-checkout "$source" "$snapshot"
+  snapshot_git() { dashboard_git -C "$snapshot" "$@"; }
   check_snapshot_clean() {
     snapshot_status=$(snapshot_git status --porcelain) || return 2
     snapshot_untracked=$(snapshot_git ls-files --others) || return 2
     test -z "$snapshot_status" && test -z "$snapshot_untracked"
   }
-  snapshot_git -c core.hooksPath=/dev/null checkout --detach "$candidate"
+  snapshot_git checkout --detach "$candidate"
   test "$(snapshot_git rev-parse --verify HEAD)" = "$candidate"
   check_snapshot_clean
   snapshot_git -c core.quotePath=false ls-tree -r --full-tree "$candidate" > "$qa/aggregate-inputs.txt"
@@ -484,6 +501,14 @@ Record the candidate, browser, viewport and findings. Verify keyboard and
 touch access, visible focus, semantic controls and accessible names,
 contrast, overflow, empty states and reduced motion where applicable.
 
+Use the disposable issuer produced by the installed command to verify both
+browser trust setups. Check the installed CA's constraints and show that a
+valid leaf inside `workstream.localhost` succeeds and a matching test leaf
+outside that namespace fails before HTTP. In both protected legacy modes,
+verify that the replacement server on a retired port responds at its own
+trusted identity without receiving the reader's authorization. Then visit
+the retired hostname and require certificate refusal before HTTP.
+
 #### Verify both exact catalog installs
 
 Stay in the same disposable verification account and protected exact-candidate
@@ -511,9 +536,9 @@ outside this rehearsal.
   run=$(mktemp -d "$HOME/.vh-workstream-catalog.XXXXXX")
   printf '%s\n' "Disposable installation root: $run"
   /usr/bin/stat -f '%u:%d:%i' "$run"
-  /usr/bin/git --no-replace-objects clone --no-local --no-checkout "$PWD" "$run/marketplace"
+  dashboard_git clone --no-local --no-checkout "$PWD" "$run/marketplace"
   chmod 700 "$run/marketplace"
-  source_git() { /usr/bin/git --no-replace-objects -C "$run/marketplace" "$@"; }
+  source_git() { dashboard_git -C "$run/marketplace" "$@"; }
   source_git cat-file -e "$candidate^{commit}"
   source_git cat-file -e "$base^{commit}"
   mkdir -m 700 "$run/driver"
@@ -636,7 +661,7 @@ additional catalog comparison is required.
   unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX WORKSTREAM_FIXTURE_CA_DIR
   catalog=codex
   marketplace="$run/marketplace"
-  source_git() { /usr/bin/git --no-replace-objects -C "$marketplace" "$@"; }
+  source_git() { dashboard_git -C "$marketplace" "$@"; }
   source_git cat-file -e "$base^{commit}"
   source_git merge-base --is-ancestor "$base" "$candidate"
   package=plugins/vh-adlc/scripts/workstream
@@ -779,6 +804,9 @@ affected actions are disabled. In the legacy verification, submit a
 reply from the valid question to the recording sender while the other
 question still has a malformed choice. Compare the HTTP 202 and exact reply
 bytes with the malformed question's HTTP 409 and no delivery.
+Use a well-formed token saved from that question before a choice became
+malformed for the 409 check. A separate submission without a token returns
+422.
 
 After both catalogs and all visual captures finish, export the evidence,
 `package.json` and `package-lock.json`. Only then remove the recorded
@@ -984,9 +1012,11 @@ This example sets one preceding spelling.
 ```
 
 The dashboard lists the choices in each owner question and marks the recorded
-recommendation. Use **Open chat** to answer any choice in Claude. The link opens
-the session. Repeat `--chat-link NAME=URL` for each additional session, using the
-exact chat name from the ledger.
+recommendation. **Open chat** opens the Claude destination for the recorded
+channel. For Remote Control, check the active conversation in Claude before
+replying. If you cannot confirm it, use the answer channel shown on the
+question. Repeat `--chat-link NAME=URL` for each additional session, using
+the exact chat name from the ledger.
 
 The private dashboard's reviewed behavior is described in the
 [workstream spec](../../../../docs/specs/workstream-gui.md). For the older
@@ -1035,7 +1065,10 @@ reservations. When the prior receipt history or effective home is uncertain,
 use **Open chat**. A reservation can also hold a newer question that reuses the same ID and
 destination. Formatting changes and a switch to structured data do not
 clear an earlier attempted send. While delivery or decision continuity is
-uncertain, check and answer in the native chat. An uncertain scope hold remains in place. Successful queue acknowledgement preserves a durable reservation for the decision.
+uncertain, check and answer in the native chat. A generic Claude failure
+leaves delivery uncertain. The reader releases the hold for a definite
+local refusal before starting Claude. Successful queue acknowledgement
+preserves a durable reservation for the decision.
 Receipts contain no message text.
 
 ## Local verification
