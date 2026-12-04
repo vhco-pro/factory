@@ -407,7 +407,7 @@ succeeds. The disposable checkout does not need an `origin/main` ref.
 Create the temporary dependencies and captures outside that checkout.
 
 ```sh
-qa=$(mktemp -d "$HOME/.vh-workstream-qa.XXXXXX")
+qa=$(mktemp -d "$HOME/.vh-workstream-qa.XXXXXX") || exit 2
 printf '%s\n' "Disposable dependency root: $qa"
 /usr/bin/stat -f '%u:%d:%i' "$qa"
 case "$node_runtime" in /*) ;; *) exit 2 ;; esac
@@ -418,10 +418,13 @@ actual_node_sha=$(/usr/bin/shasum -a 256 "$node_runtime") || exit 2
 test "${actual_node_sha%% *}" = "$node_sha256" || exit 2
 /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C "$node_runtime" --version || exit 2
 export WORKSTREAM_VERIFY_NODE="$node_runtime"
+npm_userconfig=$(mktemp "$qa/npm-user.XXXXXX") || exit 2
+npm_globalconfig=$(mktemp "$qa/npm-global.XXXXXX") || exit 2
+chmod 400 "$npm_userconfig" "$npm_globalconfig" || exit 2
 fixture_npm() (
   cd "$qa" || exit 2
   /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C \
-    "$node_runtime" "$npm_cli" --userconfig /dev/null --globalconfig /dev/null --prefix "$qa" "$@"
+    "$node_runtime" "$npm_cli" --userconfig "$npm_userconfig" --globalconfig "$npm_globalconfig" --prefix "$qa" "$@"
 )
 fixture_npm install --save-exact typescript@7.0.2 @types/node@26.6.11 bun-types@1.4.5 playwright-core@1.65.1
 unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX WORKSTREAM_FIXTURE_CA_DIR
@@ -796,50 +799,60 @@ LEDGER
     "$visual_run/legacy.md" > "$visual_run/digests.txt"
   printf '%s\n' "Driver and head: $candidate" "Base: $base" "Catalog: $catalog" > "$visual_run/revisions.txt"
 
-  WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" fixture_bun "$driver" "$playwright" \
-    "$visual_run/head-hub" --hub-visual "$visual_run/shared.input.json"
-  WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" fixture_bun "$driver" "$playwright" \
-    "$visual_run/head-hub-current" --hub-visual "$visual_run/current.input.json"
-  WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" fixture_bun "$driver" "$playwright" \
-    "$visual_run/head-legacy" --legacy-visual "$visual_run/shared.input.json"
-  if source_git cat-file -e "$base:$package/launch.sh" 2>/dev/null; then
-    source_git cat-file blob "$base:$package/launch.sh" > "$run/base-launch.sh"
-    test "$(source_git hash-object --no-filters "$run/base-launch.sh")" = "$(source_git rev-parse "$base:$package/launch.sh")"
-    base_root=$(mktemp -d "$run/visual-base-$catalog.XXXXXX")
-    /bin/bash -p "$run/base-launch.sh" --fixture "$base_root" install "$catalog" "$marketplace" "$base" "$runtime"
-    test "$(cat "$base_root/current")" = "$base"
-    /bin/bash -p "$base_root/launch.sh" --fixture "$base_root" exec --help >/dev/null
-    base_scripts="$base_root/versions/$base/scripts/workstream"
-    base_failed=0
-    capture_base() {
-      if ! source_git cat-file -e "$base:$package/$2" 2>/dev/null; then
-        printf '%s\n' "$1 absent at $base" >> "$visual_run/base-results.txt"
-      elif WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" fixture_bun "$driver" "$playwright" \
-          "$visual_run/base-$1" "$3" "$visual_run/shared.input.json"; then
-        printf '%s\n' "$1 captured at $base" >> "$visual_run/base-results.txt"
+  capture_failed=0
+  capture_screen() {
+    local side="$1" surface="$2" scripts="$3" mode="$4" input="$5" capture_status
+    if WORKSTREAM_INSTALLED_SCRIPTS="$scripts" fixture_bun "$driver" "$playwright" \
+        "$visual_run/$side-$surface" "$mode" "$input"; then
+      printf '%s\n' "$surface captured" >> "$visual_run/$side-results.txt"
+    else
+      capture_status=$?
+      if [ "$side" = base ] && [ "$capture_status" = 4 ]; then
+        printf '%s\n' "$surface incompatible at $base. See its captured driver finding." >> "$visual_run/base-results.txt"
       else
-        capture_status=$?
-        if [ "$capture_status" = 4 ]; then
-          printf '%s\n' "$1 incompatible at $base. See its captured driver finding." >> "$visual_run/base-results.txt"
-        else
-          printf '%s\n' "$1 failed at $base with exit $capture_status" >> "$visual_run/base-results.txt"
-          base_failed=1
-        fi
+        printf '%s\n' "$surface failed with exit $capture_status" >> "$visual_run/$side-results.txt"
+        capture_failed=1
       fi
-    }
-    capture_base hub hub-server.ts --hub-visual
-    capture_base legacy reader.ts --legacy-visual
-    test "$base_failed" = 0
-  else
-    for surface in hub legacy; do
-      case "$surface" in hub) entry=hub-server.ts ;; legacy) entry=reader.ts ;; esac
-      if source_git cat-file -e "$base:$package/$entry" 2>/dev/null; then
-        printf '%s\n' "$surface incompatible at $base. No sealed launcher." >> "$visual_run/base-results.txt"
-      else
-        printf '%s\n' "$surface absent at $base" >> "$visual_run/base-results.txt"
-      fi
-    done
+    fi
+  }
+  base_available() {
+    if source_git cat-file -e "$base:$package/$2" 2>/dev/null; then
+      printf '%s\n' "$1 present at $base" >> "$visual_run/base-results.txt"
+      return 0
+    fi
+    printf '%s\n' "$1 absent at $base" >> "$visual_run/base-results.txt"
+    return 1
+  }
+  base_hub=no
+  base_legacy=no
+  if base_available hub hub-server.ts; then base_hub=yes; fi
+  if base_available legacy reader.ts; then base_legacy=yes; fi
+
+  capture_screen head hub "$head_scripts" --hub-visual "$visual_run/shared.input.json"
+  capture_screen head hub-current "$head_scripts" --hub-visual "$visual_run/current.input.json"
+  capture_screen head legacy "$head_scripts" --legacy-visual "$visual_run/shared.input.json"
+
+  if [ "$base_hub" = yes ] || [ "$base_legacy" = yes ]; then
+    if ! source_git cat-file -e "$base:$package/launch.sh" 2>/dev/null; then
+      if [ "$base_hub" = yes ]; then printf '%s\n' "hub incompatible at $base. No sealed launcher." >> "$visual_run/base-results.txt"; fi
+      if [ "$base_legacy" = yes ]; then printf '%s\n' "legacy incompatible at $base. No sealed launcher." >> "$visual_run/base-results.txt"; fi
+    elif base_launcher=$(mktemp "$visual_run/base-launch.XXXXXX") &&
+        source_git cat-file blob "$base:$package/launch.sh" > "$base_launcher" &&
+        test "$(source_git hash-object --no-filters "$base_launcher")" = "$(source_git rev-parse "$base:$package/launch.sh")" &&
+        base_root=$(mktemp -d "$run/visual-base-$catalog.XXXXXX") &&
+        /bin/bash -p "$base_launcher" --fixture "$base_root" install "$catalog" "$marketplace" "$base" "$runtime" &&
+        test "$(cat "$base_root/current")" = "$base" &&
+        /bin/bash -p "$base_root/launch.sh" --fixture "$base_root" exec --help >/dev/null; then
+      base_scripts="$base_root/versions/$base/scripts/workstream"
+      if [ "$base_hub" = yes ]; then capture_screen base hub "$base_scripts" --hub-visual "$visual_run/shared.input.json"; fi
+      if [ "$base_legacy" = yes ]; then capture_screen base legacy "$base_scripts" --legacy-visual "$visual_run/shared.input.json"; fi
+    else
+      capture_status=$?
+      printf '%s\n' "Sealed base setup failed with exit $capture_status" >> "$visual_run/base-results.txt"
+      capture_failed=1
+    fi
   fi
+  test "$capture_failed" = 0
 )
 ```
 
@@ -849,9 +862,12 @@ report compares common states. The current-format head capture covers
 repository binding, observed GitHub state and choice-level channels. Record
 which of these states the base cannot represent. If a base has a private
 screen but cannot use the shared fixture contract, the driver returns 4
-and records the exact reason in its output directory. Each base surface
-is evaluated independently. Other nonzero outcomes fail the comparison. Capture all changed states at head and
-explain any state left uncaptured. Include a head capture where the question
+and records the exact reason in its output directory. `base-results.txt`
+records each base surface's availability before the browser runs. The head
+and base result files record the outcome of each attempted capture. An
+unexpected failure leaves the other captures running and makes the block
+exit nonzero. Capture all changed states at head and explain any state left
+uncaptured. Include a head capture where the question
 with the hidden character stays readable, the reply shows `U+200B`, and the
 affected actions are disabled. In the legacy verification, submit a
 reply from the valid question to the recording sender while the other
