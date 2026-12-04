@@ -522,7 +522,17 @@ Use the disposable issuer produced by the installed command to verify both
 browser trust setups. Check the installed CA's constraints and show that a
 valid leaf inside `workstream.localhost` succeeds. Matching leaves outside
 that DNS namespace and for IPv4 and IPv6 loopback identities must fail
-before HTTP. In both protected legacy modes,
+before HTTP.
+
+Run the browser driver's `--hub-tls-cutoff` mode with the same pinned
+browsers and an empty capture directory. It creates a short-lived issuer
+and uses disposable trust in each engine. Compare each browser's served
+leaf expiry with the issuer, then check that a new browser process refuses
+the same origin after expiry without receiving an HTTP response. The
+owner socket checks the current report and pairing independently of TLS.
+Keep the resulting `tls-cutoff.json` with the exact source SHA.
+
+In both protected legacy modes,
 verify that the replacement server on a retired port responds at its own
 trusted identity without receiving the reader's authorization. Then visit
 the retired hostname and require certificate refusal before HTTP.

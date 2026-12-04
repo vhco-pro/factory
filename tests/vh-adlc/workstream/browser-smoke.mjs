@@ -6,7 +6,7 @@ import { join } from "node:path";
 const [packageEntry, captures, mode, inputPath, ...extra] = Bun.argv.slice(2);
 if (!packageEntry || !captures) throw new Error("Pass a playwright-core entry point and capture directory");
 const visual = mode === "--hub-visual" || mode === "--legacy-visual";
-if (mode !== undefined && mode !== "--hub" && !visual) throw new Error("Unsupported browser verification mode: " + mode);
+if (mode !== undefined && !["--hub", "--hub-tls-cutoff"].includes(mode) && !visual) throw new Error("Unsupported browser verification mode: " + mode);
 if (extra.length || (!visual && inputPath)) throw new Error("Unexpected browser verification arguments");
 if (visual) {
   const { readVisualInput, visualJourney } = await import("./fixtures/visual.mjs");
@@ -15,6 +15,11 @@ if (visual) {
   process.exit(process.exitCode ?? 0);
 }
 const { chromium, firefox } = await import(packageEntry);
+if (mode === "--hub-tls-cutoff") {
+  const { hubTlsCutoff } = await import("./fixtures/tls-cutoff.mjs");
+  await hubTlsCutoff({ chromium, firefox }, captures);
+  process.exit(0);
+}
 if (mode === "--hub") {
   const { hubBrowserJourney } = await import("./fixtures/hub-browser.mjs");
   await hubBrowserJourney({ chromium, firefox }, captures);

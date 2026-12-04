@@ -34,7 +34,7 @@ nameConstraints=critical,permitted;DNS:.workstream.localhost,permitted;IP:127.0.
   await rm(config);
 }
 
-export async function makeFixture(clock) {
+export async function makeFixture(clock, createIssuer) {
   const directory = await mkdtemp(join(userInfo().homedir, ".vh-hub-browser-"));
   const clerk = process.env.WORKSTREAM_INSTALLED_SCRIPTS;
   const modules = clerk ? pathToFileURL(clerk + "/") : new URL("../../../../plugins/vh-adlc/scripts/workstream/", import.meta.url);
@@ -45,11 +45,11 @@ export async function makeFixture(clock) {
       override = spyOn(source, "macContinuousClock").mockImplementation(() => () => ({ ...clock }));
     }
     const { startHub } = await import(new URL("hub-server.ts", modules).href);
-    const chosenCA = process.env.WORKSTREAM_FIXTURE_CA_DIR;
+    const chosenCA = createIssuer ? undefined : process.env.WORKSTREAM_FIXTURE_CA_DIR;
     for (const name of ["issuer.pem", "issuer-key.pem"]) {
       if (chosenCA) await copyFile(join(chosenCA, name), join(directory, name));
     }
-    if (!chosenCA) await makeIssuer(directory);
+    if (!chosenCA) await (createIssuer ?? makeIssuer)(directory);
     const cert = join(directory, "issuer.pem");
     await chmod(cert, 0o600);
     await chmod(join(directory, "issuer-key.pem"), 0o600);
@@ -101,8 +101,8 @@ export function attachHubBrowser(launcher, { engine, fixture, hub, proxy, profil
   });
 }
 
-export async function browserProfile(engine, fixture, executable) {
-  const profile = join(fixture.directory, engine);
+export async function browserProfile(engine, fixture, executable, name = engine) {
+  const profile = join(fixture.directory, name);
   await mkdir(profile, { mode: 0o700 });
   if (fixture.externalTrust) return profile;
   if (engine === "chromium") {
