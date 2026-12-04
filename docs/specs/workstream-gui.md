@@ -1733,6 +1733,7 @@ None.
 | 2026-12-04 | R-98 | spec | `1a2e5bf6410ab6b82bbf48526a064ad845c7d245` | gpt-6.2-sol | procedural | 2 blocking, 4 should-fix, 0 nit |
 | 2026-12-04 | R-99 | spec | `c34cf712526140a9f048820bfa4b45634100c084` | gpt-6.2-sol | procedural | 2 blocking, 5 should-fix, 0 nit |
 | 2026-12-04 | R-100 | spec | `5aa5fa5d8df6c284d8cc4a171b900e52a61edf16` | gpt-6.2-sol | procedural | 1 blocking, 6 should-fix, 0 nit |
+| 2026-12-04 | R-101 | spec | `b12fe062599cda74b47b0bea1eeb17553d54a102` | gpt-6.2-sol | procedural | 1 blocking, 6 should-fix, 1 nit |
 
 ### R-1
 
@@ -8874,6 +8875,64 @@ SEVERITY: should-fix
 WHERE: Context > Owner summary > issuer renewal. Design > Browser and owner API > interrupted issuer renewal. Acceptance Criteria > AC-05 and AC-08. Test Plan > AC-05 > stopped renewal recovery. Tasks > T101, T109, T110 and T95. Workstream README > Renew the issuer for an existing store.
 EVIDENCE: `docs/specs/workstream-gui.md:285-294` allows an interrupted promotion to leave a mismatched active pair and permits resumption only with one matching operation record and a complete staged pair. The guide at `plugins/vh-adlc/scripts/workstream/README.md:265-281` only directs the owner to rerun `--renew`. The proof says to restore a verified pair, but neither procedure defines how to restore the retained previous pair when staging cannot be resumed. The hub remains unable to serve the preserved report and receipts in that case.
 PROPOSAL: Define a protected recovery procedure for restoring the retained pair when staged renewal cannot resume. Rehearse that recovery in the same populated store and verify the original report and receipt.
+
+### R-101
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Context > Owner summary > private ledger access. Scope > trusted HTTPS and older ledger reader. Design > Browser and owner API > per-run origin. Design > Preparation and publishing > protected legacy reader. Acceptance Criteria > AC-03 and AC-05. Test Plan > AC-03 and AC-05. Tasks > T90, T98 and T95. Workstream README > Read the live Mac workstream and Open a chat or send a reply.
+EVIDENCE: `reader.ts:168-189` serves the legacy browser over plaintext loopback HTTP with Basic authentication. The revised private-read path protects the executable and GitHub token file, but leaves that browser origin unchanged. AC-05 checks a retired hub origin only. After the reader stops, an unrelated listener on the reused port can answer at the same origin, where the browser may still send the reader credential. It can also impersonate the private reader and its confirmation screen. [RFC 7617, Reusing Credentials](https://www.rfc-editor.org/rfc/rfc7617.html#section-2.2)
+PROPOSAL: Require a server-authenticated per-run browser origin for every credentialed legacy launch. Verify both private read-only and send-enabled modes in Chromium and Firefox, including that a replacement listener receives no authenticated request after shutdown.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > exact protected candidate. Design > Runtime, trust and installation > verification provenance. Test Plan > AC-05 and installed dashboard verification > original inputs and controlled environment. Tasks > T17, T104, T105 and T95. Workstream README > Verify the installed private dashboard.
+EVIDENCE: The guide revised after R-100 F-02 adds an archive check. It still runs the aggregate from the live checkout after checking porcelain status and tracked blob hashes (`workstream/README.md:405-424`). In a scratch reproduction with Bun 1.4.5, the same controlled invocation failed to resolve an import without an ignored `tsconfig.json` and resolved it with that file present. Porcelain remained empty and both tracked files matched their commit blobs. The aggregate can therefore run with module resolution that the recorded candidate never contained.
+PROPOSAL: Run the aggregate and its checked-in inputs from a verified snapshot whose inventory excludes ignored checkout files. Add an ignored TypeScript configuration as a negative control alongside the existing Bun configuration and archive controls.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > protected private reads. Scope > older ledger reader. Design > Preparation and publishing > credentialed launch. Acceptance Criteria > AC-05. Test Plan > AC-05. Tasks > T98 and T95. Workstream README > Read the live Mac workstream.
+EVIDENCE: The guide revised after R-100 F-01 tells readers to use `exec serve --github-token-file` and says the checkout CLI refuses `VH_ADLC_WORKSTREAM_TOKEN` (`workstream/README.md:889-905`). At this target, `launch.sh:258` refuses `exec serve`, while `cli.ts:169-172` still reads the inherited token. T98 lists both changes as pending. The guide presents a protection the checkout does not yet enforce.
+PROPOSAL: Mark the private-read procedure as requiring a payload that implements the protected route and tie its availability to T98. Keep the published instructions aligned with the actual credential behavior at each supported revision.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > issuer renewal. Design > Browser and owner API > leaf expiry and interrupted issuer recovery. Acceptance Criteria > AC-05 and AC-08. Test Plan > AC-05 > stopped renewal recovery. Tasks > T101, T109, T110 and T95. Workstream README > Configure trusted HTTPS and start the hub and Renew the issuer for an existing store.
+EVIDENCE: The revision following R-100 F-07 restores a previous issuer pair when renewal staging cannot resume. The guide directs the owner to establish trust and restart after restoration (`workstream/README.md:274-292`). The retained issuer can already have expired when renewal was attempted. Matching keys and digests can restore that pair, but the leaf validity rule at `docs/specs/workstream-gui.md:269-278` prevents it from serving. The recovery proof assumes the restored pair can serve immediately.
+PROPOSAL: State how to finish recovery when the verified previous issuer has expired. Rehearse restoring that pair, completing renewal in the same store and reading back the original report and receipt with the renewed issuer.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > hidden-character replies. Design > Preparation and publishing > legacy confirmation and code-point display. Acceptance Criteria > AC-03. Test Plan > AC-03 and fixed-commit legacy visual evidence. Tasks > T90, T104, T105 and T95. Workstream README > Capture the candidate and a compatible base.
+EVIDENCE: The revised fixed legacy fixture contains valid ASCII replies and a malformed empty destination (`workstream/README.md:660-688`). It cannot produce the distinct `U+XXXX` explanation required for a representable reply containing an invisible or direction-changing character (`docs/specs/workstream-gui.md:746-757`). The AC-03 behavior check asks for that explanation, but the fixed capture procedure can finish without showing it. The pinned `conventions/frontend-testing.md:190-198` calls for an after image of each changed state.
+PROPOSAL: Add a fixed legacy input that produces the code-point explanation, and require a head capture with the original question readable and its affected actions disabled.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Runtime, trust and installation > TypeScript verification. Test Plan > installed dashboard verification. Tasks > T17, T104, T105 and T95.
+EVIDENCE: The first open task, T17, changes the aggregate verifier and guide. T104 comes later and requires failing checks before changing those files (`docs/specs/workstream-gui.md:1351,1605-1611`). T105 also requires a solution and referenced TypeScript projects without naming their configuration files. The pinned `conventions/feature-documents.md:135-147` requires dependency order, failing tests first and the files each task touches.
+PROPOSAL: Put the failing verification checks before any remaining verifier changes and keep T17 as a verification step where its earlier work already exists. Name the TypeScript solution and project configuration files in the implementation task.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Runtime, trust and installation > exact-commit bootstrap. Test Plan > AC-05 and installed dashboard verification > clean checkout and owned cleanup. Tasks > T17 and T95. Workstream README > Install from a selected marketplace commit and Open a seeded private dashboard.
+EVIDENCE: The bootstrap at `workstream/README.md:51-64` creates `.dashboard-launch.*` inside the protected marketplace checkout and leaves it there on success or refusal. The verifier then requires an empty porcelain status (`workstream/README.md:405-409`). Reusing an otherwise clean clone after the ordinary install can therefore block verification and leave another bootstrap copy on every retry.
+PROPOSAL: Extract the bootstrap to a protected disposable directory outside the checkout and clean that invocation's copy on success or failure. Verify that ordinary installation leaves the source checkout clean.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: nit
+WHERE: Context > Owner summary > native actions. Design > Preparation and publishing > legacy navigation. Design > Dashboard and native links > glossary. Acceptance Criteria > AC-03. Test Plan > AC-03. Workstream README > Private Mac dashboard and Open a chat or send a reply.
+EVIDENCE: The glossary defines **Open chat** as the exact paired Codex action (`docs/specs/workstream-gui.md:1054`). The protected legacy reader uses the same label for Claude navigation (`docs/specs/workstream-gui.md:855-861`). Both surfaces appear in AC-03 and its proof.
+PROPOSAL: Qualify the glossary entry by surface so the same label has a clear destination in each reader.
 
 ## Sources
 
