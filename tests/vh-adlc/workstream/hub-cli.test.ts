@@ -19,7 +19,7 @@ const prepared = JSON.stringify({ schemaVersion: 1, command: "prepare", status: 
 } }) + "\n";
 
 const pty = String.raw`
-import errno, json, os, pty, select, sys, tempfile, time
+import errno, fcntl, json, os, pty, select, struct, sys, tempfile, termios, time
 data = json.load(sys.stdin)
 with tempfile.TemporaryFile() as document, tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
     document.write(data["input"].encode("utf-8"))
@@ -35,6 +35,7 @@ with tempfile.TemporaryFile() as document, tempfile.TemporaryFile() as stdout, t
     output = b""
     secret_sent = False
     confirmation_sent = False
+    resized = False
     try:
         while time.monotonic() < limit and select.select([tty], [], [], max(0, limit - time.monotonic()))[0]:
             try:
@@ -49,6 +50,9 @@ with tempfile.TemporaryFile() as document, tempfile.TemporaryFile() as stdout, t
                 os.write(tty, data["secret"].encode() + b"\n")
                 secret_sent = True
             if b"[yes/no] " in output and not confirmation_sent:
+                if data["resize"]:
+                    fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 100, 0, 0))
+                    resized = struct.unpack("HHHH", fcntl.ioctl(tty, termios.TIOCGWINSZ, bytes(8)))[:2] == (40, 100)
                 os.write(tty, (data["answer"] + "\n").encode())
                 confirmation_sent = True
         else:
@@ -59,15 +63,15 @@ with tempfile.TemporaryFile() as document, tempfile.TemporaryFile() as stdout, t
     stdout.seek(0)
     stderr.seek(0)
     print(json.dumps({"terminal": output.decode("utf-8"), "stdout": stdout.read().decode("utf-8"),
-        "stderr": stderr.read().decode("utf-8"), "exitCode": os.waitstatus_to_exitcode(code)}))
+        "stderr": stderr.read().decode("utf-8"), "exitCode": os.waitstatus_to_exitcode(code), "resized": resized}))
 `;
 
 type Behavior = (action: string, input: Record<string, unknown>, socket: string) => Response | undefined | Promise<Response | undefined>;
 
 async function fixture(use: (f: {
   socket: string;
-  tty: (command: string, args?: string[], answer?: string, budgetMs?: number, input?: string) => Promise<{
-    terminal: string; stdout: string; stderr: string; exitCode: number;
+  tty: (command: string, args?: string[], answer?: string, budgetMs?: number, input?: string, resize?: boolean) => Promise<{
+    terminal: string; stdout: string; stderr: string; exitCode: number; resized: boolean;
     records: Record<string, unknown>[]; leaked: boolean;
   }>;
   requests: { action: string; input: Record<string, unknown> }[];
@@ -96,11 +100,11 @@ async function fixture(use: (f: {
     }
   } });
   try {
-    await use({ socket, requests, tty: async (command, args = [], answer = "yes", budgetMs = 5_000, input = prepared) => {
+    await use({ socket, requests, tty: async (command, args = [], answer = "yes", budgetMs = 5_000, input = prepared, resize = false) => {
       const code = `import { runOwner } from ${JSON.stringify(publisher)};
         await runOwner(Bun.argv[1], Bun.argv.slice(2), { socket: ${JSON.stringify(socket)}, budgetMs: ${budgetMs} });`;
       const child = Bun.spawn(["/usr/bin/python3", "-c", pty, ...bunChild("-e", code, command, ...scope, ...args)], {
-        stdin: new Blob([JSON.stringify({ input: command === "publish" ? input : "", secret, answer })]),
+        stdin: new Blob([JSON.stringify({ input: command === "publish" ? input : "", secret, answer, resize })]),
         stdout: "pipe", stderr: "pipe",
       });
       const [stdout, stderr, status] = await Promise.all([
@@ -282,10 +286,10 @@ macTest("owner CLI reports an invalid reply field before credentials, preview or
   const refusal = { schemaVersion: 1, command: "publish", status: "refused", reason: "invalid_report" };
   await fixture(async ({ tty, requests }) => {
     const outputs = [];
-    for (const input of [JSON.stringify(body), '{"report":"' + privateValue]) {
+    for (const [input, field] of [[JSON.stringify(body), ", questions.0.options.0.reply"], ['{"report":"' + privateValue, ""]]) {
       const result = await tty("publish", [], "yes", 5000, input);
       expect(result.exitCode).toBe(2);
-      expect(result.terminal).toBe("");
+      expect(result.terminal.replaceAll("\r", "")).toBe(`FAIL Publish refused (invalid_report${field})\n`);
       expect(result.stderr).toBe("");
       expect(result.stdout).not.toContain(privateValue);
       outputs.push(result.stdout);
@@ -352,6 +356,61 @@ macTest("PTY approval publishes only the exact previewed bytes and flushes versi
     expect(requests.find(({ action }) => action === "publish")?.input.prepared).toBe(prepared);
   });
 });
+
+const publicationOutcomes = [
+  ["cancelled", "SKIP", "∅", 2],
+  ["committed", "OK", "✓", 0],
+  ["refused", "FAIL", "✗", 2],
+  ["uncertain", ">", "›", 3],
+] as const;
+
+for (const unicode of [false, true]) {
+  macTest.each(publicationOutcomes)(`publish %s prints one ${unicode ? "Unicode" : "ASCII"} outcome with redirected streams`,
+    async (outcome, asciiMark, unicodeMark, exitCode) => {
+      await fixture(async ({ tty, requests }) => {
+        const result = await tty("publish", unicode ? ["--unicode"] : [], outcome === "cancelled" ? "no" : "yes",
+          5_000, prepared, true);
+        expect(result.resized).toBeTrue();
+        expect(result.exitCode).toBe(exitCode);
+        expect(result.leaked).toBeFalse();
+        expect(result.stderr).toBe("");
+        expect(result.terminal).not.toMatch(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/);
+        const labels = result.terminal.replaceAll("\r", "").split("\n")
+          .filter((line) => /^(?:SKIP|OK|FAIL|>|∅|✓|✗|›) Publish /.test(line));
+        const label = `${unicode ? unicodeMark : asciiMark} Publish ${outcome}`;
+        expect(labels).toEqual([expect.stringMatching(new RegExp(`^${label}(?:\\b|$)`))]);
+
+        const envelope = { schemaVersion: 1, command: "publish" };
+        const submitted = requests.find(({ action }) => action === "publish");
+        const eventId = submitted?.input.eventId;
+        let expected: Record<string, unknown>[];
+        if (outcome === "cancelled") {
+          expect(submitted).toBeUndefined();
+          expected = [{ ...envelope, status: "refused", reason: "operator_cancelled" }];
+        } else {
+          expect(typeof eventId).toBe("string");
+          expect(submitted!.input.prepared).toBe(prepared);
+          const attempt = { ...envelope, status: "attempt", ...ids, eventId };
+          if (outcome === "committed") {
+            expect(labels[0]).toContain("revision 2");
+            expected = [attempt, { ...envelope, status: "committed", ...ids, eventId, revision: 2, committedAt: observedAt }];
+          } else if (outcome === "refused") {
+            expect(labels[0]).toContain("conflict");
+            expected = [attempt, { ...envelope, status: "refused", ...ids, eventId, reason: "conflict" }];
+          } else {
+            expect(result.terminal).toContain(
+              `hub receipt --workspace local --workstream mac --store ${ids.storeId} --grant ${ids.grantId} --event ${eventId}`);
+            expected = [attempt, { ...envelope, status: "unconfirmed", ...ids, eventId }];
+          }
+        }
+        expect(result.stdout).toBe(expected.map((record) => JSON.stringify(record) + "\n").join(""));
+      }, (action, input) => {
+        if (action !== "publish") return;
+        if (outcome === "refused") return Response.json({ reason: "conflict" }, { status: 409 });
+        if (outcome === "uncertain") return Response.json({ ...ids, eventId: input.eventId, revision: 2 });
+      });
+    });
+}
 
 macTest("cancelled confirmation never sends, receipts preserve absence and stale pairing fails", async () => {
   await fixture(async ({ tty, requests }) => {

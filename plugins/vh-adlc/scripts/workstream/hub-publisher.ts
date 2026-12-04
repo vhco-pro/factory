@@ -136,6 +136,22 @@ function safeJson(value: unknown) {
 
 function output(terminal: number, text: string) { writeAll(terminal, text + "\n"); }
 
+const publicationMarks = {
+  cancelled: ["SKIP", "∅"], committed: ["OK", "✓"], refused: ["FAIL", "✗"], uncertain: [">", "›"],
+} as const;
+
+function publicationOutcome(terminal: number | undefined, unicode: boolean, outcome: keyof typeof publicationMarks,
+    detail = "", followup = "") {
+  let display = terminal;
+  try {
+    display ??= openSync("/dev/tty", "r+");
+    const mark = publicationMarks[outcome][unicode ? 1 : 0];
+    output(display, `${mark} Publish ${outcome}${detail}${followup}`);
+  } catch {
+    // Presentation does not change an already recorded result if the terminal is gone.
+  } finally { if (terminal === undefined && display !== undefined) closeSync(display); }
+}
+
 async function preparedFromStdin() {
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   let size = 0;
@@ -175,12 +191,17 @@ export async function runOwner(command: OwnerCommand, args: string[], fixture?: 
   let terminal: number | undefined;
   let sentIds: { storeId: string; grantId: string; eventId: string } | undefined;
   let recoveryIds: Reply | undefined;
+  let unicode = false;
+  let publicationLookup: string | undefined;
   try {
     const { values } = parseArgs({ args, options: {
       workspace: { type: "string" }, workstream: { type: "string" }, store: { type: "string" },
       grant: { type: "string" }, event: { type: "string" }, "age-ms": { type: "string" },
       question: { type: "string" }, provider: { type: "string" }, url: { type: "string" }, "request-id": { type: "string" },
+      unicode: { type: "boolean" },
     } });
+    if (values.unicode && command !== "publish") throw new Refused("invalid_report");
+    unicode = values.unicode ?? false;
     const workspaceId = requiredId(values, "workspace", "scope_mismatch");
     const workstreamId = requiredId(values, "workstream", "scope_mismatch");
     const scope = scopedPath({ workspaceId, workstreamId });
@@ -303,9 +324,12 @@ export async function runOwner(command: OwnerCommand, args: string[], fixture?: 
       const ids = { storeId, grantId, eventId };
       emit(command, "attempt", ids);
       sentIds = ids;
+      publicationLookup = `hub receipt --workspace ${workspaceId} --workstream ${workstreamId}` +
+        ` --store ${storeId} --grant ${grantId} --event ${eventId}`;
       try {
-        const receipt = await call("publish", "POST", { ...target, attemptId, eventId, prepared: staged.input });
-        emit(command, "committed", committed(receipt, ids));
+        const receipt = committed(await call("publish", "POST", { ...target, attemptId, eventId, prepared: staged.input }), ids);
+        emit(command, "committed", receipt);
+        publicationOutcome(terminal, unicode, "committed", ` (revision ${receipt.revision})`);
       } catch (error) {
         if (error instanceof Refused) {
           if (error.possibleSend) throw new Uncertain();
@@ -351,11 +375,19 @@ export async function runOwner(command: OwnerCommand, args: string[], fixture?: 
     if (error instanceof Uncertain && (sentIds || recoveryIds)) {
       emit(command, "unconfirmed", sentIds ?? recoveryIds);
       process.exitCode = 3;
+      if (command === "publish" && publicationLookup) {
+        publicationOutcome(terminal, unicode, "uncertain", "", `\nCheck the original receipt before retrying.\n${publicationLookup}`);
+      }
     } else {
       const field = error instanceof Refused || error instanceof ReportFieldError ? error.field : undefined;
-      emit(command, "refused", { ...sentIds, reason: error instanceof Refused ? error.reason : "invalid_report",
-        ...(isReportFieldPath(field) ? { field } : {}) });
+      const safeField = isReportFieldPath(field) ? field : undefined;
+      const reason = error instanceof Refused ? error.reason : "invalid_report";
+      emit(command, "refused", { ...sentIds, reason, ...(safeField ? { field: safeField } : {}) });
       process.exitCode = 2;
+      if (command === "publish") {
+        if (reason === "operator_cancelled") publicationOutcome(terminal, unicode, "cancelled");
+        else publicationOutcome(terminal, unicode, "refused", ` (${reason}${safeField ? `, ${safeField}` : ""})`);
+      }
     }
   } finally { if (terminal !== undefined) closeSync(terminal); }
 }

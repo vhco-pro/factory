@@ -25,7 +25,8 @@ const usage = `Usage:
   launch.sh exec hub issuer --store NAME --init|--renew|--restore-previous
   bun cli.ts hub copy --config FILE --bundle DIRECTORY --to FILE [--sha256 DIGEST]
   bun cli.ts hub serve --workspace ID --workstream ID --source LABEL --store NAME [--repository URL]
-  bun cli.ts hub activate|withdraw|publish --workspace ID --workstream ID [--age-ms MS]
+  bun cli.ts hub activate|withdraw --workspace ID --workstream ID [--age-ms MS]
+  bun cli.ts hub publish --workspace ID --workstream ID [--unicode]
   bun cli.ts hub receipt --workspace ID --workstream ID --store ID --grant ID --event ID
   bun cli.ts hub pair --workspace ID --workstream ID --question ID --url URL [--provider claude|codex]
   bun cli.ts hub unpair --workspace ID --workstream ID --question ID
