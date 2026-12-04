@@ -1767,6 +1767,7 @@ None.
 | 2026-12-04 | R-99 | spec | `c34cf712526140a9f048820bfa4b45634100c084` | gpt-6.2-sol | procedural | 2 blocking, 5 should-fix, 0 nit |
 | 2026-12-04 | R-100 | spec | `5aa5fa5d8df6c284d8cc4a171b900e52a61edf16` | gpt-6.2-sol | procedural | 1 blocking, 6 should-fix, 0 nit |
 | 2026-12-04 | R-101 | spec | `b12fe062599cda74b47b0bea1eeb17553d54a102` | gpt-6.2-sol | procedural | 1 blocking, 6 should-fix, 1 nit |
+| 2026-12-04 | R-102 | spec | `24d1573ba6c3e6237ae3a6d703bd28edf18e183f` | gpt-6.2-sol | procedural | 0 blocking, 8 should-fix, 0 nit |
 
 ### R-1
 
@@ -8966,6 +8967,64 @@ SEVERITY: nit
 WHERE: Context > Owner summary > native actions. Design > Preparation and publishing > legacy navigation. Design > Dashboard and native links > glossary. Acceptance Criteria > AC-03. Test Plan > AC-03. Workstream README > Private Mac dashboard and Open a chat or send a reply.
 EVIDENCE: The glossary defines **Open chat** as the exact paired Codex action (`docs/specs/workstream-gui.md:1054`). The protected legacy reader uses the same label for Claude navigation (`docs/specs/workstream-gui.md:855-861`). Both surfaces appear in AC-03 and its proof.
 PROPOSAL: Qualify the glossary entry by surface so the same label has a clear destination in each reader.
+
+### R-102
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > preserve the preceding store and installed version. Design > Runtime, trust and installation > protected legacy upgrade and rollback. Design > Browser and owner API > rollback. Test Plan > AC-05 and AC-08. Tasks > T98, T103 and T95. Workstream README > Install from a selected marketplace commit.
+EVIDENCE: `docs/specs/workstream-gui.md:221-229` keeps running processes bound to their launch payload and says the protected sender stays unavailable while the older payload is selected. The rollback steps at lines 388-390 and `workstream/README.md:86-90` stop only the hub. An already running protected reader could retain its browser session and send route after rollback. AC-08 checks a fresh `exec serve` and leaves that running reader untested.
+PROPOSAL: Require the protected reader to stop and its in-flight sends to settle or remain recorded as uncertain before rollback. Verify that rollback leaves the former reader origin unable to send and preserves its reservations.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > dedicated issuer. Design > Browser and owner API > issuer setup, renewal and restoration. Design > Preparation and publishing > protected legacy HTTPS. Test Plan > AC-05 and installed dashboard verification > issuer trust. Tasks > T109, T110 and T95. Workstream README > Configure trusted HTTPS and start the hub and Renew the issuer for an existing store.
+EVIDENCE: `workstream/README.md:101-105` directs the owner to trust a CA constrained to `.workstream.localhost`. The proof checks a correctly named leaf, renewal and fingerprint continuity. An unconstrained CA can pass those checks. The existing browser fixture generates a constrained CA independently of the installed issuer command at `fixtures/private-hub.mjs:17-43`, so its successful handshake cannot establish the installed command's output.
+PROPOSAL: Inspect the certificates produced by installed initialization and renewal for the required constraints. Using only a disposable issuer, verify that each supported trust setup accepts an in-namespace leaf and rejects a matching leaf for an out-of-namespace name.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > exact protected candidate. Design > Runtime, trust and installation > original Git objects and verification inputs. Test Plan > AC-05 and installed dashboard verification > verified checkout. Tasks > T104, T105 and T95. Workstream README > Install from a selected marketplace commit, Verify the installed private dashboard, Verify both exact catalog installs and Capture the candidate and a compatible base.
+EVIDENCE: The revised detached snapshot procedure at `workstream/README.md:415-441` disables replacement objects and checkout hooks, but inherits Git environment and configuration before checking bytes. In two disposable repositories, `/usr/bin/git --no-replace-objects -C "$protected" rev-parse --absolute-git-dir` reported the unrelated repository when `GIT_DIR` was inherited. The same setup can misdirect the documented checkout and inventory commands. The later `fixture_bun` environment does not cover those calls.
+PROPOSAL: Run repository discovery, snapshot checkout and archive reads with an explicit Git directory or a cleared and controlled Git environment and configuration. Verify that an unrelated inherited Git directory or index is ignored and that the source checkout remains unchanged.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Frontmatter > covers. Design > Runtime, trust and installation > archive provenance. Test Plan > AC-05 and installed dashboard verification > archive transformation. Tasks > T104, T105 and T95. Workstream README > Verify the installed private dashboard and Verify both exact catalog installs.
+EVIDENCE: The `covers` list omits the root `.gitattributes` even though `docs/specs/workstream-gui.md:190-196,1294-1304` makes archive transformations part of installation and verification. In a disposable Git repository, changing only the root `.gitattributes` to mark a package asset `export-ignore` removed the asset from `git archive HEAD plugins/vh-adlc`. The package files themselves did not change.
+PROPOSAL: Include root archive attributes in feature coverage so an archive-affecting change triggers a fresh review.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > approval token issuance and eligibility refusal. Acceptance Criteria > AC-03. Test Plan > AC-03 and fixed-commit legacy visual evidence. Tasks > T90, T99, T104, T105 and T95. Workstream README > Capture the candidate and a compatible base and Open a chat or send a reply.
+EVIDENCE: `docs/specs/workstream-gui.md:746-769,771-787` withholds approval tokens for blocked questions and returns 422 for a missing or malformed token before checking source eligibility. The malformed-choice proof at line 1194 asks for a direct submission for choice A in the blocked view and expects a question-specific 409. It does not say where that request gets a well-formed token.
+PROPOSAL: Capture A's token from the same reader while the question is eligible. Make B malformed, submit the retained token, and require the specific eligibility refusal and zero sender calls. Keep the missing-token 422 as a separate assertion.
+
+FINDING: F-06
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Context > Owner summary > prior send attempts. Design > Preparation and publishing > definite rejection and durable holds. Acceptance Criteria > AC-03. Test Plan > AC-03. Tasks > T90, T98 and T99. Workstream README > Open a chat or send a reply.
+EVIDENCE: `docs/specs/workstream-gui.md:815-838` keeps the scope hold after uncertain delivery and releases it after a definite rejection. It leaves the distinction to the sender. The current adapter treats any matching Claude JSON response with `ok: false` as rejected and removes the reservation at `replies.ts:49-55,79-84`. The provider documents a general failure result. The proof covers interrupted acknowledgement and uncertain receipts, but does not check which provider failures establish that the reply was never queued. [Claude cloud-session follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli)
+PROPOSAL: Define the evidence the adapter needs before releasing a hold after a provider failure. Test a definite pre-queue rejection alongside a failure with unknown delivery, and require the latter to block another send after restart.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > protected legacy HTTPS origin. Acceptance Criteria > AC-05. Test Plan > AC-05 > retired legacy reader origin. Tasks > T72, T98, T103 and T95.
+EVIDENCE: The legacy replacement-listener proof at `docs/specs/workstream-gui.md:1196` requires zero HTTP requests at the retired origin. It can pass when the browser never reaches the replacement port. T72 already distinguishes that failure from certificate rejection on the hub by requiring the same listener to succeed with a trusted IP identity.
+PROPOSAL: Reuse that positive control for both protected legacy modes in Chromium and Firefox. Show that the replacement listener responds at its valid identity, then require a certificate failure and zero HTTP requests when the browser visits the retired hostname.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > native actions. Design > Preparation and publishing > legacy navigation. Design > Dashboard and native links > glossary and Claude conversation check. Acceptance Criteria > AC-03. Test Plan > AC-03. Tasks > T90, T100 and T106. Workstream README > Private Mac dashboard, Pair a question and Open a chat or send a reply.
+EVIDENCE: The private hub explicitly tells the owner to check the active Claude conversation. The older reader accepts a local Remote Control URL through `--chat-link`, but `workstream/README.md:965-989` tells the reader to answer in the session that **Open chat** opens without the same check. Claude documents that a Remote Control connection can stay open after `/resume` and route new messages to the newly active conversation. That behavior follows the connection regardless of which reader opened it. [Claude Remote Control conversation switching](https://code.claude.com/docs/en/remote-control#what-connected-devices-see)
+PROPOSAL: Carry the active-conversation instruction into the legacy Remote Control navigation flow and its guide. Verify that owners see it before replying and can still use the recorded answer channel if they cannot confirm the active conversation.
 
 ## Sources
 
