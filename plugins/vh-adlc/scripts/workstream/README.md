@@ -395,7 +395,20 @@ export WORKSTREAM_VERIFY_TYPES="$qa/node_modules/@types"
 export WORKSTREAM_VERIFY_BUN_DECLARATION="$qa/node_modules/bun-types/index.d.ts"
 export PLAYWRIGHT_BROWSERS_PATH="$qa/browsers"
 node "$qa/node_modules/playwright-core/cli.js" install --no-shell chromium firefox
-GIT_NO_REPLACE_OBJECTS=1 "$runtime" tests/vh-adlc/workstream/verify.ts "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
+fixture_config=$(mktemp "$qa/verification-bunfig.XXXXXX")
+printf '[install]\nauto = "disable"\n' > "$fixture_config"
+chmod 400 "$fixture_config"
+fixture_bun() (
+  cd "$qa" || exit 2
+  /usr/bin/env -i HOME="$HOME" PATH=/opt/homebrew/bin:/usr/bin:/bin LC_ALL=C \
+    GIT_NO_REPLACE_OBJECTS=1 PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
+    WORKSTREAM_VERIFY_TSC="$WORKSTREAM_VERIFY_TSC" WORKSTREAM_VERIFY_TYPES="$WORKSTREAM_VERIFY_TYPES" \
+    WORKSTREAM_VERIFY_BUN_DECLARATION="$WORKSTREAM_VERIFY_BUN_DECLARATION" \
+    WORKSTREAM_VERIFY_BUN_CONFIG="$fixture_config" \
+    WORKSTREAM_INSTALLED_SCRIPTS="${WORKSTREAM_INSTALLED_SCRIPTS:-}" \
+    "$runtime" --config="$fixture_config" --no-env-file --no-install "$@"
+)
+fixture_bun "$PWD/tests/vh-adlc/workstream/verify.ts" "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
 ```
 
 The aggregate verifier snapshots the checked-in candidate through both
@@ -425,7 +438,9 @@ contrast, overflow, empty states and reduced motion where applicable.
 #### Verify both exact catalog installs
 
 Stay in the same disposable verification account and protected exact-candidate
-checkout. Use the same verified `runtime` and dependencies. Keep the synthetic
+checkout. Keep the `fixture_bun` function, its trusted configuration and the
+same verified runtime and dependencies. Use it for every acceptance driver
+and build so local Bun settings cannot add preloads. Keep the synthetic
 aggregate result separate. This rehearsal extracts its browser driver from
 the genuine Git commit and records each catalog separately. Use both pinned
 Playwright browser builds with no executable overrides and no skipped
@@ -457,16 +472,16 @@ outside this rehearsal.
   /usr/bin/tar -xf "$run/driver.tar" -C "$run/driver"
   source_git ls-tree -r --full-tree "$candidate" -- tests/vh-adlc/workstream > "$run/driver-files.txt"
   test -s "$run/driver-files.txt"
-  while read -r mode type expected path; do
+  while read -r mode type expected driver_path; do
     case "$mode:$type" in 100644:blob|100755:blob) ;; *) exit 2 ;; esac
-    test -f "$run/driver/$path"
-    test ! -L "$run/driver/$path"
-    test "$(source_git hash-object --no-filters "$run/driver/$path")" = "$expected"
+    test -f "$run/driver/$driver_path"
+    test ! -L "$run/driver/$driver_path"
+    test "$(source_git hash-object --no-filters "$run/driver/$driver_path")" = "$expected"
   done < "$run/driver-files.txt"
   package=plugins/vh-adlc/scripts/workstream
   source_git cat-file blob "$candidate:$package/launch.sh" > "$run/launcher.sh"
   test "$(source_git hash-object --no-filters "$run/launcher.sh")" = "$(source_git rev-parse "$candidate:$package/launch.sh")"
-  "$runtime" -e '
+  fixture_bun -e '
     console.log(JSON.stringify({
       schemaVersion: 1, workspaceId: "local", workstreamId: "mac",
       source: "Mac workstream", observedAt: new Date().toISOString(),
@@ -489,12 +504,12 @@ outside this rehearsal.
     /bin/bash -p "$root/launch.sh" --fixture "$root" exec --help
     /bin/bash -p "$root/launch.sh" --fixture "$root" exec hub prepare < "$qa/seed.json" > "$captures/prepared.jsonl"
     selected="$root/versions/$candidate/scripts/workstream"
-    "$runtime" build "$selected/cli.ts" --target=bun --outfile "$captures/cli-bundle.js"
-    "$runtime" build "$selected/dashboard.ts" --target=browser --outfile "$captures/dashboard-bundle.js"
-    WORKSTREAM_INSTALLED_SCRIPTS="$selected" "$runtime" "$run/driver/tests/vh-adlc/workstream/browser-smoke.mjs" \
+    fixture_bun build "$selected/cli.ts" --target=bun --outfile "$captures/cli-bundle.js"
+    fixture_bun build "$selected/dashboard.ts" --target=browser --outfile "$captures/dashboard-bundle.js"
+    WORKSTREAM_INSTALLED_SCRIPTS="$selected" fixture_bun "$run/driver/tests/vh-adlc/workstream/browser-smoke.mjs" \
       "$qa/node_modules/playwright-core/index.mjs" "$captures" --hub
     test -s "$captures/tls-trust.json"
-    "$runtime" -e '
+    fixture_bun -e '
       const results = await Bun.file(process.argv[1]).json();
       for (const engine of ["chromium", "firefox"]) {
         const record = results[engine];
@@ -504,7 +519,7 @@ outside this rehearsal.
     ' "$captures/tls-trust.json"
     for engine in chromium firefox; do
       test -s "$captures/$engine-populated.png"
-      executable=$("$runtime" -e '
+      executable=$(fixture_bun -e '
         const { pathToFileURL } = await import("node:url");
         const playwright = await import(pathToFileURL(process.argv[1]).href);
         process.stdout.write(playwright[process.argv[2]].executablePath());
@@ -557,8 +572,10 @@ Use the already verified `base` SHA from the protected source.
 Record the candidate driver SHA, its archive digest, both app SHAs, the
 catalog, browser build, viewport, theme and the input digests.
 
-This comparison uses the `--hub-visual` driver from the verification tasks
-in the spec. The catalog exercise already generated `$qa/seed.json`. Build
+This comparison uses `--hub-visual` and `--legacy-visual` from the verification
+tasks in the spec. The synthetic legacy fixture uses a recording sender.
+It captures the open send confirmation, affected Copy and Send controls,
+and the explanation for a blocked reply. The catalog exercise already generated `$qa/seed.json`. Build
 one prepared visual fixture with the candidate's launcher and reuse its
 bytes. The example uses the Codex catalog. Repeat for Claude where an
 additional catalog comparison is required.
@@ -584,7 +601,7 @@ additional catalog comparison is required.
   mkdir -p "$qa/captures/$candidate"
   visual_run=$(mktemp -d "$qa/captures/$candidate/$catalog-visual.XXXXXX")
   printf '%s\n' "Visual proof: $visual_run"
-  "$runtime" -e '
+  fixture_bun -e '
     const seed = await Bun.file(process.argv[1]).json();
     seed.observedAt = "2026-11-30T12:00:00.000Z";
     seed.sessions = [{ id: "worker", name: "Mac fixture worker", state: "active",
@@ -610,20 +627,40 @@ additional catalog comparison is required.
   ' "$qa/seed.json" > "$visual_run/seed.json"
   /bin/bash -p "$head_root/launch.sh" --fixture "$head_root" exec hub prepare \
     < "$visual_run/seed.json" > "$visual_run/prepared.jsonl"
-  "$runtime" -e '
+  cat > "$visual_run/legacy.md" <<'LEDGER'
+## Sub-sessions
+
+| Feature | State | Next step |
+| --- | --- | --- |
+| Fixture | active | Read the report |
+
+## Open decisions
+
+- **Choose a valid reply.**
+  A: Review first. Reply in "Worker": "wait  for checks".
+  B: Park the change. Reply in "Worker": "park".
+
+- **Read the blocked reply.**
+  A: Review first. Reply in "Worker": "wait".
+  B: Park the change. Reply in "": "park".
+LEDGER
+  fixture_bun -e '
     const reportPath = process.argv[1];
+    const legacyLedgerPath = process.argv[2];
     const prepared = await Bun.file(reportPath).json();
     if (prepared.schemaVersion !== 1 || prepared.status !== "prepared") process.exit(1);
     const wallAt = new Date(Date.parse(prepared.report.observedAt) + 1000).toISOString();
-    console.log(JSON.stringify({ reportPath, wallAt, elapsedMs: 0 }));
-  ' "$visual_run/prepared.jsonl" > "$visual_run/input.json"
-  chmod 400 "$visual_run/prepared.jsonl" "$visual_run/input.json"
-  /usr/bin/shasum -a 256 "$run/driver.tar" "$visual_run/prepared.jsonl" "$visual_run/input.json" > "$visual_run/digests.txt"
+    console.log(JSON.stringify({ reportPath, legacyLedgerPath, wallAt, elapsedMs: 0 }));
+  ' "$visual_run/prepared.jsonl" "$visual_run/legacy.md" > "$visual_run/input.json"
+  chmod 400 "$visual_run/prepared.jsonl" "$visual_run/legacy.md" "$visual_run/input.json"
+  /usr/bin/shasum -a 256 "$run/driver.tar" "$visual_run/prepared.jsonl" "$visual_run/legacy.md" "$visual_run/input.json" > "$visual_run/digests.txt"
   printf '%s\n' "Driver and head: $candidate" "Base: $base" "Catalog: $catalog" > "$visual_run/revisions.txt"
 
-  WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" "$runtime" "$driver" "$playwright" \
-    "$visual_run/head" --hub-visual "$visual_run/input.json"
-  if source_git cat-file -e "$base:$package/hub-server.ts" 2>/dev/null; then
+  WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" fixture_bun "$driver" "$playwright" \
+    "$visual_run/head-hub" --hub-visual "$visual_run/input.json"
+  WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" fixture_bun "$driver" "$playwright" \
+    "$visual_run/head-legacy" --legacy-visual "$visual_run/input.json"
+  if source_git cat-file -e "$base:$package/launch.sh" 2>/dev/null; then
     source_git cat-file blob "$base:$package/launch.sh" > "$run/base-launch.sh"
     test "$(source_git hash-object --no-filters "$run/base-launch.sh")" = "$(source_git rev-parse "$base:$package/launch.sh")"
     base_root=$(mktemp -d "$run/visual-base-$catalog.XXXXXX")
@@ -631,10 +668,20 @@ additional catalog comparison is required.
     test "$(cat "$base_root/current")" = "$base"
     /bin/bash -p "$base_root/launch.sh" --fixture "$base_root" exec --help >/dev/null
     base_scripts="$base_root/versions/$base/scripts/workstream"
-    WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" "$runtime" "$driver" "$playwright" \
-      "$visual_run/base" --hub-visual "$visual_run/input.json"
+    if source_git cat-file -e "$base:$package/hub-server.ts" 2>/dev/null; then
+      WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" fixture_bun "$driver" "$playwright" \
+        "$visual_run/base-hub" --hub-visual "$visual_run/input.json"
+    else
+      printf '%s\n' "Private dashboard absent at $base" >> "$visual_run/base-absent.txt"
+    fi
+    if source_git cat-file -e "$base:$package/reader.ts" 2>/dev/null; then
+      WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" fixture_bun "$driver" "$playwright" \
+        "$visual_run/base-legacy" --legacy-visual "$visual_run/input.json"
+    else
+      printf '%s\n' "Legacy reader absent at $base" >> "$visual_run/base-absent.txt"
+    fi
   else
-    printf '%s\n' "Private dashboard absent at $base" > "$visual_run/base-absent.txt"
+    printf '%s\n' "No supported sealed dashboard payload at $base" > "$visual_run/base-absent.txt"
   fi
 )
 ```
@@ -655,8 +702,10 @@ its own report directory and does not use these dependencies.
 
 Use a disposable Mac owner account. Start with
 [ordinary installation from the exact selected commit](#install-from-a-selected-marketplace-commit).
-Set `revision="$candidate"` and install from the protected marketplace clone
-with the verified runtime. Set `dashboard="$HOME/.vh-adlc-dashboard/launch.sh"`.
+Use the independently verified pre-merge candidate imported into the
+disposable owner's protected clone. Set `revision="$candidate"` and follow
+that ordinary launch procedure with the verified runtime. The production
+installation still uses an approved upstream revision. Set `dashboard="$HOME/.vh-adlc-dashboard/launch.sh"`.
 Require `cat "$HOME/.vh-adlc-dashboard/current"` to match that exact commit
 and `"$dashboard" exec --help` to pass before starting the hub. An installation
 under a catalog fixture root does not set up this ordinary launcher.
@@ -893,8 +942,8 @@ Receipts contain no message text.
 bun test tests/vh-adlc/workstream
 ```
 
-Run the browser journey with a local Playwright installation. Pass the absolute path
-to its `playwright-core/index.mjs` and a directory for captures.
+Run the private dashboard smoke check with a local Playwright installation.
+Pass the absolute path to its `playwright-core/index.mjs` and a capture directory.
 
 ```sh
 browser_qa=$(mktemp -d)
@@ -906,6 +955,9 @@ bun tests/vh-adlc/workstream/browser-smoke.mjs \
   "$browser_qa/node_modules/playwright-core/index.mjs" "$browser_qa/captures" --hub
 ```
 
-The journey exercises the authenticated dashboard on desktop and phone viewports
-against a disposable local ledger. It checks the **Needs you** filter, decision
-history, copy controls, refresh after a bad read, and the empty state.
+This journey exercises the authenticated private hub, its seeded report and
+native links at desktop and phone widths. For the rendered legacy ledger and
+Copy controls, use the same command without `--hub` and a separate capture
+directory. The covered `reader.test.ts` and `replies.test.ts` suites check
+legacy routing and delivery. The fixed `--legacy-visual` fixture above
+checks the rendered Send states with a recording sender.
