@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { codeSpan, decisionChoices, fieldsOutsideLiterals, ledgerReplyFields, quotedNote } from "./decision-choices";
+import { codeSpan, decisionChoices, fieldsOutsideLiterals, ledgerReplyFields, linesOutsideMarkdownFences,
+  quotedNote } from "./decision-choices";
 import { referenceAt, repositoryLink } from "./forge";
 import { archivedActivity, forgeReferences, ReportFieldError, validateHubReport, validateSnapshot, type ForgeReference, type Outcome, type SessionState } from "./ledger";
 
@@ -23,15 +24,8 @@ function key(value: string) {
 function sections(body: string) {
   const found = new Map<string, string[]>();
   let current: string[] | undefined;
-  let fence: string | undefined;
-  for (const line of body.split(/\r?\n/)) {
-    const marker = line.match(/^ {0,3}(\x60{3,}|~{3,})/);
-    if (marker) {
-      if (!fence) fence = marker[1];
-      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = undefined;
-      continue;
-    }
-    if (fence) continue;
+  for (const line of linesOutsideMarkdownFences(body.split(/\r?\n/))) {
+    if (line === undefined) continue;
     const heading = /^## (.+?)\s*#*\s*$/.exec(line);
     if (heading) {
       const name = heading[1].trim().toLowerCase();

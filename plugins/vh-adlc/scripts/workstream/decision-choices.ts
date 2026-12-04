@@ -1,6 +1,31 @@
 type Choice = { label: string; detail: string; recommended?: boolean; authorization?: string; reply?: string; replyChannel?: string };
 type DecisionChoices = { context: string; choices: Choice[]; replyProblem?: "malformed" | "ambiguous"; recommendation?: string };
 
+// A fence is closed only by a matching, sufficiently long delimiter with no info string.
+export function* linesOutsideMarkdownFences(lines: string[]) {
+  let fence: string | undefined;
+  for (const line of lines) {
+    const marker = /^ {0,3}(\x60{3,}|~{3,})([^\r\n]*)\r?$/.exec(line);
+    if (!fence) {
+      if (!marker) {
+        yield line;
+        continue;
+      }
+      fence = marker[1];
+    } else if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && /^[ \t]*$/.test(marker[2])) {
+      fence = undefined;
+    }
+    yield undefined;
+  }
+}
+
+function maskMarkdownFences(body: string) {
+  const lines = body.split("\n");
+  return [...linesOutsideMarkdownFences(lines)]
+    .map((line, index) => line ?? lines[index].replace(/[^\r]/g, " "))
+    .join("\n");
+}
+
 export const codeSpan = /(?<!\x60)(\x60+)(?!\x60)(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))*?(?<!\x60)\1(?!\x60)/g;
 const wordCharacter = String.raw`[\p{L}\p{M}\p{N}_]`;
 const doubleQuotedText = /(?:\\["\\]|\\(?!["\\])|[^"\\\r\n])+/;
@@ -66,7 +91,7 @@ function malformedDestination(tail: string) {
   return { reserved: /^[:“"\x60]|^[.!?]*$/.test(remainder), ...(channel.trim() ? { channel } : {}) };
 }
 
-export function ledgerReplyFields(detail: string): ReplyDeclaration[] {
+function scanLedgerReplyFields(detail: string): ReplyDeclaration[] {
   const complete = new Map(fieldsOutsideLiterals(detail, replyField).map((field) => [field.index, field]));
   const fields: ReplyDeclaration[] = [];
   for (const heading of fieldsOutsideLiterals(detail, replyHeading)) {
@@ -96,8 +121,13 @@ export function ledgerReplyFields(detail: string): ReplyDeclaration[] {
   return fields;
 }
 
+export function ledgerReplyFields(detail: string): ReplyDeclaration[] {
+  return scanLedgerReplyFields(maskMarkdownFences(detail));
+}
+
 export function decisionChoices(detail: string, maximumReplyLength = 500): DecisionChoices {
-  const replies = ledgerReplyFields(detail);
+  detail = maskMarkdownFences(detail);
+  const replies = scanLedgerReplyFields(detail);
   const replyDetails = ({ reply, channel }: ReplyDeclaration) =>
     ({ reply, ...(channel ? { replyChannel: channel } : {}) });
   const usable = ({ reply }: ReplyDeclaration) => reply !== undefined && reply.length <= maximumReplyLength;
