@@ -110,9 +110,9 @@ test("GitHub polling returns the same read time to multiple clients inside the p
   expect(reads).toBe(1);
 });
 
-function recordingSender(sent: string[], label = "Worker"): NonNullable<WorkstreamSource["replies"]> {
+function recordingSender(sent: string[], label = "Worker", url = "https://claude.ai/code/session_worker"): NonNullable<WorkstreamSource["replies"]> {
   const queue = async (_id: string, reply: string) => { sent.push(reply); return "queued" as const; };
-  return { label, url: "https://claude.ai/code/session_worker", queue,
+  return { label, url, queue,
     async withHold(validate) {
       const available = await validate();
       if ("refused" in available) return available;
@@ -328,6 +328,48 @@ async function submitApproval(running: RunningReader, view: { snapshot: { revisi
     body: JSON.stringify({ askId, revision: view.snapshot.revision, option,
       approvalToken: view.replyApprovals[askId].tokens[option] }) });
 }
+
+test("an unchanged reply and label cannot carry approval into another Claude destination", async () => {
+  const load = async () => ({ title: "Workstream", body: replyMarkdown, updatedAt: replyUpdatedAt });
+  const sentToFirst: string[] = [];
+  const sentToSecond: string[] = [];
+  const firstUrl = "https://claude.ai/code/session_worker";
+  const secondUrl = "https://claude.ai/code/session_alternate";
+  const start = (sent: string[], url: string) => reader(load, {
+    ledgerUrl: replyLedgerUrl, replies: recordingSender(sent, "Worker", url), readLedgerForReply: load,
+  });
+  const original = await start(sentToFirst, firstUrl);
+  const replacement = await start(sentToSecond, secondUrl);
+  const earlier = await (await original.get()).json();
+  const later = await (await replacement.get()).json();
+  expect(earlier.snapshot).toEqual(later.snapshot);
+  expect(earlier.replyTo).toEqual({ label: "Worker", url: firstUrl });
+  expect(later.replyTo).toEqual({ label: "Worker", url: secondUrl });
+  expect((await submitApproval(replacement, earlier)).status).toBe(409);
+  expect(sentToFirst).toEqual([]);
+  expect(sentToSecond).toEqual([]);
+  expect((await submitApproval(replacement, later)).status).toBe(202);
+  expect(sentToSecond).toEqual(["ship  it"]);
+});
+
+test("a changed authorization prevents an already open approval from sending the unchanged reply", async () => {
+  const sent: string[] = [];
+  let seal = "Approve the fixture only";
+  let updatedAt = replyUpdatedAt;
+  const load = async () => ({ title: "Workstream", updatedAt,
+    body: replyMarkdown.replace("Ship Reply", `Ship. Authorization: ${seal}. Reply`) });
+  const running = await reader(load, { ledgerUrl: replyLedgerUrl, replies: recordingSender(sent), readLedgerForReply: load });
+  const earlier = await (await running.get()).json();
+  expect(earlier.snapshot.asks[0].options[0]).toMatchObject({ authorization: seal, reply: "ship  it" });
+  seal = "Approve only after review";
+  updatedAt = "2026-11-30T10:20:17Z";
+  expect((await submitApproval(running, earlier)).status).toBe(409);
+  expect(sent).toEqual([]);
+  const later = await (await running.get()).json();
+  expect(later.snapshot.asks[0].options[0]).toMatchObject({ authorization: seal, reply: "ship  it" });
+  expect((await submitApproval(running, later)).status).toBe(202);
+  expect(sent).toEqual(["ship  it"]);
+});
 
 test("same revision, question and choice selectors cannot carry approval into another ledger format", async () => {
   const sent: string[] = [];
