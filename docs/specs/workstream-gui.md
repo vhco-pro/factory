@@ -1,6 +1,6 @@
 ---
-status: planned
-status_description: "The Mac dashboard draft preserves ledger history and valid legacy sends. Each legacy send is tied to the exact reply, destination and ledger view the owner confirmed."
+status: in-progress
+status_description: "Implementation is underway for the private Mac dashboard, including trusted HTTPS for the older ledger reader and exact owner-confirmed replies."
 branch: prototype/workstream-page
 issue: https://github.com/michielvha/vh-adlc/issues/259
 goal: "An owner opens a private Mac dashboard, sees the orchestrator's current workstream report and choices, and can open the exact paired Codex desktop chat or an owner-verified Claude Remote Control connection and check its active conversation."
