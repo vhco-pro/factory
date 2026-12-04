@@ -1652,6 +1652,7 @@ None.
 | 2026-12-04 | R-96 | spec | `2e7d971f114d8c52ade41ee414623b5baf295ff7` | gpt-6.2-sol | procedural | 3 blocking, 6 should-fix, 0 nit |
 | 2026-12-04 | R-97 | spec | `2461bdcfc72a60e187d5a9f475f07252087d3cdb` | gpt-6.2-sol | procedural | 3 blocking, 5 should-fix, 0 nit |
 | 2026-12-04 | R-98 | spec | `1a2e5bf6410ab6b82bbf48526a064ad845c7d245` | gpt-6.2-sol | procedural | 2 blocking, 4 should-fix, 0 nit |
+| 2026-12-04 | R-99 | spec | `c34cf712526140a9f048820bfa4b45634100c084` | gpt-6.2-sol | procedural | 2 blocking, 5 should-fix, 0 nit |
 
 ### R-1
 
@@ -8691,6 +8692,57 @@ SEVERITY: should-fix
 WHERE: Test Plan > AC-03 and AC-04 > legacy reader and ledger verification, Tasks > T5, T7, T90 and T95, workstream README > Local verification.
 EVIDENCE: The revised local command at `plugins/vh-adlc/scripts/workstream/README.md:899-907` selects `--hub`, but lines 909-911 still describe a disposable local ledger and copy controls. `tests/vh-adlc/workstream/browser-smoke.mjs:9-19,83-86` exits from the hub branch before it reads that ledger or exercises Copy reply. The documented quick run can pass without checking the legacy path its description names.
 PROPOSAL: Describe the hub smoke command as a private-dashboard check. Name the separate covered legacy check that establishes ledger compatibility and the rendered Copy and Send behavior.
+
+### R-99
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Scope > disposable verification. Design > Runtime, trust and installation > trusted execution. Acceptance Criteria > AC-05. Test Plan > AC-05 and installed dashboard verification > first start. Tasks > T17 and T95. Workstream README > Open a seeded private dashboard.
+EVIDENCE: The revised first-start procedure verifies the runtime selected by the installed launcher, then runs `"$runtime" -e` in the operator's second terminal with its working directory and environment inherited (`plugins/vh-adlc/scripts/workstream/README.md:713-747`). In a disposable directory, Bun 1.4.5 ran a local configuration preload before an equivalent seed command. The first-start shell runs as the owner while the disposable hub and its private files are active. This bypasses the protected execution boundary specified at `docs/specs/workstream-gui.md:224-243`. [Bun runtime configuration](https://bun.com/docs/runtime/bunfig#preload)
+PROPOSAL: Generate the seed from a protected working directory with the selected runtime, an explicit trusted configuration and a controlled environment. Verify that local Bun configuration has no effect on the documented first-start procedure.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: blocking
+WHERE: Context > Owner summary > issuer setup. Design > Runtime, trust and installation > private state. Design > Browser and owner API > issuer and first store setup. Acceptance Criteria > AC-05. Test Plan > AC-05 and installed dashboard verification. Tasks > T17, T93 and T95. Workstream README > Configure trusted HTTPS and start the hub.
+EVIDENCE: The design requires physical, protected paths before store and key use (`docs/specs/workstream-gui.md:238-244,317-332`). The setup recipe creates the issuer key before a launcher validates the selected store (`plugins/vh-adlc/scripts/workstream/README.md:110-134,151-154`). In a scratch reproduction, the documented parent and final `mkdir` calls both succeeded with a symlinked store parent and created the new directory outside the selected settings tree. A setup that writes the issuer key through an unsafe ancestor can expose it before the hub refuses startup.
+PROPOSAL: Check physical ancestry, ownership and effective access before creating issuer material. Extend AC-05 to require refusal before any key write when the store parent is a symlink or grants unsafe access.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > exact protected candidate. Design > Runtime, trust and installation > original blob verification. Test Plan > AC-05 and installed dashboard verification. Tasks > T17, T104, T105 and T95. Workstream README > Verify the installed private dashboard and Verify both exact catalog installs.
+EVIDENCE: The design requires comparison with original blob IDs before executable inputs run (`docs/specs/workstream-gui.md:173-176,219-223`). The revision addressing R-98 F-04 adds controlled Bun invocation, but the aggregate still starts `$PWD/tests/vh-adlc/workstream/verify.ts` after a clean-checkout check (`plugins/vh-adlc/scripts/workstream/README.md:373-375,398-411`). The aggregate also runs tests and the browser driver from that checkout (`tests/vh-adlc/workstream/verify.ts:34-41,58-66`). In a scratch Git fixture, porcelain status was empty while the on-disk driver hash differed from the selected blob. The later catalog archive check cannot establish which bytes the earlier aggregate executed.
+PROPOSAL: Run the aggregate and its checked-in inputs from a blob-verified snapshot, or compare the live inputs with the original blobs before executing them. Keep the clean-checkout check as a separate preflight.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan > AC-01 and installed dashboard verification > fixed-commit private and legacy captures. Tasks > T104, T105 and T95. Workstream README > Capture the candidate and a compatible base.
+EVIDENCE: The revision addressing R-98 F-05 adds both visual surfaces. The new comparison runs the base hub first in a `set -e` block, then runs the base legacy reader (`plugins/vh-adlc/scripts/workstream/README.md:583-595,663-693`). If the base hub file exists but its fixture interface is incompatible, the command exits before recording that incompatibility or trying the available legacy capture. The prose below the block tells the operator to record the incompatible private screen, and AC-01 requires the sealed legacy screen where it exists (`docs/specs/workstream-gui.md:1106,1230-1248`).
+PROPOSAL: Evaluate and record base compatibility independently for each surface. Continue to the legacy capture when the private base is unavailable for an established reason, and keep unexpected capture failures visible.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > disposable verification. Test Plan > installed dashboard verification > controlled environment. Tasks > T17, T104, T105 and T95. Workstream README > Verify the installed private dashboard.
+EVIDENCE: The revision addressing R-98 F-04 installs dependencies and runs Playwright with `npm` and `node` from the operator's shell, then sets the verification `PATH` to `/opt/homebrew/bin:/usr/bin:/bin` (`plugins/vh-adlc/scripts/workstream/README.md:387-411`). The aggregate invokes `/usr/bin/env node` for the TypeScript check (`tests/vh-adlc/workstream/verify.ts:58-60`). A disposable Mac account with Node available only through a version manager or `/usr/local/bin` can complete dependency setup and then fail before type checking.
+PROPOSAL: Resolve a trusted physical Node executable during dependency setup, carry it into the controlled verifier and check that the verifier can execute it before installing the browser builds.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Runtime, trust and installation > TypeScript verification. Test Plan > installed dashboard verification > aggregate language checks. Tasks > T17, T105 and T95. Workstream README > Verify the installed private dashboard.
+EVIDENCE: The pinned `conventions/frontend-testing.md:28-39` calls for applicable lint and solution TypeScript project references. The aggregate invokes strict TypeScript with file globs and runs a Bash syntax check (`tests/vh-adlc/workstream/verify.ts:58-66`). The workstream has no solution `tsconfig`, and the Test Plan promises language checks without identifying the project configuration or applicable lint (`docs/specs/workstream-gui.md:1185-1188`).
+PROPOSAL: Specify the workstream TypeScript projects and applicable lint command in the aggregate proof. Verify that the configured checks reach the browser, hub, CLI and test sources.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Browser and owner API > role and route scope. Design > Preparation and publishing > publication and receipt refusals. Acceptance Criteria > AC-06. Test Plan > AC-02, AC-06 and AC-09. Tasks > T8, T10 and T11.
+EVIDENCE: The design assigns 401 to missing credentials, 403 to the wrong role and 404 to the wrong request scope (`docs/specs/workstream-gui.md:277-290`). It separately assigns 409 to a stale store and 422 to invalid report content (`docs/specs/workstream-gui.md:817-833`). The AC-06 proof requires refusal before state access but leaves the status and reason unchecked for the role and route cases (`docs/specs/workstream-gui.md:1111`). A handler can collapse the deliberate distinctions and still pass that row.
+PROPOSAL: Assert the status and reason for missing credentials, wrong role, wrong workspace or workstream route, stale store and invalid report binding. Keep the pre-access assertion for credentials and route scope.
 
 ## Sources
 
