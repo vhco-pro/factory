@@ -3,9 +3,10 @@
 ## Private Mac dashboard
 
 The private hub shows the orchestrator's most recently approved report. It lists
-the available choices and flags any recorded recommendation. Use **Open chat**
-to reach the Claude session you paired with that decision and answer there. The
-ordinary workstream ledger still holds coordination and dated owner answers.
+the available choices and flags any recorded recommendation. Use **Open Claude
+connection** for the verified Remote Control link. Check the active conversation
+in the Claude terminal before replying. Use **Open chat** for the exact paired
+Codex chat. The ordinary ledger still holds coordination and dated owner answers.
 
 Choose **Archived** to see archived sessions. **All** and **Finished** show
 sessions that are still in the queue, including finished sessions awaiting
@@ -48,11 +49,19 @@ Set `marketplace` to the protected clone, `revision` to its approved full
 launcher at the selected commit before running it.
 
 ```sh
-umask 077
-git -C "$marketplace" show "$revision:plugins/vh-adlc/scripts/workstream/launch.sh" > "$marketplace/dashboard-launch.sh"
-/bin/bash -p "$marketplace/dashboard-launch.sh" install codex "$marketplace" "$revision" "$runtime"
 dashboard="$HOME/.vh-adlc-dashboard/launch.sh"
-"$dashboard" exec --help
+(
+  set -eu
+  umask 077
+  entry=plugins/vh-adlc/scripts/workstream/launch.sh
+  bootstrap=$(mktemp "$marketplace/.dashboard-launch.XXXXXX")
+  /usr/bin/git --no-replace-objects -C "$marketplace" cat-file blob "$revision:$entry" > "$bootstrap"
+  expected=$(/usr/bin/git --no-replace-objects -C "$marketplace" rev-parse "$revision:$entry")
+  actual=$(/usr/bin/git --no-replace-objects -C "$marketplace" hash-object --no-filters "$bootstrap")
+  if [ "$actual" != "$expected" ]; then exit 2; fi
+  /bin/bash -p "$bootstrap" install codex "$marketplace" "$revision" "$runtime"
+  "$dashboard" exec --help
+)
 ```
 
 Use `claude` to select the Claude marketplace catalog. Installation reads the
@@ -355,20 +364,30 @@ Run the verifier and both catalog rehearsals in a disposable non-admin
 macOS account with no access to the production owner's credentials, trust
 settings, dashboard state, keys or socket. Use a standalone protected clone
 inside the verification account's real home. Bring in the independently
-verified full candidate Git commit using an approved clone or bundle.
-Check out that exact commit detached and verify the checkout is clean before
-running its driver. Keep the clone and dependencies under this account's
+verified candidate and comparison base from a protected source. The source
+owner records the two full SHAs before transfer. Derive the base there
+with `/usr/bin/git --no-replace-objects merge-base "$candidate" origin/main`.
+Import both commit objects in the approved clone or bundle. A full-history
+candidate bundle can already contain the base as an ancestor. Check it
+explicitly. Set `candidate` and `base` to the recorded full SHAs. Use
+replacement-disabled Git reads and check out the exact candidate detached.
+Verify that it is clean before executing its driver. Keep the clone and dependencies under this account's
 control and inaccessible to the workstream harness.
 
 The fixture seeds synthetic sessions, a delivery, choices and disposable
 pairings. A trusted HTTPS read of the Fresh report and populated queue
 verifies readiness. Set `runtime` to the verified physical Bun path for
 this account. Set `candidate` to the selected full SHA, confirm
-`git rev-parse --verify HEAD` prints it, and create the temporary dependency
-and capture directory outside the checkout.
+`/usr/bin/git --no-replace-objects rev-parse --verify HEAD` prints it.
+Confirm `/usr/bin/git --no-replace-objects cat-file -t "$base"` prints
+`commit` and `/usr/bin/git --no-replace-objects merge-base --is-ancestor "$base" "$candidate"`
+succeeds. The disposable checkout does not need an `origin/main` ref.
+Create the temporary dependencies and captures outside that checkout.
 
 ```sh
-qa=$(mktemp -d "${TMPDIR:-/private/tmp}/vh-workstream-qa.XXXXXX")
+qa=$(mktemp -d "$HOME/.vh-workstream-qa.XXXXXX")
+printf '%s\n' "Disposable dependency root: $qa"
+/usr/bin/stat -f '%u:%d:%i' "$qa"
 npm --prefix "$qa" install --save-exact typescript@7.0.2 @types/node@26.6.11 bun-types@1.4.5 playwright-core@1.65.1
 unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX WORKSTREAM_FIXTURE_CA_DIR
 export WORKSTREAM_VERIFY_TSC="$qa/node_modules/typescript/bin/tsc"
@@ -376,7 +395,7 @@ export WORKSTREAM_VERIFY_TYPES="$qa/node_modules/@types"
 export WORKSTREAM_VERIFY_BUN_DECLARATION="$qa/node_modules/bun-types/index.d.ts"
 export PLAYWRIGHT_BROWSERS_PATH="$qa/browsers"
 node "$qa/node_modules/playwright-core/cli.js" install --no-shell chromium firefox
-"$runtime" tests/vh-adlc/workstream/verify.ts "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
+GIT_NO_REPLACE_OBJECTS=1 "$runtime" tests/vh-adlc/workstream/verify.ts "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
 ```
 
 The aggregate verifier snapshots the checked-in candidate through both
@@ -427,15 +446,26 @@ outside this rehearsal.
   unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX WORKSTREAM_FIXTURE_CA_DIR
   run=$(mktemp -d "$HOME/.vh-workstream-catalog.XXXXXX")
   printf '%s\n' "Disposable installation root: $run"
-  /usr/bin/stat -f 'UID=%u device=%d inode=%i' "$run"
-  git clone --no-local --no-checkout "$PWD" "$run/marketplace"
+  /usr/bin/stat -f '%u:%d:%i' "$run"
+  /usr/bin/git --no-replace-objects clone --no-local --no-checkout "$PWD" "$run/marketplace"
   chmod 700 "$run/marketplace"
-  git -C "$run/marketplace" cat-file -e "$candidate^{commit}"
+  source_git() { /usr/bin/git --no-replace-objects -C "$run/marketplace" "$@"; }
+  source_git cat-file -e "$candidate^{commit}"
+  source_git cat-file -e "$base^{commit}"
   mkdir -m 700 "$run/driver"
-  git -C "$run/marketplace" archive "$candidate" tests/vh-adlc/workstream > "$run/driver.tar"
+  source_git archive "$candidate" tests/vh-adlc/workstream > "$run/driver.tar"
   /usr/bin/tar -xf "$run/driver.tar" -C "$run/driver"
+  source_git ls-tree -r --full-tree "$candidate" -- tests/vh-adlc/workstream > "$run/driver-files.txt"
+  test -s "$run/driver-files.txt"
+  while read -r mode type expected path; do
+    case "$mode:$type" in 100644:blob|100755:blob) ;; *) exit 2 ;; esac
+    test -f "$run/driver/$path"
+    test ! -L "$run/driver/$path"
+    test "$(source_git hash-object --no-filters "$run/driver/$path")" = "$expected"
+  done < "$run/driver-files.txt"
   package=plugins/vh-adlc/scripts/workstream
-  git -C "$run/marketplace" show "$candidate:$package/launch.sh" > "$run/launcher.sh"
+  source_git cat-file blob "$candidate:$package/launch.sh" > "$run/launcher.sh"
+  test "$(source_git hash-object --no-filters "$run/launcher.sh")" = "$(source_git rev-parse "$candidate:$package/launch.sh")"
   "$runtime" -e '
     console.log(JSON.stringify({
       schemaVersion: 1, workspaceId: "local", workstreamId: "mac",
@@ -491,20 +521,24 @@ The browser fixture signs in over trusted HTTPS using a disposable profile.
 The candidate code is loaded from the sealed install. The browser driver
 comes from the protected archive of the same commit.
 
-After catalog and visual work, or after abandoning a failed rehearsal, stop
-the fixture processes and retain the captures outside the installation root. Set `run` to the exact path printed when the
-root was created. Verify its current UID, device and inode match the recorded
-values. Restore owner write permission on physical directories in that
-disposable root, then remove that root.
+After the last use of a disposable root and evidence export, stop its
+processes. Set `cleanup_root` to the exact printed catalog or dependency
+root and `creation_identity` to its recorded UID, device and inode. Use
+the recorded value from creation, even when resuming in a fresh terminal.
 
 ```sh
 (
   set -eu
-  case "$run" in "$HOME"/.vh-workstream-catalog.*) ;; *) exit 2 ;; esac
-  test "$(/usr/bin/dirname "$run")" = "$HOME"
-  test -d "$run" && test ! -L "$run" && test -O "$run"
-  /usr/bin/find -P "$run" -type d -exec /bin/chmod u+wx {} +
-  /bin/rm -r -- "$run"
+  case "$cleanup_root" in
+    "$HOME"/.vh-workstream-catalog.*|"$HOME"/.vh-workstream-qa.*) ;;
+    *) exit 2 ;;
+  esac
+  if [ "$(/usr/bin/dirname "$cleanup_root")" != "$HOME" ]; then exit 2; fi
+  if [ ! -d "$cleanup_root" ] || [ -L "$cleanup_root" ] || [ ! -O "$cleanup_root" ]; then exit 2; fi
+  current_identity=$(/usr/bin/stat -f '%u:%d:%i' "$cleanup_root")
+  if [ "$current_identity" != "$creation_identity" ]; then exit 2; fi
+  /usr/bin/find -P "$cleanup_root" -type d -exec /bin/chmod u+wx {} +
+  /bin/rm -r -- "$cleanup_root"
 )
 ```
 
@@ -519,7 +553,7 @@ section. Set `run` to the verified catalog root printed during that run.
 Verify it is still the protected root with the recorded owner, device and
 inode. The protected candidate driver is the shared test harness for this
 comparison. It loads the separately sealed candidate or base app assets.
-Resolve the base from the protected checkout that supplied the candidate.
+Use the already verified `base` SHA from the protected source.
 Record the candidate driver SHA, its archive digest, both app SHAs, the
 catalog, browser build, viewport, theme and the input digests.
 
@@ -535,8 +569,10 @@ additional catalog comparison is required.
   umask 077
   unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX WORKSTREAM_FIXTURE_CA_DIR
   catalog=codex
-  base=$(git merge-base "$candidate" origin/main)
   marketplace="$run/marketplace"
+  source_git() { /usr/bin/git --no-replace-objects -C "$marketplace" "$@"; }
+  source_git cat-file -e "$base^{commit}"
+  source_git merge-base --is-ancestor "$base" "$candidate"
   package=plugins/vh-adlc/scripts/workstream
   driver="$run/driver/tests/vh-adlc/workstream/browser-smoke.mjs"
   playwright="$qa/node_modules/playwright-core/index.mjs"
@@ -545,7 +581,8 @@ additional catalog comparison is required.
   /bin/bash -p "$head_root/launch.sh" --fixture "$head_root" exec --help >/dev/null
   head_scripts="$head_root/versions/$candidate/scripts/workstream"
 
-  visual_run=$(mktemp -d "$qa/visual.XXXXXX")
+  mkdir -p "$qa/captures/$candidate"
+  visual_run=$(mktemp -d "$qa/captures/$candidate/$catalog-visual.XXXXXX")
   printf '%s\n' "Visual proof: $visual_run"
   "$runtime" -e '
     const seed = await Bun.file(process.argv[1]).json();
@@ -553,7 +590,22 @@ additional catalog comparison is required.
     seed.sessions = [{ id: "worker", name: "Mac fixture worker", state: "active",
       checkedAt: seed.observedAt, activity: "Reviewing the fixture", blockers: [],
       next: "Verify the report", owner: "Fixture", host: "Mac", harness: "Codex" }];
-    seed.questions[0].sessionId = "worker";
+    seed.sessions.push({ ...seed.sessions[0], id: "archive", name: "Archived worker", state: "done", archived: true });
+    const question = seed.questions[0];
+    question.sessionId = "worker";
+    question.options = [
+      { id: "wait", label: "Wait", detail: "Read the report first.", reply: "wait  for checks",
+        replyChannel: "Worker", authorization: "Read only", recommended: true },
+      { id: "park", label: "Park", detail: "Leave the work open.", reply: "park",
+        replyChannel: "Coordinator" },
+    ];
+    seed.referenceRepository = "https://github.com/example/dashboard-fixture";
+    seed.references = [{ kind: "pull-request", number: 42, state: "merged" }];
+    seed.deliveries = [{ id: "change", title: "PR #42", recordedAt: "2026-11-29T00:00:00.000Z",
+      recordedPrecision: "day", detail: "Recorded delivery",
+      source: "https://github.com/example/dashboard-fixture/pull/42" }];
+    seed.decisions = [{ id: "schedule", title: "Review scheduled", detail: "Check at the next pass",
+      recordedAt: "2026-11-29T12:00:00.000Z" }];
     console.log(JSON.stringify(seed));
   ' "$qa/seed.json" > "$visual_run/seed.json"
   /bin/bash -p "$head_root/launch.sh" --fixture "$head_root" exec hub prepare \
@@ -571,9 +623,9 @@ additional catalog comparison is required.
 
   WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" "$runtime" "$driver" "$playwright" \
     "$visual_run/head" --hub-visual "$visual_run/input.json"
-  git -C "$marketplace" cat-file -e "$base^{commit}"
-  if git -C "$marketplace" cat-file -e "$base:$package/hub-server.ts" 2>/dev/null; then
-    git -C "$marketplace" show "$base:$package/launch.sh" > "$run/base-launch.sh"
+  if source_git cat-file -e "$base:$package/hub-server.ts" 2>/dev/null; then
+    source_git cat-file blob "$base:$package/launch.sh" > "$run/base-launch.sh"
+    test "$(source_git hash-object --no-filters "$run/base-launch.sh")" = "$(source_git rev-parse "$base:$package/launch.sh")"
     base_root=$(mktemp -d "$run/visual-base-$catalog.XXXXXX")
     /bin/bash -p "$run/base-launch.sh" --fixture "$base_root" install "$catalog" "$marketplace" "$base" "$runtime"
     test "$(cat "$base_root/current")" = "$base"
@@ -820,8 +872,10 @@ delivery is uncertain, check the chat before replying again. The reader keeps
 local reservations for attempted sends across restarts, ledger formats and
 the move to the protected launcher. The launcher keeps the owner's existing
 `Library/Application Support/vh-adlc/workstream-replies` directory under the
-account's real home even though its process uses a different `HOME`. Before
-moving a workstream to the protected launcher, stop its older readers. Supply
+account's real home even though its process uses a different `HOME`. An older opaque receipt does not prove which question an updated ledger
+now represents or whether Claude received the reply. Keep the affected
+destination on native navigation if continuity is unknown. Before moving a
+workstream to the protected launcher, stop its older readers. Supply
 every exact previous GitHub locator spelling for that issue using
 `--prior-ledger-locator OWNER/REPO#ISSUE` for each spelling. For a workstream
 with no earlier sends, confirm that with `--no-prior-legacy-sends`. The protected
@@ -836,8 +890,7 @@ Receipts contain no message text.
 ## Local verification
 
 ```sh
-bun test tests/vh-adlc/workstream \
-  docs/internal/prototypes/workstream-page/ledger.test.mjs
+bun test tests/vh-adlc/workstream
 ```
 
 Run the browser journey with a local Playwright installation. Pass the absolute path
@@ -850,7 +903,7 @@ mkdir "$browser_qa/captures"
 export PLAYWRIGHT_BROWSERS_PATH="$browser_qa/browsers"
 bun "$browser_qa/node_modules/playwright-core/cli.js" install chromium firefox
 bun tests/vh-adlc/workstream/browser-smoke.mjs \
-  "$browser_qa/node_modules/playwright-core/index.mjs" "$browser_qa/captures"
+  "$browser_qa/node_modules/playwright-core/index.mjs" "$browser_qa/captures" --hub
 ```
 
 The journey exercises the authenticated dashboard on desktop and phone viewports
