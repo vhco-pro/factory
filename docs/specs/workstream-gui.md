@@ -1429,6 +1429,7 @@ None.
 | 2026-12-03 | R-89 | spec | `7da55932696671be868dfb9ce0514d0fca5f02e8` | gpt-6.2-sol | procedural | 1 blocking, 12 should-fix, 1 nit |
 | 2026-12-03 | R-90 | spec | `204067933c9f4521439aebba2fcb17e49a9f387b` | gpt-6.2-sol | procedural | 1 blocking, 9 should-fix, 0 nit |
 | 2026-12-04 | R-91 | spec | `33b21b55768f019163a848f984a6ce22d92eb99a` | gpt-6.2-sol | procedural | 3 blocking, 7 should-fix, 1 nit |
+| 2026-12-04 | R-92 | spec | `affa2d561c0b5cbb84c5300d2cb0faf3c2029cc0` | gpt-6.2-sol | procedural | 2 blocking, 6 should-fix, 1 nit |
 
 ### R-1
 
@@ -8048,6 +8049,71 @@ SEVERITY: nit
 WHERE: Design > Preparation and publishing > Claude cloud-session follow-ups, Sources.
 EVIDENCE: The revised sender design cites the Claude cloud-session follow-up procedure at `docs/specs/workstream-gui.md:625-632`. It is missing from Sources, which lists the separate Remote Control page. [Claude cloud-session follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli)
 PROPOSAL: Add the cloud-session follow-up page to Sources with the specific CLI behavior it supports.
+
+### R-92
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Frontmatter > status description, Context > Owner summary > legacy sends, Scope > older ledger reader, Design > Preparation and publishing > fresh send authorization, AC-03, Test Plan > AC-03, Tasks > T90, workstream README > Read the live Mac workstream and Open a chat or send a reply.
+EVIDENCE: `docs/specs/workstream-gui.md:653-658` requires a fresh read before sending. `github.ts:18-25` starts a GET without requiring HTTP cache revalidation. A read-only GET of the public issue API returned `Cache-Control: public, max-age=60, s-maxage=60`. The proof can pass against a source fixture that always returns its latest state while a shared cache can still answer the real send check with a withdrawn decision. [HTTP caching rules](https://www.rfc-editor.org/rfc/rfc9111.html#section-4).
+PROPOSAL: Require the send path to revalidate the ledger with GitHub and refuse when it cannot establish freshness. Prove that a cached eligible response cannot authorize a send after the authoritative ledger changes, and distinguish submit-time revalidation from the ordinary polling interval in the guide.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: blocking
+WHERE: Context > Owner summary > legacy sends and trusted account boundary, Scope > older ledger reader, Design > Runtime, trust and installation and Preparation and publishing > legacy sender, AC-03 and AC-05, Test Plan > AC-03 and AC-05, Tasks > T90, workstream README > Install from a selected marketplace commit, Read the live Mac workstream and Open a chat or send a reply.
+EVIDENCE: `workstream/README.md:559-573` directs the owner to run the credentialed legacy sender from checkout code. The recipe gives no protection requirement for that checkout, its Bun configuration or the Claude executable resolved from the inherited `PATH` at `replies.ts:32-46`. If the owner follows it in the harness checkout, code controlled by the harness can execute with the account authority needed to reach the verified cloud session, before the reply confirmation checks run. The AC-03 sender stub bypasses that launch boundary. [Bun runtime preloads](https://bun.com/docs/runtime/bunfig#preload).
+PROPOSAL: Require a protected launch path for the credentialed legacy reader, including its runtime configuration, Claude executable and selected profile. Exercise that path with disposable credentials and verify the harness account cannot replace any executed input.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Frontmatter > status description, Context > Owner summary > legacy sends, Scope > older ledger reader, Design > Preparation and publishing > approval token and refusal ordering, AC-03, Test Plan > AC-03, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: The revised AC-03 format-switch case changes the format and the reply bytes together. A token that omits the format can pass that case by rejecting the changed bytes. The malformed-question case also accepts a generic 409 with zero sender calls. Since Design issues tokens only for eligible choices, an invalid token can produce that outcome without establishing which guard refused the request.
+PROPOSAL: Add a format-only change with matching selectors, normalized question, reply bytes and destination. In the blocked-question case, assert the eligibility refusal separately from missing, malformed and stale-token refusals.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > valid legacy sends, Scope > older ledger reader, Design > Preparation and publishing > authoritative format and duplicate-attempt handling, AC-03, Test Plan > AC-03, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: The revised proof allows a fresh confirmation for a structured question that reuses the Markdown question ID. It starts with zero earlier sender calls. Design keeps the existing duplicate-attempt rule, and `replies.ts:61-81` keys reservations by ledger scope, destination URL and question ID across restarts. An earlier queued or uncertain Markdown send can therefore block a newly confirmed structured decision with the same selectors. The document gives the owner no outcome for that case.
+PROPOSAL: Define how the reader handles an existing reservation when the authoritative format changes. Prove that a format switch cannot repeat an uncertain send, and document how to proceed when a fresh decision is held by the earlier reservation.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > local verification, Design > Runtime, trust and installation > both catalog checks, AC-01 and AC-05, Test Plan > installed dashboard verification, Tasks > T14 through T17 and T95, workstream README > Verify the installed private dashboard and Verify both exact catalog installs.
+EVIDENCE: The revised catalog commands inherit the browser driver's environment at `workstream/README.md:392-405`. `hub-browser.mjs:45-49,73-88` can skip Firefox and substitute either browser executable. The aggregate verifier rejects the skip flag, but the standalone catalog procedure has no equivalent check. It can complete both catalog iterations without producing both required browser results.
+PROPOSAL: Make the catalog procedure require both pinned browser builds and record the executable identity and captures for each engine and catalog. Keep any run with browser overrides separate from that proof.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > local verification, Test Plan > installed dashboard verification and fixed-commit visual evidence, Tasks > T16, T17 and T95, workstream README > Verify the installed private dashboard and Verify both exact catalog installs.
+EVIDENCE: The revised setup pins Playwright at `workstream/README.md:327-335` but installs TypeScript, Node declarations and Bun declarations without versions or a lockfile. `verify.ts:8,58-60` uses those downloaded tools for strict checking. The same candidate can receive different language checks on successive disposable runs. `conventions/frontend-testing.md:26-38` calls for pinned verification tools.
+PROPOSAL: Use a reproducible dependency set for the verifier and record the Bun and type-checker versions with the evidence.
+
+FINDING: F-07
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Context > Owner summary and Background, Scope > private Mac inbox, Design > Preparation and publishing > report-local identity and Dashboard and native links > pairing, AC-03, Test Plan > AC-01 and AC-03, Open Questions, workstream README > Pair a question.
+EVIDENCE: The revised AC-01 proof records the extra confirmation after a routine publication, but it gives no outcome for the case where the owner must find the same native chat again before the dashboard can help. The issue identifies finding the original conversation as the step that can delay a decision. A native handoff can pass while routine publications repeatedly put that step back on the owner. [Mac dashboard milestone](https://github.com/michielvha/vh-adlc/issues/259).
+PROPOSAL: Compare the steps to reach the original chat before and after a routine publication. Record the owner's decision on whether the private inbox justifies repeated pairing if the existing verified-link reader takes fewer steps.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > GitHub links, Design > Preparation and publishing > repository binding and Dashboard and native links > GitHub links, AC-09, Test Plan > AC-09, workstream README > Private Mac dashboard and Prepare and publish a report.
+EVIDENCE: `workstream/README.md:15-19` says configuring a repository enables work-item links, commit links and reported state icons. Design at `docs/specs/workstream-gui.md:488-500,502-514` also requires the report's repository binding for shorthand links and reported states. The older unbound report case supports only explicit matching URLs with neutral state. An owner following the introduction can mistake that deliberate behavior for a broken repository setting.
+PROPOSAL: State the report-binding requirement in the introductory guide and describe what an older unbound report can still link.
+
+FINDING: F-09
+KIND: factual
+SEVERITY: nit
+WHERE: Frontmatter > issue, Context > Background, Sources.
+EVIDENCE: The Background cites the Mac ledger for the pilot's harm. The linked tracking issue directly describes the manual chat lookup and its effect on the next revision, but it is missing from Sources. [Mac dashboard milestone](https://github.com/michielvha/vh-adlc/issues/259).
+PROPOSAL: Cite the tracking issue beside the workflow harm it documents and list it in Sources.
 
 ## Sources
 
