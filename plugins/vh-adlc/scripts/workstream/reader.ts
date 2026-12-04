@@ -1,8 +1,8 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { readSnapshotIfPresent, replyMatchesChat, type Snapshot } from "./ledger";
+import { readSnapshotIfPresent, type Question, type Snapshot } from "./ledger";
 import { readMarkdownLedgerView, type MarkdownLedger } from "./markdown-ledger";
-import { claudeChatLink, type ChatLink, type ReplyDelivery } from "./replies";
+import { claudeChatLink, type ChatLink, type ConfirmedReply, type ReplyDelivery } from "./replies";
 
 export type WorkstreamSource = {
   workspaceId: string;
@@ -12,7 +12,9 @@ export type WorkstreamSource = {
   pollIntervalMs?: number;
   replies?: ReplyDelivery;
   chatLinks?: readonly ChatLink[];
+  ownerConfirmedReplyDestination?: boolean;
   readLedger(): Promise<string | MarkdownLedger>;
+  readLedgerForReply?(): Promise<string | MarkdownLedger>;
 };
 
 export type DashboardView = {
@@ -20,6 +22,7 @@ export type DashboardView = {
   snapshot: Snapshot | null;
   format?: "github-markdown";
   replyProblems?: ReturnType<typeof readMarkdownLedgerView>["replyProblems"];
+  replyApprovals?: Record<string, ReplyApproval>;
   replyTo?: ChatLink;
   chatLinks?: ChatLink[];
   lastReadAt: string | null;
@@ -27,7 +30,18 @@ export type DashboardView = {
   demo?: boolean;
 };
 
+type ReplyApproval = {
+  tokens?: Record<number, string>;
+  blocked?: string;
+  unsafeCodePoints?: string[];
+  unsafeOptions?: number[];
+};
+
 const username = "owner";
+const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
+const changedLedger = "The ledger changed or could not be checked. Refresh before sending.";
+const unavailableHistory = "Earlier replies could not be reconciled. Open the chat to answer.";
+const heldReply = "A send was already attempted or is in progress. Check the chat before replying again.";
 const identifier = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const securityHeaders = {
   "Cache-Control": "no-store",
@@ -62,19 +76,62 @@ function response(body: BodyInit, type: string, status = 200, headers: Record<st
   });
 }
 
+function unsafeCharacters(fields: (string | null | undefined)[]) {
+  const found = new Set<string>();
+  for (const field of fields) {
+    for (const character of field ?? "") {
+      if (character !== " " && /[\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Cs}]/u.test(character)) {
+        found.add("U+" + character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0"));
+      }
+    }
+  }
+  return [...found];
+}
+
+function checkReplyUrl(url: string) {
+  if (unsafeCharacters([url, decodeURIComponent(url)]).length) throw new Error("Unsafe Claude destination URL");
+}
+
+function replySafety(ask: Question, destination?: ChatLink) {
+  const fields = [ask.title, ask.reason, ask.channel, ask.target, ask.recommendation, ask.source, destination?.label];
+  const unsafeOptions = ask.options.flatMap(({ reply }, index) => unsafeCharacters([reply]).length ? [index] : []);
+  const unsafeCodePoints = unsafeCharacters([...fields, ...ask.options.flatMap((option) => [
+    option.label, option.detail, option.authorization, option.reply, option.replyChannel,
+  ])]);
+  return unsafeCodePoints.length ? { unsafeCodePoints, unsafeOptions } : undefined;
+}
+
+function confirmation(view: DashboardView, ask: Question, reply: string): ConfirmedReply {
+  const format = view.format ?? "structured";
+  const markdownTarget = view.format && /^(.*?) at ([a-f0-9]{7,40})$/i.exec(ask.target);
+  return { askId: ask.id, reply, decision: { format, title: ask.title, target: markdownTarget ? markdownTarget[1] : ask.target,
+    revision: ask.revision ?? (markdownTarget ? markdownTarget[2] : undefined), options: ask.options } };
+}
+
 export async function startReader(source: WorkstreamSource, transport?: {
   hostname: string;
-  tls: { key: Buffer; cert: Buffer };
+  tls: Bun.TLSOptions;
 }) {
   if (!identifier.test(source.workspaceId) || !identifier.test(source.workstreamId)) {
     throw new Error("Invalid workspace or workstream ID");
+  }
+  if (transport && !/^[a-f0-9]{32}\.workstream\.localhost$/.test(transport.hostname)) {
+    throw new Error("Invalid protected reader hostname");
   }
   if (source.ledgerUrl) {
     const url = URL.parse(source.ledgerUrl);
     if (url?.origin !== "https://github.com" || url.username || url.password) throw new Error("Invalid ledger link");
   }
 
-  const chatLinks = source.chatLinks?.map(({ label, url }) => claudeChatLink(url, label));
+  const chatLinks = source.chatLinks?.map(({ label, url }) => {
+    checkReplyUrl(url);
+    return claudeChatLink(url, label);
+  });
+  const replyTo = source.replies && { label: source.replies.label, url: source.replies.url };
+  if (replyTo) {
+    checkReplyUrl(replyTo.url);
+    if (claudeChatLink(replyTo.url, "Verified chat").url !== replyTo.url) throw new Error("Use a canonical Claude destination URL");
+  }
   const names = [...(chatLinks ?? []), ...(source.replies ? [source.replies] : [])]
     .map(({ label }) => label.toLowerCase());
   if (new Set(names).size !== names.length) throw new Error("Duplicate dashboard chat name");
@@ -90,52 +147,114 @@ export async function startReader(source: WorkstreamSource, transport?: {
 
   const password = randomBytes(18).toString("base64url");
   const auth = digest(Buffer.from(`${username}:${password}`).toString("base64"));
-  // This cache belongs to the single configured workspace and workstream. The API checks both IDs before using it.
-  let last: Pick<DashboardView, "format" | "lastReadAt" | "replyProblems"> & { snapshot: Snapshot } | undefined;
+  const confirmationKey = randomBytes(32);
+  type AcceptedLedger = Pick<DashboardView, "format" | "lastReadAt" | "replyProblems"> & { snapshot: Snapshot };
+  let last: { view: AcceptedLedger; bodyDigest?: string } | undefined;
+  let previous: AcceptedLedger | undefined;
   let pending: Promise<DashboardView> | undefined;
-  let cached: { view: DashboardView; nextReadAt: number } | undefined;
+  let readOrder = 0;
+  let cached: { view: DashboardView; nextReadAt: number; order: number } | undefined;
   const sourceDetails = {
     ...(source.ledgerUrl ? { ledgerUrl: source.ledgerUrl } : {}),
     ...(source.demo ? { demo: true } : {}),
     ...(chatLinks?.length ? { chatLinks } : {}),
-    ...(source.replies ? { replyTo: { label: source.replies.label, url: source.replies.url } } : {}),
+    ...(replyTo ? { replyTo } : {}),
   };
 
-  async function read(): Promise<DashboardView> {
+  async function read(loader: WorkstreamSource["readLedger"]): Promise<DashboardView> {
     try {
-      const ledger = await source.readLedger();
-      const structured = readSnapshotIfPresent(typeof ledger === "string" ? ledger : ledger.body);
+      const ledger = await loader();
+      const body = typeof ledger === "string" ? ledger : ledger.body;
+      const structured = readSnapshotIfPresent(body);
       const markdown = !structured && typeof ledger !== "string" && source.ledgerUrl
         ? readMarkdownLedgerView(ledger, source.workstreamId, source.ledgerUrl) : null;
       const snapshot = structured ?? markdown?.snapshot;
       const format = markdown ? "github-markdown" : undefined;
+      const bodyDigest = markdown ? digest(body).toString("hex") : undefined;
       const lastReadAt = new Date().toISOString();
       if (!snapshot) {
         if (last) throw new Error("The published snapshot disappeared");
         return { state: "legacy", snapshot: null, lastReadAt, ...sourceDetails };
       }
       if (snapshot.workstream.id !== source.workstreamId) throw new Error("Workstream identity changed");
-      if (last && last.format === undefined && format !== undefined) throw new Error("The structured snapshot disappeared");
-      if (last && last.format === format && (snapshot.revision < last.snapshot.revision ||
-          (snapshot.revision === last.snapshot.revision && JSON.stringify(snapshot) !== JSON.stringify(last.snapshot)))) {
+      if (last && last.view.format === undefined && format !== undefined) throw new Error("The structured snapshot disappeared");
+      if (last && last.view.format === format && (snapshot.revision < last.view.snapshot.revision ||
+          (snapshot.revision === last.view.snapshot.revision && (bodyDigest !== last.bodyDigest ||
+            JSON.stringify(snapshot) !== JSON.stringify(last.view.snapshot))))) {
         throw new Error("The published revision moved backwards or changed in place");
       }
-      last = { snapshot, lastReadAt, ...(format ? { format } : {}),
+      if (last && (last.view.snapshot.revision !== snapshot.revision || last.view.format !== format)) previous = last.view;
+      const view: AcceptedLedger = { snapshot, lastReadAt, ...(format ? { format } : {}),
         ...(markdown && Object.keys(markdown.replyProblems).length ? { replyProblems: markdown.replyProblems } : {}) };
-      return { state: "current", ...last, ...sourceDetails };
+      last = { view, bodyDigest };
+      return { state: "current", ...view, ...sourceDetails };
     } catch {
-      if (last) return { state: "stale", ...last, ...sourceDetails };
+      if (last) return { state: "stale", ...last.view, ...sourceDetails };
       return { state: "unavailable", snapshot: null, lastReadAt: null, ...sourceDetails };
     }
   }
 
-  function checkLedger(force = false) {
-    if (!force && cached && Date.now() < cached.nextReadAt) return Promise.resolve(cached.view);
-    pending ??= read().then((view) => {
-      cached = { view, nextReadAt: Date.now() + (source.pollIntervalMs ?? 0) };
-      return view;
-    }).finally(() => { pending = undefined; });
+  async function readAndCache(loader: WorkstreamSource["readLedger"]) {
+    const order = ++readOrder;
+    const view = await read(loader);
+    if (!cached || order > cached.order) cached = { view, order, nextReadAt: Date.now() + (source.pollIntervalMs ?? 0) };
+    return view;
+  }
+
+  function checkLedger() {
+    if (cached && Date.now() < cached.nextReadAt) return Promise.resolve(cached.view);
+    pending ??= readAndCache(source.readLedger).finally(() => { pending = undefined; });
     return pending;
+  }
+
+  function explanation(view: DashboardView, ask: Question, safety = replySafety(ask, replyTo)) {
+    const problem = view.replyProblems?.[ask.id];
+    if (problem === "ambiguous") return "This question has ambiguous replies. Check the original decision.";
+    if (problem) return "This question contains a malformed reply. Check the original decision.";
+    if (safety) return "This question contains characters that cannot be confirmed safely. Open the chat to answer.";
+    if (!replyTo) return undefined;
+    if (ask.channel !== replyTo.label || (ask.channel === "Orchestrator chat" && !source.ownerConfirmedReplyDestination)) {
+      return "This question has no verified matching answer channel.";
+    }
+    if (!source.readLedgerForReply || !source.replies?.withHold) return "Reply delivery could not be configured. Open the chat to answer.";
+  }
+
+  function token(view: DashboardView, ask: Question, option: number) {
+    return createHmac("sha256", confirmationKey).update(JSON.stringify([
+      source.ledgerUrl ?? null, source.workspaceId, source.workstreamId,
+      view.format ?? "structured", view.snapshot!.revision, ask, option, ask.options[option],
+      ask.options[option].reply, replyTo?.label, replyTo?.url,
+    ])).digest("base64url");
+  }
+
+  async function approvalView(view: DashboardView): Promise<DashboardView> {
+    const approvals: [string, ReplyApproval][] = [];
+    for (const ask of view.snapshot?.asks ?? []) {
+      const safety = replySafety(ask, replyTo);
+      const blocked = explanation(view, ask, safety);
+      if (blocked || safety) approvals.push([ask.id, { blocked, ...safety }]);
+      else if (replyTo && view.state === "current" && (ask.status === undefined || ask.status === "open")) {
+        const tokens: Record<number, string> = {};
+        let limitation: string | undefined;
+        for (const [option, choice] of ask.options.entries()) {
+          if (choice.reply === undefined) continue;
+          const permission = await source.replies?.check?.(confirmation(view, ask, choice.reply));
+          if (permission === undefined || permission === "eligible") tokens[option] = token(view, ask, option);
+          else limitation = permission === "duplicate" ? heldReply : unavailableHistory;
+        }
+        if (Object.keys(tokens).length) approvals.push([ask.id, { tokens }]);
+        else if (limitation) approvals.push([ask.id, { blocked: limitation }]);
+      }
+    }
+    return approvals.length ? { ...view, replyApprovals: Object.fromEntries(approvals) } : view;
+  }
+
+  function correspondingMarkdownQuestion(view: DashboardView, askId: string, revision: number) {
+    if (!view.format || !previous?.format || previous.snapshot.revision !== revision) return;
+    const earlier = previous.snapshot.asks?.find(({ id }) => id === askId);
+    if (!earlier) return;
+    const matches = view.snapshot?.asks?.filter(({ title, target }) => title === earlier.title && target === earlier.target);
+    if (matches?.length === 1) return matches[0];
   }
 
   async function queueReply(request: Request, replies: ReplyDelivery) {
@@ -143,35 +262,38 @@ export async function startReader(source: WorkstreamSource, transport?: {
     if (type !== "application/json") return response("Expected JSON", "text/plain", 415);
     let input: unknown;
     try { input = await request.json(); } catch { return response("Invalid JSON", "text/plain", 400); }
-    if (!input || typeof input !== "object" || Object.keys(input).length !== 3
+    if (!input || typeof input !== "object" || Object.keys(input).length !== 4
         || !("askId" in input) || typeof input.askId !== "string" || !identifier.test(input.askId)
-        || !("revision" in input) || !Number.isSafeInteger(input.revision)
-        || !("option" in input) || typeof input.option !== "number" || !Number.isSafeInteger(input.option) || input.option < 0) {
-      return response("Invalid question, revision or option", "text/plain", 422);
+        || !("revision" in input) || typeof input.revision !== "number" || !Number.isSafeInteger(input.revision) || input.revision < 1
+        || !("option" in input) || typeof input.option !== "number" || !Number.isSafeInteger(input.option) || input.option < 0
+        || !("approvalToken" in input) || typeof input.approvalToken !== "string" || !tokenFormat.test(input.approvalToken)) {
+      return response("Invalid question, revision, option or approval token", "text/plain", 422);
     }
-    const latest = await checkLedger(true);
-    const snapshot = latest.snapshot;
-    if (latest.state !== "current" || !snapshot || input.revision !== snapshot.revision) {
-      return response("The ledger changed or could not be checked. Refresh before sending.", "text/plain", 409);
-    }
-    const ask = snapshot.asks?.find(({ id, status }) => id === input.askId && (status === undefined || status === "open"));
-    const problem = ask && latest.replyProblems?.[ask.id];
-    if (problem) {
-      return response(problem === "ambiguous"
-        ? "This question has ambiguous replies. Check the original decision."
-        : "This question contains a malformed reply. Check the original decision.", "text/plain", 409);
-    }
-    const reply = ask?.options[input.option]?.reply;
-    if (!ask || !reply) return response("This choice has no exact reply in the current ledger.", "text/plain", 422);
-    if (!replyMatchesChat(ask.channel, replies.label, latest.format === "github-markdown")) {
-      return response("This question names a different chat.", "text/plain", 409);
-    }
-
-    const result = await replies.queue(ask.id, reply);
+    const { askId, revision, option, approvalToken } = input;
+    const { readLedgerForReply } = source;
+    if (!readLedgerForReply || !replies.withHold) return response(changedLedger, "text/plain", 409);
+    const refuse = (message: string, status = 409) => ({ refused: response(message, "text/plain", status) });
+    const result = await replies.withHold(async () => {
+      const latest = await readAndCache(readLedgerForReply);
+      const snapshot = latest.snapshot;
+      if (latest.state !== "current" || !snapshot) return refuse(changedLedger);
+      const ask = snapshot.asks?.find(({ id, status }) => id === askId && (status === undefined || status === "open"));
+      // A regenerated Markdown ID can explain a refusal. It never authorizes the new choice.
+      const current = ask ?? correspondingMarkdownQuestion(latest, askId, revision);
+      const blocked = current && explanation(latest, current);
+      if (blocked) return refuse(blocked);
+      if (!ask || revision !== snapshot.revision) return refuse(changedLedger);
+      const reply = ask.options[option]?.reply;
+      if (reply === undefined) return refuse("This choice has no exact reply in the current ledger.", 422);
+      if (!timingSafeEqual(Buffer.from(approvalToken), Buffer.from(token(latest, ask, option)))) return refuse(changedLedger);
+      return confirmation(latest, ask, reply);
+    });
+    if (typeof result === "object") return result.refused;
     switch (result) {
       case "queued": return response('{"status":"queued"}', "application/json", 202);
-      case "duplicate": return response("A send was already attempted for this question. Check the chat before replying again.", "text/plain", 409);
-      case "rejected": return response("Claude rejected the send. Check the configured chat and try again.", "text/plain", 502);
+      case "duplicate": return response(heldReply, "text/plain", 409);
+      case "continuity_unknown": return response(unavailableHistory, "text/plain", 409);
+      case "rejected": return response("The sender declined before starting Claude. Check the configured chat and try again.", "text/plain", 502);
       case "unknown": return response("Delivery could not be confirmed. Check the chat before replying again.", "text/plain", 502);
     }
   }
@@ -210,7 +332,7 @@ export async function startReader(source: WorkstreamSource, transport?: {
         case "/dashboard.js": return response(js, "text/javascript; charset=utf-8");
         case "/api/snapshot":
           if (!authorizedStream(viewer, url.searchParams, source)) return response("Workstream unavailable", "text/plain", 404);
-          return response(JSON.stringify(await checkLedger()), "application/json; charset=utf-8");
+          return response(JSON.stringify(await approvalView(await checkLedger())), "application/json; charset=utf-8");
         default: return response("Not found", "text/plain", 404);
       }
     },

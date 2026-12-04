@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
-import { initializeLedger, publishLedger } from "../../../plugins/vh-adlc/scripts/workstream/ledger";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { githubSource } from "../../../plugins/vh-adlc/scripts/workstream/github";
+import { initializeLedger, publishLedger, readSnapshot } from "../../../plugins/vh-adlc/scripts/workstream/ledger";
 import { prepareMarkdownReport } from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
 import { startReader, type WorkstreamSource } from "../../../plugins/vh-adlc/scripts/workstream/reader";
 
@@ -12,7 +13,7 @@ const second = publishLedger(first, batch).body;
 const readers: Awaited<ReturnType<typeof startReader>>[] = [];
 
 async function reader(readLedger: WorkstreamSource["readLedger"],
-    options: Pick<WorkstreamSource, "pollIntervalMs" | "ledgerUrl" | "replies"> = {}) {
+    options: Partial<Omit<WorkstreamSource, "workspaceId" | "workstreamId" | "readLedger">> = {}) {
   const running = await startReader({ workspaceId: "owner", workstreamId: "stackweaver-rehearsal", readLedger, ...options });
   readers.push(running);
   return {
@@ -109,8 +110,19 @@ test("GitHub polling returns the same read time to multiple clients inside the p
   expect(reads).toBe(1);
 });
 
+function recordingSender(sent: string[], label = "Worker"): NonNullable<WorkstreamSource["replies"]> {
+  const queue = async (_id: string, reply: string) => { sent.push(reply); return "queued" as const; };
+  return { label, url: "https://claude.ai/code/session_worker", queue,
+    async withHold(validate) {
+      const available = await validate();
+      if ("refused" in available) return available;
+      return queue(available.askId, available.reply);
+    },
+  };
+}
+
 test("a malformed inline declaration blocks only its question from legacy sending", async () => {
-  const body = [
+  const malformed = [
     "## Sub-sessions",
     "| Feature | State | Next step |",
     "| --- | --- | --- |",
@@ -123,28 +135,42 @@ test("a malformed inline declaration blocks only its question from legacy sendin
     '  A: Review Reply in "Worker": "check  it".',
   ].join("\n");
   const sent: string[] = [];
-  const running = await reader(async () => ({ title: "Workstream", body, updatedAt: "2026-11-30T10:19:17Z" }), {
+  let body = malformed.replace('Reply in "": "park".', 'Reply in "Worker": "park".');
+  let updatedAt = "2026-11-30T10:19:17Z";
+  let fresh = 0;
+  const poll = async () => ({ title: "Workstream", body, updatedAt });
+  const running = await reader(poll, {
     ledgerUrl: "https://github.com/example/project/issues/1",
-    replies: { label: "Worker", url: "https://claude.ai/code/session_worker",
-      queue: async (_id, reply) => { sent.push(reply); return "queued"; } },
+    replies: recordingSender(sent),
+    readLedgerForReply: async () => { fresh += 1; return poll(); },
   });
-  const { snapshot, replyProblems } = await (await running.get()).json();
+  const original = await (await running.get()).json();
+  const oldAsk = original.snapshot.asks[0];
+  const originalToken = original.replyApprovals[oldAsk.id].tokens[0];
+  expect(originalToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  body = malformed;
+  updatedAt = "2026-11-30T10:20:17Z";
+  const { snapshot, replyProblems, replyApprovals } = await (await running.get()).json();
   const [blocked, valid] = snapshot.asks;
   expect(blocked.options).toMatchObject([
     { reply: "ship  it" }, { label: "B", detail: "Deploy using the approved procedure" },
   ]);
   expect(replyProblems).toEqual({ [blocked.id]: "malformed" });
-  const submit = (askId: string) => running.get("/api/replies", {
+  expect(replyApprovals[blocked.id].tokens).toBeUndefined();
+  const submit = (askId: string, revision: number, approvalToken?: string) => running.get("/api/replies", {
     method: "POST",
     headers: { origin: running.server.url.origin, "content-type": "application/json" },
-    body: JSON.stringify({ askId, revision: snapshot.revision, option: 0 }),
+    body: JSON.stringify({ askId, revision, option: 0, approvalToken }),
   });
 
-  const refused = await submit(blocked.id);
+  expect((await submit(blocked.id, snapshot.revision)).status).toBe(422);
+  expect((await submit(blocked.id, snapshot.revision, "bad token")).status).toBe(422);
+  expect(fresh).toBe(0);
+  const refused = await submit(oldAsk.id, original.snapshot.revision, originalToken);
   expect(refused.status).toBe(409);
   expect(await refused.text()).toContain("malformed reply");
   expect(sent).toEqual([]);
-  expect((await submit(valid.id)).status).toBe(202);
+  expect((await submit(valid.id, snapshot.revision, replyApprovals[valid.id].tokens[0])).status).toBe(202);
   expect(sent).toEqual(["check  it"]);
 });
 
@@ -167,20 +193,24 @@ test("the legacy Markdown sender requires a single recorded destination matching
   const running = await startReader({
     workspaceId: "owner", workstreamId: "stackweaver-rehearsal", ledgerUrl,
     readLedger: async () => ({ title: "Workstream", body, updatedAt }),
-    replies: { label: "Worker", url: "https://claude.ai/code/session_worker",
-      queue: async (_id, reply) => { posted.push(reply); return "queued"; } },
+    readLedgerForReply: async () => ({ title: "Workstream", body, updatedAt }),
+    replies: recordingSender(posted),
   });
   readers.push(running);
   const authorization = "Basic " + Buffer.from(running.username + ":" + running.password).toString("base64");
+  let approvals: { [askId: string]: { tokens?: Record<number, string> } } | undefined;
   const read = async () => {
     const response = await fetch(new URL("/api/snapshot", running.server.url), { headers: { authorization } });
-    return (await response.json()).snapshot;
+    const view = await response.json();
+    approvals = view.replyApprovals;
+    return view.snapshot;
   };
   const submit = (snapshot: { revision: number; asks: { id: string }[] }, option: number) =>
     fetch(new URL("/api/replies", running.server.url), {
       method: "POST",
       headers: { authorization, origin: running.server.url.origin, "content-type": "application/json" },
-      body: JSON.stringify({ askId: snapshot.asks[0].id, revision: snapshot.revision, option }),
+      body: JSON.stringify({ askId: snapshot.asks[0].id, revision: snapshot.revision, option,
+        approvalToken: approvals?.[snapshot.asks[0].id]?.tokens?.[option] ?? "A".repeat(43) }),
     });
   const distinct = await read();
   expect((await submit(distinct, 0)).status).toBe(409);
@@ -249,4 +279,136 @@ test("the legacy Markdown sender requires a single recorded destination matching
   expect(common.asks[0].channel).toBe("Worker");
   expect((await submit(common, 1)).status).toBe(202);
   expect(posted).toEqual(["park  it"]);
+});
+
+
+test("dedicated GitHub submit reads exclude cached or incomplete responses and preserve issue identity", async () => {
+  const refuseNetwork = () => { throw new Error("Unexpected network call"); };
+  const network = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => refuseNetwork(),
+    { preconnect: refuseNetwork }));
+  try {
+    const issue = { number: 12, repository_url: "https://api.github.com/repos/example/work", title: "Fixture",
+      body: legacy, updated_at: "2026-11-30T10:19:17Z" };
+    const calls: [string, RequestInit | undefined][] = [];
+    let result = () => Response.json(issue);
+    const source = githubSource("Example/Work#12", { markdown: true, token: "disposable fixture secret",
+      fetchIssue: async (url, init) => { calls.push([url, init]); return result(); } });
+    await source.readLedger();
+    expect(await source.readLedgerForReply()).toMatchObject({ title: "Fixture" });
+    await source.readLedgerForReply();
+    expect(calls[0][0]).toBe("https://api.github.com/repos/Example/Work/issues/12");
+    expect(new URL(calls[1][0]).pathname).toBe(new URL(calls[0][0]).pathname);
+    expect(new URL(calls[1][0]).search).not.toBe("");
+    expect(calls[1][0]).not.toBe(calls[2][0]);
+    expect(calls[1][1]).toMatchObject({ cache: "no-store", redirect: "error" });
+    expect(new Headers(calls[1][1]?.headers).get("Cache-Control")).toBe("no-cache, no-store");
+    for (const bad of [() => Response.json(issue, { headers: { Age: "2" } }), () => new Response(null, { status: 304 }),
+      () => Response.json(issue, { status: 206 }), () => Response.json({ ...issue, number: 13 }),
+      () => Response.json({ ...issue, repository_url: "https://api.github.com/repos/elsewhere/work" })]) {
+      result = bad;
+      await expect(source.readLedgerForReply()).rejects.toThrow();
+    }
+    expect(network).not.toHaveBeenCalled();
+  } finally { network.mockRestore(); }
+});
+
+const replyLedgerUrl = "https://github.com/example/project/issues/1";
+const replyUpdatedAt = "2026-11-30T10:19:17Z";
+const replyMarkdown = [
+  "## Sub-sessions", "| Feature | State | Next step |", "| --- | --- | --- |", "| Worker | active | Read the report |",
+  "", "## Open decisions", "- **Which release?**", '  A: Ship Reply in "Worker": "ship  it".',
+].join("\n");
+
+type RunningReader = Awaited<ReturnType<typeof reader>>;
+async function submitApproval(running: RunningReader, view: { snapshot: { revision: number; asks: { id: string }[] };
+  replyApprovals: Record<string, { tokens: Record<number, string> }> }, ask = 0, option = 0) {
+  const askId = view.snapshot.asks[ask].id;
+  return running.get("/api/replies", { method: "POST",
+    headers: { origin: running.server.url.origin, "content-type": "application/json" },
+    body: JSON.stringify({ askId, revision: view.snapshot.revision, option,
+      approvalToken: view.replyApprovals[askId].tokens[option] }) });
+}
+
+test("same revision, question and choice selectors cannot carry approval into another ledger format", async () => {
+  const sent: string[] = [];
+  let body = replyMarkdown;
+  const load = async () => ({ title: "Workstream", body, updatedAt: replyUpdatedAt });
+  const running = await reader(load, { ledgerUrl: replyLedgerUrl, replies: recordingSender(sent), readLedgerForReply: load });
+  const prior = await (await running.get()).json();
+  const shown = prior.snapshot.asks[0];
+  const managed = readSnapshot(first);
+  body = initializeLedger(replyMarkdown, { ...managed,
+    asks: [{ ...shown, sessionId: managed.sessions[0].id, options: [{ ...shown.options[0], detail: "Ship", reply: "managed  text" }] }],
+  }).replace('"revision":1,', '"revision":' + prior.snapshot.revision + ',');
+  expect((await submitApproval(running, prior)).status).toBe(409);
+  expect(sent).toEqual([]);
+  const current = await (await running.get()).json();
+  expect(current.format).toBeUndefined();
+  expect(current.snapshot.revision).toBe(prior.snapshot.revision);
+  expect(current.snapshot.asks[0].id).toBe(shown.id);
+  expect(current.replyApprovals[shown.id].tokens[0]).not.toBe(prior.replyApprovals[shown.id].tokens[0]);
+  expect((await submitApproval(running, current)).status).toBe(202);
+  expect(sent).toEqual(["managed  text"]);
+});
+
+test("a fresh submit never waits for or reuses an in-flight ordinary poll", async () => {
+  const sent: string[] = [];
+  const ordinaryPending = Promise.withResolvers<void>();
+  const ordinaryRelease = Promise.withResolvers<void>();
+  const result = { title: "Workstream", body: replyMarkdown, updatedAt: replyUpdatedAt };
+  let loads = 0;
+  let fresh = 0;
+  const running = await reader(async () => {
+    if (++loads > 1) { ordinaryPending.resolve(); await ordinaryRelease.promise; }
+    return result;
+  }, { ledgerUrl: replyLedgerUrl, replies: recordingSender(sent),
+    readLedgerForReply: async () => { fresh += 1; return result; } });
+  const prior = await (await running.get()).json();
+  const refreshing = running.get();
+  await ordinaryPending.promise;
+  try {
+    const submitted = await Promise.race([submitApproval(running, prior), Bun.sleep(200).then(() => null)]);
+    expect(submitted?.status).toBe(202);
+    expect(fresh).toBe(1);
+    expect(sent).toEqual(["ship  it"]);
+  } finally { ordinaryRelease.resolve(); await refreshing; }
+});
+
+test("a changed Markdown body with the same timestamp stays stale until a new reader sees it", async () => {
+  const sent: string[] = [];
+  let body = replyMarkdown;
+  const load = async () => ({ title: "Workstream", body, updatedAt: replyUpdatedAt });
+  const options = { ledgerUrl: replyLedgerUrl, replies: recordingSender(sent), readLedgerForReply: load };
+  const running = await reader(load, options);
+  const earlier = await (await running.get()).json();
+  body = body.replace("ship  it", "review  it");
+  expect((await submitApproval(running, earlier)).status).toBe(409);
+  const retained = await (await running.get()).json();
+  expect(retained.state).toBe("stale");
+  expect(retained.replyApprovals?.[earlier.snapshot.asks[0].id]?.tokens).toBeUndefined();
+  expect(sent).toEqual([]);
+  const restarted = await reader(load, options);
+  const current = await (await restarted.get()).json();
+  expect((await submitApproval(restarted, current)).status).toBe(202);
+  expect(sent).toEqual(["review  it"]);
+});
+
+test("invisible confirmation characters disable a whole question while ordinary Unicode sends exact bytes", async () => {
+  const managed = readSnapshot(first);
+  const common = { sessionId: managed.sessions[0].id, reason: "Review this choice", target: "Fixture", channel: "Worker" };
+  const snapshot = { ...managed, asks: [
+    { ...common, id: "blocked", title: "Choose a direction", options: [
+      { label: "Keep", detail: "Keep the check", reply: "keep  now" },
+      { label: "Park", detail: "Park it", reply: "park\u202Eit" },
+    ] },
+    { ...common, id: "ok", title: "Review café?", options: [{ label: "Continue", detail: "Plain text", reply: "réviser  café" }] },
+  ] };
+  const load = async () => initializeLedger(legacy, snapshot);
+  const sent: string[] = [];
+  const running = await reader(load, { ledgerUrl: replyLedgerUrl, replies: recordingSender(sent), readLedgerForReply: load });
+  const view = await (await running.get()).json();
+  expect(view.replyApprovals.blocked).toMatchObject({ unsafeCodePoints: ["U+202E"], unsafeOptions: [1] });
+  expect(view.replyApprovals.blocked.tokens).toBeUndefined();
+  expect((await submitApproval(running, view, 1)).status).toBe(202);
+  expect(sent).toEqual(["réviser  café"]);
 });

@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { startReader } from "../../../plugins/vh-adlc/scripts/workstream/reader";
 import { claudeChat, claudeChatLink, replyDelivery, type Chat } from "../../../plugins/vh-adlc/scripts/workstream/replies";
 
@@ -18,7 +16,7 @@ const chatUrl = "https://claude.ai/code/session_fixture123";
 const workerLink = { label: "feature worker", url: "https://claude.ai/code/session_worker123" };
 
 test("the reply endpoint rechecks the ledger, sends only its exact open choice once, and rejects cross-origin calls", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "workstream-reply-test-"));
+  const directory = await mkdtemp("/private/tmp/workstream-reply-test-");
   const replies: string[] = [];
   const chat: Chat = { label: "Disposable orchestrator", url: chatUrl, async send(reply) {
     replies.push(reply);
@@ -27,20 +25,23 @@ test("the reply endpoint rechecks the ledger, sends only its exact open choice o
   const updated = "2026-11-30T12:47:02.000Z";
   let rechecked = 0;
   let updatedAt = updated;
+  const read = async () => { rechecked++; return { body: ledger, title: "Fixture", updatedAt }; };
   const reader = await startReader({
     workspaceId: "local",
     workstreamId: "reply-fixture",
     ledgerUrl: "https://github.com/example/project/issues/2",
-    readLedger: async () => { rechecked++; return { body: ledger, title: "Fixture", updatedAt }; },
+    readLedger: read,
+    readLedgerForReply: read,
     pollIntervalMs: 90_000,
     replies: replyDelivery(chat, "fixture-ledger", directory),
     chatLinks: [workerLink],
   });
   try {
     const authorization = "Basic " + Buffer.from(`${reader.username}:${reader.password}`).toString("base64");
-    const snap = await fetch(new URL("/api/snapshot", reader.server.url), { headers: { authorization } });
-    const view = await snap.json();
-    const request = { askId: view.snapshot.asks[0].id, revision: +new Date(updated), option: 0 };
+    const snapshot = async () => (await fetch(new URL("/api/snapshot", reader.server.url), { headers: { authorization } })).json();
+    const view = await snapshot();
+    const askId = view.snapshot.asks[0].id;
+    const request = { askId, revision: +new Date(updated), option: 0, approvalToken: view.replyApprovals[askId].tokens[0] };
     expect(view.replyTo).toEqual({ label: chat.label, url: chat.url });
     expect(view.chatLinks).toEqual([workerLink]);
     const post = (data: unknown, origin = reader.server.url.origin, auth = authorization) =>
@@ -59,7 +60,8 @@ test("the reply endpoint rechecks the ledger, sends only its exact open choice o
     updatedAt = "2026-11-30T12:49:00.000Z";
     expect((await post(request)).status).toBe(409);
     expect(replies).toEqual([]);
-    const current = { ...request, revision: +new Date(updatedAt) };
+    const refreshed = await snapshot();
+    const current = { ...request, revision: +new Date(updatedAt), approvalToken: refreshed.replyApprovals[askId].tokens[0] };
     const pair = await Promise.all([post(current), post(current)]);
     expect(pair.map(({ status }) => status).sort()).toEqual([202, 409]);
     expect(replies).toEqual(["fixture: narrow"]);
@@ -72,18 +74,19 @@ test("the reply endpoint rechecks the ledger, sends only its exact open choice o
 });
 
 test("uncertain delivery is never retried and a confirmed rejection releases its reservation", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "workstream-reply-test-"));
+  const directory = await mkdtemp("/private/tmp/workstream-reply-test-");
   try {
-    let outcome: Awaited<ReturnType<Chat["send"]>> = "unknown";
+    let outcome: Awaited<ReturnType<Chat["send"]>> = "rejected";
     const chat: Chat = { label: "Disposable chat", url: chatUrl, async send() { return outcome; } };
     const delivery = replyDelivery(chat, "fixture", directory);
-    expect(await delivery.queue("uncertain", "answer")).toBe("unknown");
-    outcome = "queued";
-    expect(await delivery.queue("uncertain", "answer")).toBe("duplicate");
-    outcome = "rejected";
     expect(await delivery.queue("refused", "answer")).toBe("rejected");
     outcome = "queued";
     expect(await delivery.queue("refused", "answer")).toBe("queued");
+    outcome = "unknown";
+    expect(await delivery.queue("uncertain", "answer")).toBe("unknown");
+    outcome = "queued";
+    expect(await delivery.queue("uncertain", "answer")).toBe("duplicate");
+    expect(await delivery.queue("different", "answer")).toBe("duplicate");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

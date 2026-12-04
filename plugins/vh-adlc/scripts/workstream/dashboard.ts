@@ -1,7 +1,7 @@
 import type { HubStore } from "./hub-store";
 import type { HubReport } from "./ledger";
 import { referenceAt, referenceUrl, repositoryLink } from "./forge";
-import { archivedActivity, isSessionState, replyMatchesChat, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
+import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
 import type { DashboardView } from "./reader";
 
 const escapeCharacters: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -145,10 +145,8 @@ function renderAsks(asks: Question[], title = "Owner questions") {
       return `<article class="ask"><h4>${text(ask.title)}</h4><p>${stateLabel}</p><p>${text(ask.target)}</p></article>`;
     }
     const chat = view?.replyTo;
-    const matchesChat = chat && replyMatchesChat(ask.channel, chat.label, view?.format === "github-markdown");
-    const problem = view?.replyProblems?.[ask.id];
-    const canSend = matchesChat && !problem;
-    const destination = matchesChat ? chat : view?.chatLinks?.find(({ label }) => replyMatchesChat(ask.channel, label, true));
+    const approval = view?.replyApprovals?.[ask.id];
+    const destination = ask.channel === chat?.label ? chat : view?.chatLinks?.find(({ label }) => ask.channel === label);
     const openChat = destination?.url ? `<a class="ask-chat-link" href="${text(destination.url)}" target="_blank" rel="noreferrer"
       aria-label="Open chat: ${text(destination.label)}"><span>Open chat</span><span class="ask-chat-name">${text(destination.label)}</span></a>` : "";
     const source = ask.source?.startsWith("https://")
@@ -165,9 +163,10 @@ function renderAsks(asks: Question[], title = "Owner questions") {
       ${!destination && ask.channel ? `<p class="no-exact-reply">Reply in ${text(ask.channel)}</p>` : ""}
       ${!ask.channel && (chat || view?.chatLinks?.length)
         ? '<p class="no-exact-reply">Find the decision in native chat.</p>' : ""}
-      ${problem ? '<p class="no-exact-reply">' + (problem === "ambiguous"
-        ? "This question has ambiguous replies. Check the original decision."
-        : "This question contains a malformed reply. Check the original decision.") + '</p>' : ""}
+      ${openChat ? '<p class="native-guidance">Check the active conversation in Claude before replying.</p>' : ""}
+      ${approval?.blocked ? '<p class="no-exact-reply">' + text(approval.blocked) + '</p>' : ""}
+      ${approval?.unsafeCodePoints?.length
+        ? '<p class="no-exact-reply">Review the original text for ' + text(approval.unsafeCodePoints.join(", ")) + '.</p>' : ""}
       ${ask.recommendation ? `<p><strong>Ledger recommendation</strong> ${text(ask.recommendation)}</p>` : ""}
       ${ask.options.length ? `<ul class="ask-options">${ask.options.map((option, index) => `
         <li class="choice-row${option.recommended ? " recommended-option" : ""}">
@@ -181,11 +180,13 @@ function renderAsks(asks: Question[], title = "Owner questions") {
           </div>
           <div class="choice-action">${option.reply ? `
             <div class="reply">
-              ${option.replyChannel ? `<span class="choice-channel">Reply in ${text(option.replyChannel)}</span>` : ""}
-              <code>${text(option.reply)}</code>
-              ${canSend ? `<button type="button" class="copy send-reply" data-ask="${text(ask.id)}" data-option="${index}"
+              ${option.replyChannel ? `<span class="choice-channel">Reply in ${text(option.replyChannel)}</span>`
+                : !ask.channel ? '<span class="choice-channel">Answer channel not recorded</span>' : ""}
+              ${approval?.unsafeOptions?.includes(index) ? '<span>See the original reply in the ledger.</span>' : `<code>${text(option.reply)}</code>`}
+              ${approval?.tokens?.[index] ? `<button type="button" class="copy send-reply" data-ask="${text(ask.id)}" data-option="${index}"
                 aria-label="Send reply for ${text(option.label)}" ${view?.state !== "current" ? "disabled" : ""}>Send reply</button>`
-                : destination || (chat && ask.channel) ? "" : `<button type="button" class="copy" aria-label="Copy reply for ${text(option.label)}">Copy reply</button>`}
+                : approval?.unsafeOptions?.includes(index) || destination || (chat && ask.channel) ? ""
+                  : `<button type="button" class="copy" aria-label="Copy reply for ${text(option.label)}">Copy reply</button>`}
             </div>
             <div class="copy-note" role="status"></div>` : destination ? "" : '<span class="no-exact-reply">No exact reply recorded</span>'}
           </div>
@@ -352,7 +353,7 @@ const confirmButton = document.querySelector<HTMLButtonElement>("#confirm-reply"
 const cancelButton = document.querySelector<HTMLButtonElement>("#cancel-reply");
 const destination = document.querySelector<HTMLAnchorElement>("#reply-chat");
 const resultText = element("reply-result");
-let toSend: { askId: string; revision: number; option: number } | undefined;
+let toSend: { askId: string; revision: number; option: number; approvalToken: string } | undefined;
 let sending = false;
 
 function prepareReply(event: MouseEvent) {
@@ -364,12 +365,16 @@ function prepareReply(event: MouseEvent) {
   const ask = openQuestions(stream).find(({ id }) => id === button.dataset.ask);
   const option = Number(button.dataset.option);
   const choice = ask?.options[option];
-  if (!ask || !choice?.reply || view?.replyProblems?.[ask.id] ||
-      !replyMatchesChat(ask.channel, chat.label, view?.format === "github-markdown")) return;
-  toSend = { askId: ask.id, revision: stream.revision, option };
-  destination.textContent = chat.label;
+  const approvalToken = ask && view.replyApprovals?.[ask.id]?.tokens?.[option];
+  if (!ask || !choice?.reply || !approvalToken) return;
+  toSend = { askId: ask.id, revision: stream.revision, option, approvalToken };
+  destination.textContent = chat.label + " · " + chat.url;
   destination.href = chat.url;
-  element("reply-choice").textContent = ask.title + " · " + choice.label;
+  element("reply-question").textContent = ask.title;
+  element("reply-choice").textContent = choice.label;
+  const authorization = element("reply-authorization");
+  authorization.hidden = choice.authorization === undefined;
+  authorization.textContent = choice.authorization ? "Allows " + choice.authorization : "";
   element("reply-text").textContent = choice.reply;
   resultText.textContent = "";
   confirmButton.hidden = false;
