@@ -195,17 +195,126 @@ macTest("an explicit missing or disabled opt-in never falls back to another enab
     const enabled = readFileSync(f.config);
     const args = ["prepare", "--config", chosen, "--bundle"];
     const missing = f.run(args, report);
+    const skippedRecord = '{"schemaVersion":1,"command":"prepare","status":"skipped","reason":"disabled"}\n';
     expect(missing.exitCode).toBe(0);
-    expect(JSON.parse(missing.stdout.toString())).toMatchObject({ status: "skipped", reason: "disabled" });
+    expect(missing.stdout.toString()).toBe(skippedRecord);
+    expect(missing.stderr.toString()).toBe("");
     const record = JSON.parse(enabled.toString());
     const disabled = Object.entries({ ...record, enabled: false }).map(([key, value]) => key + ": " + JSON.stringify(value)).join("\n") + "\n";
     writeFileSync(chosen, disabled, { mode: 0o600 });
-    const skipped = f.run(args, report);
+    const skipped = f.run(args, "invalid input must not be needed");
     expect(skipped.exitCode).toBe(0);
-    expect(JSON.parse(skipped.stdout.toString())).toMatchObject({ status: "skipped", reason: "disabled" });
+    expect(skipped.stdout.toString()).toBe(skippedRecord);
+    expect(skipped.stderr.toString()).toBe("");
     expect(readFileSync(f.config)).toEqual(enabled);
     expect(readFileSync(chosen, "utf8")).toBe(disabled);
     expect(readdirSync(f.exchangeRoot)).toEqual([]);
+  } finally { f.remove(); }
+});
+
+function expectedPrepareRefusal(reason: string, field?: string) {
+  return JSON.stringify({ schemaVersion: 1, command: "prepare", status: "refused", reason,
+    ...(field ? { field } : {}) }) + "\n";
+}
+
+macTest("prepare refuses malformed or unsafe configuration, including absence under an unsafe parent", () => {
+  const f = fixture();
+  try {
+    const groupWritable = join(f.dir, "group-writable");
+    mkdirSync(groupWritable, { mode: 0o700 });
+    chmodSync(groupWritable, 0o770);
+    const linked = join(f.dir, "linked.json");
+    symlinkSync(f.config, linked);
+    const knownRecord = readFileSync(f.config);
+    const invalid = join(f.dir, "invalid.json");
+    writeFileSync(invalid, "{", { mode: 0o600 });
+    for (const path of [linked, invalid, join(groupWritable, "absent.json"), join(f.dir, "missing-parent", "absent.json")]) {
+      const result = f.run(["prepare", "--config", path, "--bundle"], report);
+      expect(result.exitCode, path).toBe(2);
+      expect(result.stdout.toString(), path).toBe(expectedPrepareRefusal("invalid_report", "config"));
+    }
+    expect(readdirSync(f.exchangeRoot)).toEqual([]);
+    expect(readFileSync(f.config)).toEqual(knownRecord);
+  } finally { f.remove(); }
+});
+
+macTest.each([
+  ["disabled", "disabled"],
+  ["missing", "disabled"],
+  ["workspaceId", "conflict"],
+  ["workstreamId", "conflict"],
+  ["source", "conflict"],
+  ["exchangeRoot", "conflict"],
+  ["malformed", "invalid_report"],
+  ["unsafe", "invalid_report"],
+  ["absent under unsafe parent", "invalid_report"],
+  ["removed harness", "invalid_report"],
+])("prepare refuses a %s final opt-in and removes only owned staging", (change, reason) => {
+  const f = fixture();
+  try {
+    const selectedParent = join(f.dir, "selected");
+    mkdirSync(selectedParent, { mode: 0o700 });
+    const selected = join(selectedParent, "prepare.json");
+    const originalConfig = readFileSync(f.config);
+    writeFileSync(selected, originalConfig, { mode: 0o600 });
+    const args = ["prepare", "--config", selected, "--bundle"];
+    expect(f.run(args, report).exitCode).toBe(0);
+    const [existing] = readdirSync(f.exchangeRoot);
+    const reportPath = join(f.exchangeRoot, existing, "report.jsonl");
+    const digestPath = join(f.exchangeRoot, existing, "report.sha256");
+    const contents = readFileSync(reportPath);
+    const digest = readFileSync(digestPath);
+    const other = join(f.exchangeRoot, ".pending-other-invocation");
+    mkdirSync(other, { mode: 0o700 });
+    const sentinel = join(other, "marker");
+    writeFileSync(sentinel, "keep this staging");
+    const fault = join(f.dir, "changed-config.ts");
+    const record = JSON.parse(originalConfig.toString("utf8"));
+    const daemon = Bun.spawnSync(["/usr/bin/id", "-u", "daemon"]);
+    expect(daemon.exitCode).toBe(0);
+    const otherUid = Number(daemon.stdout.toString().trim());
+    expect(otherUid).not.toBe(record.harnessUid);
+    const changed = {
+      ...record, ...(change === "disabled" ? { enabled: false } : {}),
+      ...(change === "removed harness" ? { harnessUid: otherUid } : {}),
+      ...(["workspaceId", "workstreamId", "source"].includes(change) ? { [change]: "changed" } : {}),
+      ...(change === "exchangeRoot" ? { exchangeRoot: join(f.dir, "different-exchange") } : {}),
+    };
+    writeFileSync(fault, `
+      import { mock } from "bun:test";
+      import * as fs from "node:fs";
+      const original = { ...fs };
+      const config = ${JSON.stringify(selected)};
+      const configParent = ${JSON.stringify(selectedParent)};
+      mock.module("node:fs", () => ({
+        ...original,
+        writeFileSync(path, ...args) {
+          original.writeFileSync(path, ...args);
+          if (typeof path !== "string" || !path.includes("/.pending-") || !path.endsWith("/report.sha256")) return;
+          switch (${JSON.stringify(change)}) {
+            case "missing": original.unlinkSync(config); break;
+            case "unsafe": original.chmodSync(config, 0o644); break;
+            case "absent under unsafe parent":
+              original.unlinkSync(config);
+              original.chmodSync(configParent, 0o770);
+              break;
+            case "malformed": original.writeFileSync(config, "{"); break;
+            default: original.writeFileSync(config, ${JSON.stringify(JSON.stringify(changed))});
+          }
+        },
+      }));
+    `, { mode: 0o600 });
+    const result = Bun.spawnSync([process.execPath, "--preload", fault, cli, "hub", ...args, "--requested"], {
+      stdin: new Blob([JSON.stringify(report)]), stdout: "pipe", stderr: "pipe",
+    });
+    expect(readdirSync(f.exchangeRoot).sort()).toEqual([existing, ".pending-other-invocation"].sort());
+    expect(readFileSync(reportPath)).toEqual(contents);
+    expect(readFileSync(digestPath)).toEqual(digest);
+    expect(readFileSync(sentinel, "utf8")).toBe("keep this staging");
+    expect(readFileSync(f.config)).toEqual(originalConfig);
+    expect(result.exitCode, result.stderr.toString()).toBe(2);
+    expect(result.stdout.toString()).toBe(expectedPrepareRefusal(reason, reason === "invalid_report" ? "config" : undefined));
+    expect(result.stderr.toString()).not.toMatch(/Report:|SHA-256:/);
   } finally { f.remove(); }
 });
 
@@ -333,17 +442,28 @@ macTest("owner copy refuses changed bytes, a symlink checksum and an incomplete 
   } finally { f.remove(); }
 });
 
-macTest("an opt-in disabled at the final authorization check leaves no bundle", async () => {
+macTest.each(["ownerUid", "harnessUid"] as const)("finalization compares independently loaded %s bindings", async (field) => {
   const { finalizeReport, readPreparation } = await import("../../../plugins/vh-adlc/scripts/workstream/hub-transfer");
   const f = fixture();
   try {
-    const settings = readPreparation(f.config)!;
+    const existing = readPreparation(f.config)!;
+    const daemon = Bun.spawnSync(["/usr/bin/id", "-u", "daemon"]);
+    expect(daemon.exitCode).toBe(0);
+    const alternateUid = Number(daemon.stdout.toString().trim());
+    expect(alternateUid).not.toBe(existing[field]);
+    // Reload the actual file under the current account. The starting owner can differ
+    // in the comparison fixture without needing to change the file's real owner.
+    const starting = field === "ownerUid" ? { ...existing, ownerUid: alternateUid } : existing;
+    if (field === "harnessUid") f.save({ harnessUid: alternateUid });
+    const current = readPreparation(f.config)!;
+    expect(current).toEqual({ ...starting, [field]: field === "ownerUid" ? existing.ownerUid : alternateUid });
     const record = JSON.stringify({ schemaVersion: 1, command: "prepare", status: "prepared", report }) + "\n";
-    expect(finalizeReport(settings, record, () => {
-      expect(readdirSync(f.exchangeRoot)).toEqual([expect.stringMatching(/^\.pending-/)]);
-      f.save({ enabled: false });
+    let checked = false;
+    expect(() => finalizeReport(starting, record, () => {
+      checked = readdirSync(f.exchangeRoot).some((entry) => entry.startsWith(".pending-"));
       return readPreparation(f.config);
-    })).toBeUndefined();
+    })).toThrow("conflict");
+    expect(checked).toBeTrue();
     expect(readdirSync(f.exchangeRoot)).toEqual([]);
   } finally { f.remove(); }
 });
