@@ -100,39 +100,21 @@ dedicated CA with server TLS trust and a DNS constraint for
 `.workstream.localhost`. The hub creates a new, short-lived leaf with one
 exact hostname per launch. Use the printed hostname with its port.
 
-Choose a name unused even when compared without letter case. On
-case-insensitive volumes a case-only variant can point to an existing store.
-The setup below stops before creating issuer files if the selected directory
-already exists. If first setup was interrupted, choose a different unused
-name and repeat it there. Leave the incomplete directory and existing stores
-alone. Use the original store name for normal restart or rollback.
+Choose a name unused even when compared without letter case. Use the
+protected issuer command in an installed version that supports these setup
+helpers. The command checks the physical store path, ownership and effective
+access before creating the issuer. It refuses an existing name, including a
+case alias on a case-insensitive volume. If initial setup was interrupted,
+leave the incomplete directory and choose a different unused name.
 
 ```sh
 store_name=mac-dashboard
 settings="$HOME/.vh-adlc-dashboard/stores-v2/$store_name"
-(
-  set -eu
-  umask 077
-  mkdir -p -m 700 "${settings%/*}"
-  mkdir -m 700 "$settings"
-  issuer_config=$(mktemp "$settings/issuer.XXXXXXXX")
-  cat > "$issuer_config" <<'CA'
-[req]
-distinguished_name=subject
-x509_extensions=ca
-[subject]
-[ca]
-basicConstraints=critical,CA:TRUE,pathlen:0
-keyUsage=critical,keyCertSign,cRLSign
-nameConstraints=critical,permitted;DNS:.workstream.localhost
-CA
-  /usr/bin/openssl req -x509 -nodes -newkey rsa:3072 -days 90 -config "$issuer_config" \
-    -subj '/CN=vh-adlc Mac Workstream Dashboard Issuer' \
-    -keyout "$settings/issuer-key.pem" -out "$settings/issuer.pem"
-  rm "$issuer_config"
-  /usr/bin/openssl x509 -in "$settings/issuer.pem" -noout -fingerprint -sha256
-)
+"$dashboard" exec hub issuer --store "$store_name" --init
 ```
+
+The launcher prints the public certificate path and fingerprint. Keep the
+key in the protected store.
 
 Compare that SHA-256 fingerprint with the certificate you select in your
 browser's trust settings. On macOS, the trusted owner can import the certificate
@@ -283,27 +265,20 @@ in the protected exchange.
 ### Renew the issuer for an existing store
 
 Stop the hub and let any in-flight start finish. Keep the existing store
-name and repository. In a new owner-only staging directory inside the
-selected store, keep one copy of the preceding certificate and key and
-generate a replacement pair using the same CA constraints as first setup.
-The store directory and report files stay in place.
+name and repository. Use the protected issuer command while stopped.
 
-Before switching files, compare the certificate and key public keys with
-`/usr/bin/openssl x509 -in issuer.pem -pubkey -noout` and
-`/usr/bin/openssl pkey -in issuer-key.pem -pubout` in the staging directory.
-Check the certificate's validity, DNS constraint and SHA-256 fingerprint.
-Establish browser trust in that exact fingerprint. While still stopped,
-replace the active `issuer.pem` and `issuer-key.pem` with protected copies
-of the verified pair. Keep the originals in staging until verification
-succeeds.
+```sh
+"$dashboard" exec hub issuer --store "$store_name" --renew
+```
 
-If interrupted after replacing one file, stay stopped and restore both
-files from a single verified staged pair. Restore old browser trust only
-if deliberately returning to the still-valid previous issuer. An expired
-issuer is only useful as evidence of the preceding setup. Restart the
-same store with the selected pair. Verify the browser and original receipt,
-then remove the retired trust entry. A new grant, publication and pairing
-restore live links.
+The launcher verifies the replacement pair in protected staging, keeps the
+previous pair, and reports only the new public certificate path and
+fingerprint. If the operation is interrupted, keep the hub stopped and run
+the same command to resume the validated staged pair. Startup refuses an
+incomplete pair. Verify the printed fingerprint and establish browser
+trust before restarting the same store. Verify its retained report and
+original receipt, then remove the retired trust entry. A new grant,
+publication and pairing restore live links.
 
 ### Pair a question
 
@@ -376,8 +351,10 @@ control and inaccessible to the workstream harness.
 
 The fixture seeds synthetic sessions, a delivery, choices and disposable
 pairings. A trusted HTTPS read of the Fresh report and populated queue
-verifies readiness. Set `runtime` to the verified physical Bun path for
-this account. Set `candidate` to the selected full SHA, confirm
+verifies readiness. Set `runtime` to the verified physical Bun executable
+and `node_runtime` to the absolute physical Node executable from the
+approved installation in this account. Verify Node before browser setup
+and carry its exact path into the aggregate. Set `candidate` to the selected full SHA, confirm
 `/usr/bin/git --no-replace-objects rev-parse --verify HEAD` prints it.
 Confirm `/usr/bin/git --no-replace-objects cat-file -t "$base"` prints
 `commit` and `/usr/bin/git --no-replace-objects merge-base --is-ancestor "$base" "$candidate"`
@@ -388,13 +365,19 @@ Create the temporary dependencies and captures outside that checkout.
 qa=$(mktemp -d "$HOME/.vh-workstream-qa.XXXXXX")
 printf '%s\n' "Disposable dependency root: $qa"
 /usr/bin/stat -f '%u:%d:%i' "$qa"
-npm --prefix "$qa" install --save-exact typescript@7.0.2 @types/node@26.6.11 bun-types@1.4.5 playwright-core@1.65.1
+case "$node_runtime" in /*) ;; *) exit 2 ;; esac
+test -x "$node_runtime" && test ! -L "$node_runtime" || exit 2
+/usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C "$node_runtime" --version || exit 2
+export WORKSTREAM_VERIFY_NODE="$node_runtime"
+PATH="${node_runtime%/*}:/usr/bin:/bin" npm --prefix "$qa" install --save-exact typescript@7.0.2 @types/node@26.6.11 bun-types@1.4.5 playwright-core@1.65.1
 unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX WORKSTREAM_FIXTURE_CA_DIR
 export WORKSTREAM_VERIFY_TSC="$qa/node_modules/typescript/bin/tsc"
 export WORKSTREAM_VERIFY_TYPES="$qa/node_modules/@types"
 export WORKSTREAM_VERIFY_BUN_DECLARATION="$qa/node_modules/bun-types/index.d.ts"
 export PLAYWRIGHT_BROWSERS_PATH="$qa/browsers"
-node "$qa/node_modules/playwright-core/cli.js" install --no-shell chromium firefox
+/usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C \
+  PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
+  "$node_runtime" "$qa/node_modules/playwright-core/cli.js" install --no-shell chromium firefox
 fixture_config=$(mktemp "$qa/verification-bunfig.XXXXXX")
 printf '[install]\nauto = "disable"\n' > "$fixture_config"
 chmod 400 "$fixture_config"
@@ -404,16 +387,37 @@ fixture_bun() (
     GIT_NO_REPLACE_OBJECTS=1 PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
     WORKSTREAM_VERIFY_TSC="$WORKSTREAM_VERIFY_TSC" WORKSTREAM_VERIFY_TYPES="$WORKSTREAM_VERIFY_TYPES" \
     WORKSTREAM_VERIFY_BUN_DECLARATION="$WORKSTREAM_VERIFY_BUN_DECLARATION" \
-    WORKSTREAM_VERIFY_BUN_CONFIG="$fixture_config" \
+    WORKSTREAM_VERIFY_BUN_CONFIG="$fixture_config" WORKSTREAM_VERIFY_NODE="$node_runtime" \
     WORKSTREAM_INSTALLED_SCRIPTS="${WORKSTREAM_INSTALLED_SCRIPTS:-}" \
     "$runtime" --config="$fixture_config" --no-env-file --no-install "$@"
 )
-fixture_bun "$PWD/tests/vh-adlc/workstream/verify.ts" "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
+(
+  set -eu
+  source_git() { /usr/bin/git --no-replace-objects -C "$PWD" "$@"; }
+  test "$(source_git rev-parse --verify HEAD)" = "$candidate"
+  test -z "$(source_git status --porcelain)"
+  source_git ls-tree -r --full-tree "$candidate" -- \
+    .claude-plugin/marketplace.json .agents/plugins/marketplace.json plugins/vh-adlc \
+    tests/vh-adlc/workstream docs/internal/prototypes/workstream-page/fixtures/{initial.json,clear-startup-probe.json,ledger.md} \
+    > "$qa/aggregate-inputs.txt"
+  test -s "$qa/aggregate-inputs.txt"
+  while read -r mode type expected driver_path; do
+    case "$mode:$type" in 100644:blob|100755:blob) ;; *) exit 2 ;; esac
+    test -f "$PWD/$driver_path"
+    test ! -L "$PWD/$driver_path"
+    test "$(source_git hash-object --no-filters "$PWD/$driver_path")" = "$expected"
+  done < "$qa/aggregate-inputs.txt"
+  fixture_bun "$PWD/tests/vh-adlc/workstream/verify.ts" "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
+)
 ```
 
 The aggregate verifier snapshots the checked-in candidate through both
 marketplace catalogs, checks TypeScript and the launcher, builds the browser
-and CLI bundles, and runs local tests and browser journeys. Save both
+and CLI bundles, and runs local tests and browser journeys. The aggregate
+uses the workstream TypeScript solution's build-mode `--noEmit` check and
+syntax checks the launcher and JavaScript browser drivers. The pinned
+physical Node executable runs the TypeScript compiler and browser driver
+syntax checks. Save both
 generated files, `package.json` and `package-lock.json`, with the verification
 record. To repeat in a fresh dependency directory, copy both files there and
 run `npm --prefix "$qa" ci` before installing the pinned browser builds. Record the Bun
@@ -668,28 +672,44 @@ LEDGER
     test "$(cat "$base_root/current")" = "$base"
     /bin/bash -p "$base_root/launch.sh" --fixture "$base_root" exec --help >/dev/null
     base_scripts="$base_root/versions/$base/scripts/workstream"
-    if source_git cat-file -e "$base:$package/hub-server.ts" 2>/dev/null; then
-      WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" fixture_bun "$driver" "$playwright" \
-        "$visual_run/base-hub" --hub-visual "$visual_run/input.json"
-    else
-      printf '%s\n' "Private dashboard absent at $base" >> "$visual_run/base-absent.txt"
-    fi
-    if source_git cat-file -e "$base:$package/reader.ts" 2>/dev/null; then
-      WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" fixture_bun "$driver" "$playwright" \
-        "$visual_run/base-legacy" --legacy-visual "$visual_run/input.json"
-    else
-      printf '%s\n' "Legacy reader absent at $base" >> "$visual_run/base-absent.txt"
-    fi
+    base_failed=0
+    capture_base() {
+      if ! source_git cat-file -e "$base:$package/$2" 2>/dev/null; then
+        printf '%s\n' "$1 absent at $base" >> "$visual_run/base-results.txt"
+      elif WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" fixture_bun "$driver" "$playwright" \
+          "$visual_run/base-$1" "$3" "$visual_run/input.json"; then
+        printf '%s\n' "$1 captured at $base" >> "$visual_run/base-results.txt"
+      else
+        capture_status=$?
+        if [ "$capture_status" = 4 ]; then
+          printf '%s\n' "$1 incompatible at $base. See its captured driver finding." >> "$visual_run/base-results.txt"
+        else
+          printf '%s\n' "$1 failed at $base with exit $capture_status" >> "$visual_run/base-results.txt"
+          base_failed=1
+        fi
+      fi
+    }
+    capture_base hub hub-server.ts --hub-visual
+    capture_base legacy reader.ts --legacy-visual
+    test "$base_failed" = 0
   else
-    printf '%s\n' "No supported sealed dashboard payload at $base" > "$visual_run/base-absent.txt"
+    for surface in hub legacy; do
+      case "$surface" in hub) entry=hub-server.ts ;; legacy) entry=reader.ts ;; esac
+      if source_git cat-file -e "$base:$package/$entry" 2>/dev/null; then
+        printf '%s\n' "$surface incompatible at $base. No sealed launcher." >> "$visual_run/base-results.txt"
+      else
+        printf '%s\n' "$surface absent at $base" >> "$visual_run/base-results.txt"
+      fi
+    done
   fi
 )
 ```
 
 The visual driver applies the same test wall and elapsed time to both apps
 and browsers while TLS validation uses real time. If a base has a private
-screen but cannot use the shared fixture contract, record its incompatibility
-and leave the before image open. Capture all changed states at head and
+screen but cannot use the shared fixture contract, the driver returns 4
+and records the exact reason in its output directory. Each base surface
+is evaluated independently. Other nonzero outcomes fail the comparison. Capture all changed states at head and
 explain any state left uncaptured.
 
 After both catalogs and all visual captures finish, export the evidence,
@@ -715,8 +735,9 @@ for a new store with workspace `local`, workstream `mac` and source
 `Mac workstream`. Start the hub in one terminal and open its printed HTTPS
 URL. In the second terminal, paste the block below. Enter the full candidate
 commit you installed when prompted. The block checks that commit against the
-current selection, verifies the launcher and loads the checked Bun path from
-that installation. It creates a new synthetic report in this shell.
+current selection and verifies the launcher. The installed preparer creates
+a fresh built-in fixture under its checked runtime, from its protected
+installation.
 
 ```sh
 (
@@ -727,25 +748,11 @@ that installation. It creates a new synthetic report in this shell.
   IFS= read -r candidate
   test "$(cat "$HOME/.vh-adlc-dashboard/current")" = "$candidate"
   "$dashboard" exec --help >/dev/null
-  IFS= read -r runtime < "$HOME/.vh-adlc-dashboard/versions/$candidate/.verification/runtime"
-  test -x "$runtime"
+  first_start_run=$(mktemp -d "$HOME/.vh-workstream-first-start.XXXXXX")
+  printf '%s\n' "Disposable report directory: $first_start_run"
   "$dashboard" exec hub activate --workspace local --workstream mac
-  qa=$(mktemp -d "$HOME/.vh-workstream-first-start.XXXXXX")
-  printf '%s\n' "Disposable report directory: $qa"
-  "$runtime" -e '
-    console.log(JSON.stringify({
-      schemaVersion: 1, workspaceId: "local", workstreamId: "mac",
-      source: "Mac workstream", observedAt: new Date().toISOString(),
-      historyCoverage: "unknown", sessions: [], deliveries: [], decisions: [],
-      questions: [{
-        id: "fixture-question", sessionId: null, title: "Ship the fixture?",
-        reason: "Confirm the local dashboard can display a new report.",
-        target: null, channel: null,
-        options: [{ id: "wait", label: "Wait", detail: "Read the report first." }],
-      }],
-    }));
-  ' | "$dashboard" exec hub prepare > "$qa/prepared.jsonl"
-  "$dashboard" exec hub publish --workspace local --workstream mac < "$qa/prepared.jsonl"
+  "$dashboard" exec hub prepare --fixture-seed > "$first_start_run/prepared.jsonl"
+  "$dashboard" exec hub publish --workspace local --workstream mac < "$first_start_run/prepared.jsonl"
 )
 ```
 
