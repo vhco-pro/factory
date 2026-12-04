@@ -13,6 +13,7 @@ export async function verifyLegacyConfirmation(browser, viewport) {
   const guidance = "Check the active conversation in Claude before replying.";
   const fence = "\x60\x60\x60";
   const blockedTitle = "Choose an action with an invalid reply.";
+  const checklist = "Read PR #41: it has the checklist.";
   const body = `${fence}This is an inline code span${fence}
 
 ## Sub-sessions
@@ -23,7 +24,7 @@ export async function verifyLegacyConfirmation(browser, viewport) {
 ## Open decisions
 - **${title}**
   Target: Documentation.
-  - **${choice}**: Wait for approval.
+  - **${choice}**: Please reply in "${label}" when ready. ${checklist}
     Authorization: ${authorization}.
     **Reply in "${label}":** "${reply}".
   ${fence}markdown
@@ -66,6 +67,7 @@ export async function verifyLegacyConfirmation(browser, viewport) {
     await chat.waitFor();
     assert.equal(await chat.getAttribute("href"), url);
     assert.equal(await navigationLink.getAttribute("href"), navigationUrl);
+    await reliable.getByText(checklist, { exact: false }).waitFor();
     const description = (link) => link.evaluate((node) => {
       const id = node.getAttribute("aria-describedby");
       const hint = id && document.getElementById(id);
