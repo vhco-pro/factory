@@ -363,8 +363,12 @@ macTest("authorized HTTPS navigation emits the exact Codex handoff and retired l
         storeId, grantId, baseRevision: 0, observedAt, attemptId, eventId: "codex-event",
         prepared: JSON.stringify({ schemaVersion: 1, command: "prepare", status: "prepared", report: {
           schemaVersion: 1, ...binding, observedAt, historyCoverage: "unknown", decisions: [], deliveries: [],
-          sessions: [], questions: [{ id: "codex-question", sessionId: null, title: "Open the local chat",
-            reason: "Confirm the intended chat", options: [] }],
+          sessions: [], questions: [
+            { id: "codex-question", sessionId: null, title: "Open the local chat",
+              reason: "Confirm the intended chat", options: [] },
+            { id: "claude-question", sessionId: null, title: "Open the Claude connection",
+              reason: "Check the active conversation", options: [] },
+          ],
         } }),
       });
       const target = { storeId, grantId, revision, questionId: "codex-question" };
@@ -373,6 +377,18 @@ macTest("authorized HTTPS navigation emits the exact Codex handoff and retired l
         provider: "codex", url });
       const route = scope + "/open?" + new URLSearchParams({ ...target, revision: String(revision), pairingId });
       const browser = { Authorization: "Basic " + btoa("owner:" + hub.browserSecret) };
+      const claudeUrl = "https://claude.ai/code/session_fixture";
+      const claude = await ownerPost("pair", { ...target, questionId: "claude-question", requestId: "pair-claude",
+        expectedPairingId: null, pairingProtocol: 2, provider: "claude", url: claudeUrl });
+      const view = await request(hub.url, f.cert, scope + "/view", browser);
+      expect(view.status).toBe(200);
+      expect(view.output).not.toContain(url);
+      expect(view.output).not.toContain(claudeUrl);
+      const payload = JSON.parse(view.output.split(/\r?\n\r?\n/, 2)[1]);
+      expect(payload.pairings).toEqual([
+        { questionId: "claude-question", pairingId: claude.pairingId, provider: "claude" },
+        { questionId: "codex-question", pairingId, provider: "codex" },
+      ]);
       const paired = await request(hub.url, f.cert, route, browser);
       expect(paired.status).toBe(303);
       expect(paired.output.toLowerCase()).toContain("location: " + url);

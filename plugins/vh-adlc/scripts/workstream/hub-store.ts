@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { advanceEffectiveClock, type ClockSample, type HubClock } from "./hub-clock";
 import { parsePrepared } from "./hub-transfer";
 import { ReportFieldError, maxHubReportBytes, queueFactsVersion, reportInstant, type HubReport } from "./ledger";
-import { isNativeChatProvider, nativeChatProviders, nativeChatUrl, pairingProtocol } from "./native-chat";
+import { isNativeChatProvider, nativeChatProviders, nativeChatUrl, pairingProtocol, type NativeChatProvider } from "./native-chat";
 
 export type HubBinding = Pick<HubReport, "workspaceId" | "workstreamId" | "source"> & { repository?: string };
 export type HubAccess = Pick<HubBinding, "workspaceId" | "workstreamId"> & { role: "admin" | "browser" };
@@ -386,8 +386,10 @@ export class HubStore {
       this.#advanceClock(state);
       const report = state.publication?.report ?? null;
       const remainingMs = this.#remainingView(state);
-      const pairings = remainingMs ? this.#db.query<{ questionId: string; pairingId: string }, []>(
-        "SELECT question_id AS questionId, id AS pairingId FROM pairings WHERE url <> '' ORDER BY question_id",
+      const pairings = remainingMs ? this.#db.query<{ questionId: string; pairingId: string; provider: NativeChatProvider }, []>(
+        `SELECT question_id AS questionId, id AS pairingId,
+           CASE WHEN url LIKE 'codex://%' THEN 'codex' ELSE 'claude' END AS provider
+         FROM pairings WHERE url <> '' ORDER BY question_id`,
       ).all() : [];
       return {
         schemaVersion: 1 as const, storeId: state.storeId, grantId: state.publication?.grantId ?? null,

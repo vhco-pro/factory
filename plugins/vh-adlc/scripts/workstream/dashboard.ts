@@ -614,7 +614,7 @@ function privateDashboard(config: BrowserConfig) {
               ? "Reply in " + text(option.replyChannel ?? question.channel ?? "") : "Answer channel not recorded"}</span>` : ""}
             <code>${text(option.reply)}</code></div>` : ""}
         </li>`).join("")}</ul>` : ""}
-      <p class="native-guidance" data-native-guidance>Find the original question in native chat.</p>
+      <p class="native-guidance" id="native-guidance-${text(question.id)}" data-native-guidance>Find the original question in native chat.</p>
     </article>`;
     }).join("") : '<p class="empty">No unanswered questions.</p>';
     updateLinks();
@@ -622,25 +622,34 @@ function privateDashboard(config: BrowserConfig) {
 
   function updateLinks() {
     const active = state === "fresh" && linksConfirmed;
-    const pairings = new Map(retained?.pairings.map(({ questionId, pairingId }) => [questionId, pairingId]));
+    const pairings = new Map(retained?.pairings.map((pairing) => [pairing.questionId, pairing]));
     for (const card of questions.querySelectorAll<HTMLElement>("[data-hub-question]")) {
       const link = card.querySelector<HTMLAnchorElement>("[data-native-chat]")!;
       const guidance = card.querySelector<HTMLElement>("[data-native-guidance]")!;
       const questionId = card.dataset.hubQuestion!;
-      const pairingId = pairings.get(questionId);
-      if (document.activeElement === link && (!pairingId || state !== "fresh")) focusQueueHeading();
-      link.hidden = !pairingId;
-      if (active && retained?.grantId && pairingId) {
+      const pairing = pairings.get(questionId);
+      const isClaude = pairing?.provider === "claude";
+      if (document.activeElement === link && (!pairing || state !== "fresh")) focusQueueHeading();
+      link.hidden = !pairing;
+      link.textContent = isClaude ? "Open Claude connection" : "Open chat";
+      if (active && retained?.grantId && pairing) {
         const { storeId, grantId, revision } = retained;
+        const { pairingId } = pairing;
         const selectors = new URLSearchParams({ storeId, grantId, revision: String(revision), questionId, pairingId });
         link.href = config.scope + "/open?" + selectors;
         link.removeAttribute("aria-disabled");
         link.removeAttribute("tabindex");
-        guidance.hidden = true;
+        guidance.hidden = !isClaude;
+        if (isClaude) {
+          guidance.textContent = "Check the active conversation in the Claude terminal before replying.";
+          link.setAttribute("aria-describedby", guidance.id);
+        } else link.removeAttribute("aria-describedby");
       } else {
+        link.removeAttribute("aria-describedby");
         link.removeAttribute("href");
         link.setAttribute("aria-disabled", "true");
         link.tabIndex = -1;
+        guidance.textContent = "Find the original question in native chat.";
         guidance.hidden = false;
       }
     }

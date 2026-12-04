@@ -173,10 +173,18 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       const { storeId, grantId, revision } = pairing;
       const codex = await call("pair", { storeId, grantId, revision, requestId: crypto.randomUUID(), questionId: "unknown",
         expectedPairingId: null, pairingProtocol: 2, provider: "codex", url: "codex://threads/5ede960b-9e83-4919-9b47-04bc3d919af8" });
-      const links = page.getByRole("link", { name: "Open chat" });
+      const links = page.getByRole("link", { name: /^Open (?:chat|Claude connection)$/ });
       const destinations = () => links.evaluateAll(items => items.map(link => link.getAttribute("href")));
       await refresh();
       await links.nth(1).waitFor();
+      const claudeLink = page.getByRole("link", { name: "Open Claude connection", exact: true });
+      const codexLink = page.getByRole("link", { name: "Open chat", exact: true });
+      const instruction = "Check the active conversation in the Claude terminal before replying.";
+      const guidance = page.getByText(instruction, { exact: true });
+      assert.ok(await guidance.isVisible());
+      assert.equal(await claudeLink.evaluate(link => document.getElementById(link.getAttribute("aria-describedby"))?.textContent),
+        instruction);
+      assert.equal(await codexLink.getAttribute("aria-describedby"), null);
       const originalDestinations = await destinations();
       await page.evaluate(() => {
         window.resumeSignals = 0;
@@ -290,18 +298,18 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       await refresh();
       await status("Stale").waitFor();
       await page.getByRole("heading", { name: "Cookie wait" }).waitFor();
-      assert.equal(await page.getByRole("link", { name: "Open chat" }).count(), 0);
+      assert.equal(await page.getByRole("link", { name: /^Open (?:chat|Claude connection)$/ }).count(), 0);
       await snapshot("stale");
       await page.unroute("**" + scope + "/view");
       let release;
       const gate = new Promise((resolve) => { release = resolve; });
       await page.route("**" + scope + "/view", async (route) => { await gate; await route.continue(); });
       await refresh();
-      assert.equal(await page.getByRole("link", { name: "Open chat" }).count(), 0);
+      assert.equal(await page.getByRole("link", { name: /^Open (?:chat|Claude connection)$/ }).count(), 0);
       release();
       await status("Fresh").waitFor();
       await page.unroute("**" + scope + "/view");
-      const link = page.getByRole("link", { name: "Open chat" });
+      const link = page.getByRole("link", { name: /^Open (?:chat|Claude connection)$/ });
       const old = await link.getAttribute("href");
       await snapshot("recovered");
       const navigation = page.waitForRequest(destination);
@@ -325,7 +333,7 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.equal(native.length, 1);
       await page.goto(hub.url.href);
       await status("Fresh").waitFor();
-      assert.equal(await page.getByRole("link", { name: "Open chat" }).count(), 0);
+      assert.equal(await page.getByRole("link", { name: /^Open (?:chat|Claude connection)$/ }).count(), 0);
 
       const deliveryEvidence = page.locator('#built-outcomes a[href$="/pull/1"]');
       await deliveryEvidence.focus();
@@ -366,7 +374,7 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.equal(await page.locator(".session").count(), 0);
       await page.getByRole("button", { name: "Needs you" }).click();
       await recordedQuestion.waitFor({ state: "visible" });
-      const action = recordedQuestion.getByRole("link", { name: "Open chat" });
+      const action = recordedQuestion.getByRole("link", { name: /^Open (?:chat|Claude connection)$/ });
       const choice = recordedQuestion.locator(".recommended-option");
       const summary = choice.locator(".choice-summary");
       const reply = choice.locator("code");
@@ -435,12 +443,12 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       const expiring = await publish(call, 4_000);
       await refresh();
       await status("Fresh").waitFor();
-      await page.getByRole("link", { name: "Open chat" }).waitFor();
+      await page.getByRole("link", { name: /^Open (?:chat|Claude connection)$/ }).waitFor();
       await link.focus();
       const expiredPath = scope + "/open?" + new URLSearchParams(expiring).toString();
       await status("Stale").waitFor({ timeout: 8_000 });
       assert.equal(await page.evaluate(() => document.activeElement?.id), "sessions-title");
-      assert.equal(await page.getByRole("link", { name: "Open chat" }).count(), 0);
+      assert.equal(await page.getByRole("link", { name: /^Open (?:chat|Claude connection)$/ }).count(), 0);
       assert.equal((await page.goto(new URL(expiredPath, hub.url).href)).status(), 409);
       await page.goto(hub.url.href);
       assert.deepEqual(errors, []);
@@ -491,7 +499,7 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       await restarted.getByRole("heading", { name: "Cookie wait" }).waitFor();
       assert.equal(await restarted.locator("#built-outcomes time").getAttribute("datetime"), "2026-11-26");
       assert.match(await restarted.locator("#history-coverage").innerText(), /2026-11-25T01:00:00.000Z.*2026-11-27T23:10:00.000Z/);
-      assert.equal(await restarted.getByRole("link", { name: "Open chat" }).count(), 0);
+      assert.equal(await restarted.getByRole("link", { name: /^Open (?:chat|Claude connection)$/ }).count(), 0);
       await restarted.screenshot({ path: join(captures, `${engine}-restarted.png`), fullPage: true });
       console.log(`${engine} ${viewport.width}×${viewport.height}: private hub journey passed`);
     } finally {

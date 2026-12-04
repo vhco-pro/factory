@@ -62,7 +62,10 @@ function response(body: BodyInit, type: string, status = 200, headers: Record<st
   });
 }
 
-export async function startReader(source: WorkstreamSource) {
+export async function startReader(source: WorkstreamSource, transport?: {
+  hostname: string;
+  tls: { key: Buffer; cert: Buffer };
+}) {
   if (!identifier.test(source.workspaceId) || !identifier.test(source.workstreamId)) {
     throw new Error("Invalid workspace or workstream ID");
   }
@@ -176,14 +179,16 @@ export async function startReader(source: WorkstreamSource) {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
+    ...(transport ? { tls: transport.tls } : {}),
     development: false,
     maxRequestBodySize: 4096,
     async fetch(request, running) {
-      const host = `127.0.0.1:${running.port}`;
+      const host = `${transport?.hostname ?? "127.0.0.1"}:${running.port}`;
+      const expectedOrigin = `${transport ? "https" : "http"}://${host}`;
       const origin = request.headers.get("origin");
       const site = request.headers.get("sec-fetch-site");
       if (request.headers.get("host") !== host) return response("Unknown host", "text/plain", 403);
-      if ((origin !== null && origin !== `http://${host}`) || (site !== null && site !== "same-origin" && site !== "none")) {
+      if ((origin !== null && origin !== expectedOrigin) || (site !== null && site !== "same-origin" && site !== "none")) {
         return response("Foreign origin", "text/plain", 403);
       }
 
@@ -194,7 +199,7 @@ export async function startReader(source: WorkstreamSource) {
 
       const url = new URL(request.url);
       if (request.method === "POST" && url.pathname === "/api/replies" && source.replies) {
-        if (origin !== `http://${host}`) return response("Same-origin reply required", "text/plain", 403);
+        if (origin !== expectedOrigin) return response("Same-origin reply required", "text/plain", 403);
         if (!authorizedStream(viewer, url.searchParams, source)) return response("Workstream unavailable", "text/plain", 404);
         return queueReply(request, source.replies);
       }
