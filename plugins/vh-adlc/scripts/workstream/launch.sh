@@ -122,8 +122,8 @@ read_selection() {
   private_dir "$root"
   private_dir "$root/versions"
   private_file "$root/current"
-  IFS= read -r revision < "$root/current"
-  [[ $(/usr/bin/wc -l < "$root/current") -eq 1 ]] && valid_revision "$revision" || fail "Invalid active package selection."
+  [[ $(/usr/bin/stat -f '%z' "$root/current") = 41 ]] &&
+    IFS= read -r revision < "$root/current" && valid_revision "$revision" || fail "Invalid active package selection."
   selected="$root/versions/$revision"
   verify_version "$selected"
 }
@@ -181,10 +181,16 @@ write_selection() {
         const [lockPath, newBootstrap, root, stagedVersion, version, current] = Bun.argv.slice(1);
         const lock = new Database(lockPath);
         try {
-          lock.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE");
-          if (newBootstrap) renameSync(newBootstrap, root + "/launch.sh");
-          if (stagedVersion) renameSync(stagedVersion, root + "/versions/" + version);
-          renameSync(current, root + "/current");
+          lock.exec("PRAGMA busy_timeout = 0");
+          if (lock.query("PRAGMA journal_mode").get()?.journal_mode !== "delete") {
+            console.error("The dashboard selection lock requires a rollback journal.");
+            process.exitCode = 1;
+          } else {
+            lock.exec("BEGIN EXCLUSIVE");
+            if (newBootstrap) renameSync(newBootstrap, root + "/launch.sh");
+            if (stagedVersion) renameSync(stagedVersion, root + "/versions/" + version);
+            renameSync(current, root + "/current");
+          }
         } catch {
           console.error("Could not switch the dashboard selection. Stop the protected reader before retrying.");
           process.exitCode = 1;

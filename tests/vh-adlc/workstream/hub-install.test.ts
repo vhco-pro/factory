@@ -105,6 +105,17 @@ fi
       expect(existsSync(f.markerAt(ready))).toBe(false);
     } finally { reader.close(); }
 
+    const wal = new Database(lockPath);
+    try { wal.exec("PRAGMA journal_mode = WAL; CREATE TABLE fixture (id INTEGER)"); }
+    finally { wal.close(); }
+    const unsafe = f.select("codex", ready);
+    expect(unsafe.exitCode).toBe(1);
+    expect(unsafe.stderr.toString()).toContain("The dashboard selection lock requires a rollback journal");
+    expect(readFileSync(selectCurrent, "utf8")).toBe(earlier + "\n");
+    expect(existsSync(f.markerAt(ready))).toBe(false);
+    const repaired = new Database(lockPath);
+    try { repaired.exec("PRAGMA journal_mode = DELETE"); } finally { repaired.close(); }
+
     const installed = f.select("codex", ready);
     expect(installed.exitCode, installed.stderr.toString()).toBe(0);
     expect(readFileSync(persistent, "utf8")).toBe(currentLauncher);
@@ -119,6 +130,23 @@ fi
     expect(exec("exec", "serve").stderr.toString()).toContain("does not support the protected legacy reader");
   } finally { f.cleanup(); }
 }, 35_000);
+
+macTest("the launcher requires an exact SHA and one newline in its active selection", () => {
+  const f = fixture();
+  try {
+    const revision = f.commit("active selection");
+    const installed = f.select("codex", revision);
+    expect(installed.exitCode, installed.stderr.toString()).toBe(0);
+    expect(f.launch("exec", "help").exitCode).toBe(0);
+    const current = join(f.install, "current");
+    for (const invalid of [revision + "\ntrailing", revision, revision + "\r\n", revision + "\n\n"]) {
+      writeFileSync(current, invalid);
+      const refusal = f.launch("exec", "help");
+      expect(refusal.exitCode).toBe(1);
+      expect(refusal.stderr.toString()).toContain("Invalid active package selection");
+    }
+  } finally { f.cleanup(); }
+}, 15_000);
 
 macTest("the sealed launcher prepares a fresh fixture seed without reading stdin or caller configuration", async () => {
   const f = fixture();

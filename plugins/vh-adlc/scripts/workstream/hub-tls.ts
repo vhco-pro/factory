@@ -5,7 +5,7 @@ import { chmodSync, closeSync, constants, fsyncSync, lstatSync, mkdirSync, mkdte
 import { join } from "node:path";
 import { checkHubDirectory, checkHubEntry } from "./hub-transfer";
 
-function acquireLock(path: string, mode: "shared" | "exclusive", busyMessage: string) {
+function acquireLock(path: string, mode: "shared" | "exclusive", busyMessage: string, requireRollbackJournal = false) {
   for (const suffix of ["-journal", "-wal", "-shm"]) checkHubEntry(path + suffix, "file", true);
   if (!checkHubEntry(path, "file", true)) {
     try { writeFileSync(path, "", { mode: 0o600, flag: "wx" }); }
@@ -17,6 +17,9 @@ function acquireLock(path: string, mode: "shared" | "exclusive", busyMessage: st
   const lock = new Database(path);
   try {
     lock.exec("PRAGMA busy_timeout = 0");
+    if (requireRollbackJournal && lock.query<{ journal_mode: string }, []>("PRAGMA journal_mode").get()?.journal_mode !== "delete") {
+      throw new Error("The dashboard selection lock requires a rollback journal");
+    }
     if (mode === "exclusive") lock.exec("BEGIN EXCLUSIVE");
     else lock.exec("BEGIN; SELECT name FROM sqlite_schema LIMIT 1");
     return lock;
@@ -33,7 +36,7 @@ export function acquireDashboardInstance(settingsDir: string) {
 
 export function lockLegacySelection(settingsDir: string, mode: "shared" | "exclusive" = "shared") {
   checkHubDirectory(settingsDir);
-  return acquireLock(join(settingsDir, "legacy-selection.sqlite"), mode, "The dashboard selection is in use");
+  return acquireLock(join(settingsDir, "legacy-selection.sqlite"), mode, "The dashboard selection is in use", true);
 }
 
 export function acquireLegacyReader(settingsDir: string) {

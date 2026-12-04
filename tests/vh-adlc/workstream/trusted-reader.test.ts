@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { initializeLedger } from "../../../plugins/vh-adlc/scripts/workstream/ledger";
@@ -80,6 +81,13 @@ macTest("the protected HTTPS reader keeps credentials scoped and sends only the 
     try { await expect(start()).rejects.toThrow("The dashboard selection is in use"); }
     finally { switcher.close(); }
     expect(selectionChecks).toBe(0);
+    const mode = new Database(join(settings, "legacy-selection.sqlite"));
+    try { mode.exec("PRAGMA journal_mode = WAL; CREATE TABLE fixture (id INTEGER)"); }
+    finally { mode.close(); }
+    await expect(start()).rejects.toThrow("The dashboard selection lock requires a rollback journal");
+    expect(selectionChecks).toBe(0);
+    const ready = new Database(join(settings, "legacy-selection.sqlite"));
+    try { ready.exec("PRAGMA journal_mode = DELETE"); } finally { ready.close(); }
     await expect(start()).rejects.toThrow();
     expect(seen).toHaveLength(0);
     maintainIssuer(store, "init");
