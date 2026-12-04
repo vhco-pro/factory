@@ -83,14 +83,16 @@ export function fieldsOutsideLiterals(detail: string, field: RegExp) {
 type ReplyDeclaration = { index: number; end: number; channel?: string; reply?: string };
 
 function malformedDestination(tail: string) {
-  const fieldColon = fieldsOutsideLiterals(tail, /:/g).length > 0;
   const operand = destinationOperand.exec(tail);
+  const remainder = operand ? tail.slice(operand[0].length).trimStart().replace(/^\*\*[ \t]*/, "") : tail;
+  // A colon in a later sentence belongs to prose, even on the same line.
+  const firstMark = fieldsOutsideLiterals(remainder, /:|[.!?;](?=[ \t]|$)/g)[0]?.[0];
+  const reserved = firstMark === ":" || /^["“\x60]/.test(remainder);
   if (!operand) {
-    return { reserved: fieldColon || /^["“\x60]/.test(tail) };
+    return { reserved };
   }
-  const remainder = tail.slice(operand[0].length).trimStart().replace(/^\*\*[ \t]*/, "");
   const channel = operand[1] ?? operand[2] ?? operand[3];
-  return { reserved: fieldColon || /^[“"\x60]|^[.!?]*$/.test(remainder), ...(channel.trim() ? { channel } : {}) };
+  return { reserved: reserved || /^[.!?]*$/.test(remainder), ...(channel.trim() ? { channel } : {}) };
 }
 
 function scanLedgerReplyFields(detail: string): ReplyDeclaration[] {
