@@ -129,9 +129,9 @@ Compare that SHA-256 fingerprint with the certificate you select in your
 browser's trust settings. On macOS, the trusted owner can import the certificate
 in Keychain Access and configure SSL trust. Firefox can use approved macOS
 roots or import the same certificate in its own certificate settings. Keep the
-key out of the browser and account trust store. When rotating the issuer, verify
-the new fingerprint, replace the protected files, remove the old trust entry,
-and restart. On the exact printed HTTPS origin, open the normally trusted
+key out of the browser and account trust store. For an existing store,
+[renew the issuer while stopped](#renew-the-issuer-for-an-existing-store).
+On the exact printed HTTPS origin, open the normally trusted
 site's certificate details in your browser and read the site certificate's
 expiry. Use `/usr/bin/openssl x509 -in "$settings/issuer.pem" -noout -enddate`
 to compare the issuer's expiry. Restart before the earlier date. If the
@@ -271,15 +271,44 @@ A `not_found` receipt is an observation at lookup time. A pending attempt
 can still commit. Leave completed bundles and staging from other invocations
 in the protected exchange.
 
+### Renew the issuer for an existing store
+
+Stop the hub and let any in-flight start finish. Keep the existing store
+name and repository. In a new owner-only staging directory inside the
+selected store, keep one copy of the preceding certificate and key and
+generate a replacement pair using the same CA constraints as first setup.
+The store directory and report files stay in place.
+
+Before switching files, compare the certificate and key public keys with
+`/usr/bin/openssl x509 -in issuer.pem -pubkey -noout` and
+`/usr/bin/openssl pkey -in issuer-key.pem -pubout` in the staging directory.
+Check the certificate's validity, DNS constraint and SHA-256 fingerprint.
+Establish browser trust in that exact fingerprint. While still stopped,
+replace the active `issuer.pem` and `issuer-key.pem` with protected copies
+of the verified pair. Keep the originals in staging until verification
+succeeds.
+
+If interrupted after replacing one file, stay stopped and restore both
+files from a single verified staged pair. Restore old browser trust only
+if deliberately returning to the still-valid previous issuer. An expired
+issuer is only useful as evidence of the preceding setup. Restart the
+same store with the selected pair. Verify the browser and original receipt,
+then remove the retired trust entry. A new grant, publication and pairing
+restore live links.
+
 ### Pair a question
 
 Run the current CLI with the current hub to pair or unpair either provider.
 The preceding CLI and hub can still work together on their original store.
 
-Copy the Remote Control URL from the intended Claude session's status
-panel. Use its clean `https://claude.ai/code/...` address. Review the exact
+Copy the verified connection URL from the Claude terminal's Remote Control
+status panel. Use its clean `https://claude.ai/code/...` address. Review the exact
 question, its current publication, and the canonical destination in the
-terminal before answering `yes`.
+terminal before answering `yes`. **Open Claude connection** opens that
+verified connection. Check the conversation currently active in its Claude
+terminal before replying. The browser can retain earlier displayed history
+when the terminal switches conversations.
+[Claude Remote Control](https://code.claude.com/docs/en/remote-control#what-connected-devices-see)
 
 ```sh
 "$dashboard" exec hub pair --workspace local --workstream mac --question "$question_id" --url "$claude_url"
@@ -359,8 +388,9 @@ run `npm --prefix "$qa" ci` before installing the pinned browser builds. Record 
 and TypeScript versions, candidate source commit and synthetic marketplace
 commit separately.
 The harness stops its hubs and browsers, removes their disposable roots
-and keeps the captures in `$qa`. Preserve selected captures, then remove
-that disposable dependency directory. The fixture uses disposable
+and keeps the captures in `$qa`. Keep `$qa` through the aggregate, both
+exact catalog runs, any visual captures and evidence export. Each browser
+run cleans its own hub and profile separately. The fixture uses disposable
 browser profiles and explicit fixture-only certificate trust. Chromium runs the
 full Playwright build so the fixture can load its profile trust store. The verifier checks
 that no fixture connects to a real Claude session. Review the populated,
@@ -461,8 +491,8 @@ The browser fixture signs in over trusted HTTPS using a disposable profile.
 The candidate code is loaded from the sealed install. The browser driver
 comes from the protected archive of the same commit.
 
-After success or failure, stop the fixture processes and retain the captures
-outside the installation root. Set `run` to the exact path printed when the
+After catalog and visual work, or after abandoning a failed rehearsal, stop
+the fixture processes and retain the captures outside the installation root. Set `run` to the exact path printed when the
 root was created. Verify its current UID, device and inode match the recorded
 values. Restore owner write permission on physical directories in that
 disposable root, then remove that root.
@@ -482,35 +512,92 @@ The browser driver normally stops its hub and removes its owned profile when
 it exits. If force-termination leaves a browser fixture behind, discard the
 disposable verification environment after retaining captures.
 
-For before captures, resolve `git merge-base "$candidate" origin/main`.
-Record that SHA and any private screen absent there. If both commits contain
-a compatible screen, use the planned `--hub-visual` fixture driver. Use a
-fresh `visual_run` directory, the absolute prepared record path and one
-fixed clock input. Set `driver` to the protected candidate driver, `head_scripts`
-and `base_scripts` to the respective sealed installed workstream directories.
+#### Capture the candidate and a compatible base
+
+Keep the recorded catalog installation root and `$qa` from the preceding
+section. Set `run` to the verified catalog root printed during that run.
+Verify it is still the protected root with the recorded owner, device and
+inode. The protected candidate driver is the shared test harness for this
+comparison. It loads the separately sealed candidate or base app assets.
+Resolve the base from the protected checkout that supplied the candidate.
+Record the candidate driver SHA, its archive digest, both app SHAs, the
+catalog, browser build, viewport, theme and the input digests.
+
+This comparison uses the `--hub-visual` driver from the verification tasks
+in the spec. The catalog exercise already generated `$qa/seed.json`. Build
+one prepared visual fixture with the candidate's launcher and reuse its
+bytes. The example uses the Codex catalog. Repeat for Claude where an
+additional catalog comparison is required.
 
 ```sh
-visual_run=$(mktemp -d "$qa/visual.XXXXXX")
-cp "$prepared_visual_report" "$visual_run/prepared.jsonl"
-"$runtime" -e '
-  const reportPath = process.argv[1];
-  const prepared = await Bun.file(reportPath).json();
-  const wallAt = new Date(Date.parse(prepared.report.observedAt) + 1000).toISOString();
-  console.log(JSON.stringify({ reportPath, wallAt, elapsedMs: 0 }));
-' "$visual_run/prepared.jsonl" > "$visual_run/input.json"
-playwright="$qa/node_modules/playwright-core/index.mjs"
-WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" "$runtime" "$driver" "$playwright" \
-  "$visual_run/head" --hub-visual "$visual_run/input.json"
-WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" "$runtime" "$driver" "$playwright" \
-  "$visual_run/base" --hub-visual "$visual_run/input.json"
+(
+  set -eu
+  umask 077
+  unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX WORKSTREAM_FIXTURE_CA_DIR
+  catalog=codex
+  base=$(git merge-base "$candidate" origin/main)
+  marketplace="$run/marketplace"
+  package=plugins/vh-adlc/scripts/workstream
+  driver="$run/driver/tests/vh-adlc/workstream/browser-smoke.mjs"
+  playwright="$qa/node_modules/playwright-core/index.mjs"
+  head_root="$run/$catalog"
+  test "$(cat "$head_root/current")" = "$candidate"
+  /bin/bash -p "$head_root/launch.sh" --fixture "$head_root" exec --help >/dev/null
+  head_scripts="$head_root/versions/$candidate/scripts/workstream"
+
+  visual_run=$(mktemp -d "$qa/visual.XXXXXX")
+  printf '%s\n' "Visual proof: $visual_run"
+  "$runtime" -e '
+    const seed = await Bun.file(process.argv[1]).json();
+    seed.observedAt = "2026-11-30T12:00:00.000Z";
+    seed.sessions = [{ id: "worker", name: "Mac fixture worker", state: "active",
+      checkedAt: seed.observedAt, activity: "Reviewing the fixture", blockers: [],
+      next: "Verify the report", owner: "Fixture", host: "Mac", harness: "Codex" }];
+    seed.questions[0].sessionId = "worker";
+    console.log(JSON.stringify(seed));
+  ' "$qa/seed.json" > "$visual_run/seed.json"
+  /bin/bash -p "$head_root/launch.sh" --fixture "$head_root" exec hub prepare \
+    < "$visual_run/seed.json" > "$visual_run/prepared.jsonl"
+  "$runtime" -e '
+    const reportPath = process.argv[1];
+    const prepared = await Bun.file(reportPath).json();
+    if (prepared.schemaVersion !== 1 || prepared.status !== "prepared") process.exit(1);
+    const wallAt = new Date(Date.parse(prepared.report.observedAt) + 1000).toISOString();
+    console.log(JSON.stringify({ reportPath, wallAt, elapsedMs: 0 }));
+  ' "$visual_run/prepared.jsonl" > "$visual_run/input.json"
+  chmod 400 "$visual_run/prepared.jsonl" "$visual_run/input.json"
+  /usr/bin/shasum -a 256 "$run/driver.tar" "$visual_run/prepared.jsonl" "$visual_run/input.json" > "$visual_run/digests.txt"
+  printf '%s\n' "Driver and head: $candidate" "Base: $base" "Catalog: $catalog" > "$visual_run/revisions.txt"
+
+  WORKSTREAM_INSTALLED_SCRIPTS="$head_scripts" "$runtime" "$driver" "$playwright" \
+    "$visual_run/head" --hub-visual "$visual_run/input.json"
+  git -C "$marketplace" cat-file -e "$base^{commit}"
+  if git -C "$marketplace" cat-file -e "$base:$package/hub-server.ts" 2>/dev/null; then
+    git -C "$marketplace" show "$base:$package/launch.sh" > "$run/base-launch.sh"
+    base_root=$(mktemp -d "$run/visual-base-$catalog.XXXXXX")
+    /bin/bash -p "$run/base-launch.sh" --fixture "$base_root" install "$catalog" "$marketplace" "$base" "$runtime"
+    test "$(cat "$base_root/current")" = "$base"
+    /bin/bash -p "$base_root/launch.sh" --fixture "$base_root" exec --help >/dev/null
+    base_scripts="$base_root/versions/$base/scripts/workstream"
+    WORKSTREAM_INSTALLED_SCRIPTS="$base_scripts" "$runtime" "$driver" "$playwright" \
+      "$visual_run/base" --hub-visual "$visual_run/input.json"
+  else
+    printf '%s\n' "Private dashboard absent at $base" > "$visual_run/base-absent.txt"
+  fi
+)
 ```
 
-The visual driver takes the fixed observation and session checks from the
-shared report. It applies the same test wall and elapsed time to the app
-and browser in both runs and leaves TLS validation on real time. Keep the
-clock values, report and input digests, candidate SHAs and viewport with the
-images. Run only the existing side when the corresponding screen is absent.
-Capture all changed states at head and record any state left uncaptured.
+The visual driver applies the same test wall and elapsed time to both apps
+and browsers while TLS validation uses real time. If a base has a private
+screen but cannot use the shared fixture contract, record its incompatibility
+and leave the before image open. Capture all changed states at head and
+explain any state left uncaptured.
+
+After both catalogs and all visual captures finish, export the evidence,
+`package.json` and `package-lock.json`. Only then remove the recorded
+protected installation root using the per-run cleanup above and the
+disposable `$qa` dependency directory. Ordinary first start below creates
+its own report directory and does not use these dependencies.
 
 #### Open a seeded private dashboard
 
@@ -578,8 +665,12 @@ Record the separate Mac rehearsals after obtaining the required access.
   steps above. Open the printed HTTPS URL in a normally configured browser.
   Confirm an exact report at the terminal and check that the open dashboard
   shows it.
-- Follow a disposable Claude Remote Control link from a signed-in browser and
-  a disposable Codex link through the Mac app prompt. In each of Chrome and
+- Open a verified disposable Claude connection from a signed-in browser and
+  check the provider-specific action and its conversation instruction. In the
+  disposable terminal, switch to another existing conversation with `/resume`.
+  Follow the same paired URL and record whether Claude stays connected.
+  Do not infer the active conversation from browser history. Send no reply.
+- Follow a disposable Codex link through the Mac app prompt. In each of Chrome and
   Firefox, select a different disposable Codex chat before clicking. Accept
   the app prompt and copy the newly selected chat's link without changing
   selection manually. Match the exact paired chat and verify neither chat
@@ -676,9 +767,16 @@ For a local Claude Remote Control session, configure its URL with
 `--cloud` follow-ups for cloud sessions.
 [Claude cloud-session follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli)
 
+Stop any preceding reader first. For an existing workstream, add
+`--prior-ledger-locator` once for every exact previous locator spelling.
+For a workstream with no prior sends, supply `--no-prior-legacy-sends`
+instead. Use native navigation if you cannot establish the previous setup.
+This example sets one preceding spelling.
+
 ```sh
 "$dashboard" exec serve \
   --workstream mac-workstream --github 'michielvha/vh-adlc#179' --markdown-ledger \
+  --prior-ledger-locator 'michielvha/vh-adlc#179' \
   --claude-executable "$claude_executable" --claude-profile "$claude_profile" \
   --claude-chat 'https://claude.ai/code/SESSION_ID' --chat-label 'macbook-vh-adlc' \
   --chat-link 'feature worker=https://claude.ai/code/WORKER_SESSION_ID'
@@ -732,7 +830,7 @@ reservations. When the prior receipt history or effective home is uncertain,
 use **Open chat**. A reservation can also hold a newer question that reuses the same ID and
 destination. Formatting changes and a switch to structured data do not
 clear an earlier attempted send. While delivery or decision continuity is
-uncertain, check and answer in the native chat. The reader releases that reservation only after a confirmed rejection.
+uncertain, check and answer in the native chat. An uncertain scope hold remains in place. Successful queue acknowledgement preserves a durable reservation for the decision.
 Receipts contain no message text.
 
 ## Local verification
