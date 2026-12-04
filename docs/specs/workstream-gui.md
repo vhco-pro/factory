@@ -1570,6 +1570,7 @@ None.
 | 2026-12-04 | R-93 | spec | `bbbb5ad53a27f69886dfce60113c3edd9e0a7063` | gpt-6.2-sol | procedural | 1 blocking, 8 should-fix, 1 nit |
 | 2026-12-04 | R-94 | spec | `908153077856abac20f451b1043e80c20eef210d` | gpt-6.2-sol | procedural | 2 blocking, 7 should-fix, 1 nit |
 | 2026-12-04 | R-95 | spec | `b70e766133320ed731e2d54d816dc685e8246ab8` | gpt-6.2-sol | procedural | 3 blocking, 3 should-fix, 0 nit |
+| 2026-12-04 | R-96 | spec | `2e7d971f114d8c52ade41ee414623b5baf295ff7` | gpt-6.2-sol | procedural | 3 blocking, 6 should-fix, 0 nit |
 
 ### R-1
 
@@ -8442,6 +8443,71 @@ SEVERITY: should-fix
 WHERE: Design > Preparation and publishing > publication outcomes, AC-02, Test Plan > AC-02, Task T94, workstream README > Prepare and publish a report.
 EVIDENCE: `docs/specs/workstream-gui.md:831-843` and T94 specify plain ASCII as the only installed publication presentation. `launch.sh:263-265` forces `TERM=dumb` even for a capable controlling terminal. The pinned `conventions/terminal-output.md` requires labelled Unicode outcomes, a plain alternative and verification of both presentations.
 PROPOSAL: Specify and test the Unicode presentation on capable terminals and retain the documented ASCII mode. If the owner wants the installed command to stay ASCII-only, record that convention exception as an owner decision.
+
+### R-96
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Frontmatter > goal, Context > Owner summary and Product feature list, Scope > owner-confirmed native links, Design > Dashboard and native links > pairing and redirect, Acceptance Criteria > AC-03, Test Plan > AC-03 and installed dashboard verification, Tasks > T17 and T19, workstream README > Pair a question and Open a seeded private dashboard.
+EVIDENCE: The redirect verifies the saved Remote Control URL and publication identifiers. The Claude documentation says a connected browser can remain connected after `/resume` while new messages go to whichever conversation is open in the terminal. The signed-in proof covers arrival in an unchanged session and can pass while the saved URL still leads to a different conversation after the terminal switches. [Claude Remote Control](https://code.claude.com/docs/en/remote-control#what-connected-devices-see)
+PROPOSAL: Verify how an existing pairing behaves when its disposable Claude terminal switches conversations. Require the link to keep reaching the confirmed conversation or become unavailable, and raise an owner decision about the user-facing promise if the provider cannot support that guarantee.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: blocking
+WHERE: Scope > exact protected verification snapshot, Design > Runtime, trust and installation > verification provenance, Test Plan > AC-01 and fixed-commit visual evidence, Tasks > T17 and T95, workstream README > Verify both exact catalog installs > before captures.
+EVIDENCE: The guide's revision following R-95 F-03 adds a shared visual input, but `docs/specs/workstream-gui.md:1164-1166` applies the exact-commit driver rule to base captures. `plugins/vh-adlc/scripts/workstream/README.md:485-505` instead runs the protected candidate driver against both payloads. The block also consumes `prepared_visual_report` without a step that selects or creates it, and gives no procedure to obtain the sealed base payload when the base screen exists.
+PROPOSAL: Specify which commit supplies the capture driver for each side and make the guide match that rule. Document how to prepare the common input and install the sealed base so the reviewer can run the complete capture procedure.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: blocking
+WHERE: Test Plan > AC-05 and installed dashboard verification, Tasks > T17 and T95, workstream README > Verify the installed private dashboard and Verify both exact catalog installs.
+EVIDENCE: The revised catalog commands at `plugins/vh-adlc/scripts/workstream/README.md:424-451` depend on the Playwright installation, browser builds and capture root under `$qa`. The preceding aggregate procedure tells the verifier to remove that dependency directory at lines 361-363, then the catalog procedure tells the verifier to reuse the same dependencies at lines 378-380. Following that order removes the files needed for the catalog proof.
+PROPOSAL: Keep the dependency directory through both catalog runs and the visual captures. Put dependency cleanup after the last consumer and distinguish it from per-run fixture cleanup.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Frontmatter > status description, Context > Owner summary > legacy sends, Scope > older ledger reader, Design > Preparation and publishing > duplicate-attempt reservations, Acceptance Criteria > AC-03, Test Plan > AC-03, Tasks > T90 and T98, workstream README > Open a chat or send a reply.
+EVIDENCE: `docs/specs/workstream-gui.md:726-736` promises that a queued decision stays reserved after a format change. The digest includes the displayed choices, but Markdown can record choice authorization and `plugins/vh-adlc/scripts/workstream/ledger.ts:434-447` excludes that field from the legacy structured format. The proof changes IDs and formats after an uncertain send, while its successful-queue case changes only Markdown styling. It can pass without preserving a queued decision whose structured representation omits a displayed field.
+PROPOSAL: Define which fields establish decision continuity across formats and keep the affected destination on native navigation when continuity cannot be established. Prove the acknowledged-queue case across both formats with different generated IDs and a field the structured format cannot represent.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > pending and uncertain send holds, Acceptance Criteria > AC-03, Test Plan > AC-03, Tasks > T90 and T98, workstream README > Open a chat or send a reply.
+EVIDENCE: `docs/specs/workstream-gui.md:730-734` requires a hold for the entire ledger and destination before invoking Claude, followed by a durable decision reservation before releasing that hold. The proof races locator aliases for one reservation and checks a different ID after an uncertain attempt. It can pass while two readers reserve different IDs concurrently or while an interruption after acknowledgement loses both protections.
+PROPOSAL: Specify one exclusive acquisition for the canonical ledger and destination. Use the recording sender to check concurrent confirmations with different IDs and interruption between acknowledgement and reservation persistence.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > certificate renewal, Design > Browser and owner API > issuer renewal and store setup, Test Plan > AC-05, Tasks > T93, workstream README > Configure trusted HTTPS and start the hub.
+EVIDENCE: `plugins/vh-adlc/scripts/workstream/README.md:94-124` provides an exclusive first-setup procedure that refuses an existing store. Lines 128-138 tell the operator to replace the issuer files when renewing an existing store, but give no sequence for staging the matching pair, stopping the hub, or recovering if replacement is interrupted. The expiry proof stops at refusal and does not establish that the operator can reopen the same store after renewal.
+PROPOSAL: Document a renewal sequence that stages and verifies the pair before switching it, retains a usable recovery pair, and establishes the new browser trust before restart. Rehearse renewal against a populated disposable store and check its report and receipts after restart.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Frontmatter > status description, Context > Owner summary > legacy upgrade, Scope > older ledger reader, Design > Preparation and publishing > prior locator binding, Acceptance Criteria > AC-03 and AC-05, Test Plan > AC-03 and AC-05, Tasks > T90 and T98, workstream README > Open a chat or send a reply.
+EVIDENCE: The owner summary says an update preserves earlier reservations. `docs/specs/workstream-gui.md:717-739` also requires the owner to stop older readers, account for prior locator spellings and use native navigation when continuity cannot be established. The launch example for an existing workstream at `plugins/vh-adlc/scripts/workstream/README.md:679-685` omits both prior-history options, which are explained only at lines 720-735.
+PROPOSAL: State the transition prerequisites in the owner summary and put them before the first protected launch example. Show which option an owner uses for a previously used workstream and which applies when there were no earlier sends.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan > AC-03 and AC-05, Tasks > T90, T94, T95 and T98.
+EVIDENCE: The pinned `conventions/feature-documents.md:135-147` requires dependency order with the failing test first. The unchecked tail groups new behavior and its proof into single entries. For example, T98 adds protected legacy launch and its upgrade checks in the same task, and T95 adds both verification modes and runs their final acceptance procedure without a preceding failing check for either mode.
+PROPOSAL: Keep the checked history and give the uncovered behaviors explicit failing checks ahead of their implementation tasks. Keep the final exact-candidate rehearsal after the launcher, fixture and guide changes it verifies.
+
+FINDING: F-09
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Context > Background, Design > Preparation and publishing > inferred GitHub states and delivery corrections, Acceptance Criteria > AC-01 and AC-09, Test Plan > AC-01 and AC-09 and Focused dashboard regressions, Tasks > T74 through T89 and T92.
+EVIDENCE: The harm statement records one delayed decision and gives no measured frequency or duration. The unchecked work still extends free-text interpretation after a long series of fixes to qualifiers, evidence and correction wording. The current design already has a typed path for checked states and preserves the original ledger text when a fact cannot be inferred. The focused report suite at this target ran 334 cases, while the milestone still awaits both real native handoffs. [Mac dashboard milestone](https://github.com/michielvha/vh-adlc/issues/259)
+PROPOSAL: Keep the existing recognized history and recorded text, and consider requiring explicitly recorded facts for new status and delivery forms. Ask the owner whether broader inference is worth maintaining for this pilot.
 
 ## Sources
 
