@@ -431,6 +431,35 @@ test("Codex pairing is scoped to an existing local chat and its exact request", 
   fault(() => hub.pair(admin, "set", { ...input, provider: "claude" }), 409, "conflict", "requestId");
 }));
 
+test("the pairing deadline refuses new confirmations while preserving the original retry receipt", () =>
+  fixture(({ hub, activate, issue, clock, path }) => {
+    const grant = activate();
+    const { revision } = hub.publish(admin, JSON.stringify(issue(grant, "pairing-deadline")));
+    const initial = { ...grant, revision, requestId: "original-pair", questionId: "cookie",
+      expectedPairingId: null, pairingProtocol: 2, url: "https://claude.ai/code/session_test" };
+    const receipt = hub.pair(admin, "set", initial);
+    const replacement = { ...initial, requestId: "late-pair", expectedPairingId: receipt.pairingId,
+      url: "https://claude.ai/code/session_other" };
+    const removal = { ...replacement, requestId: "late-remove", url: undefined };
+    const db = new Database(path, { readonly: true });
+    try {
+      const state = () => ({
+        pairings: db.query("SELECT * FROM pairings ORDER BY question_id").all(),
+        receipts: db.query("SELECT * FROM pairing_receipts ORDER BY request_id").all(),
+      });
+      const before = state();
+      expect(before.pairings).toHaveLength(1);
+      expect(before.receipts).toHaveLength(1);
+      clock.wallMs += age;
+      clock.continuousMs += age;
+
+      fault(() => hub.pair(admin, "set", replacement), 422, "expired_report", "observedAt");
+      fault(() => hub.pair(admin, "remove", removal), 422, "expired_report", "observedAt");
+      expect(hub.pair(admin, "set", initial)).toEqual(receipt);
+      expect(state()).toEqual(before);
+    } finally { db.close(); }
+  }));
+
 test("the two publication requests accept equivalent UTC offsets and distinguish invalid shape from syntax",
   () => fixture(({ hub, activate, prepared }) => {
     const grant = activate();
