@@ -1640,6 +1640,7 @@ None.
 | 2026-12-04 | R-95 | spec | `b70e766133320ed731e2d54d816dc685e8246ab8` | gpt-6.2-sol | procedural | 3 blocking, 3 should-fix, 0 nit |
 | 2026-12-04 | R-96 | spec | `2e7d971f114d8c52ade41ee414623b5baf295ff7` | gpt-6.2-sol | procedural | 3 blocking, 6 should-fix, 0 nit |
 | 2026-12-04 | R-97 | spec | `2461bdcfc72a60e187d5a9f475f07252087d3cdb` | gpt-6.2-sol | procedural | 3 blocking, 5 should-fix, 0 nit |
+| 2026-12-04 | R-98 | spec | `1a2e5bf6410ab6b82bbf48526a064ad845c7d245` | gpt-6.2-sol | procedural | 2 blocking, 4 should-fix, 0 nit |
 
 ### R-1
 
@@ -8635,6 +8636,50 @@ SEVERITY: should-fix
 WHERE: Test Plan > AC-01, AC-02, AC-05 and AC-09 and Focused dashboard regressions, Tasks > T6, T20, T91, T92 and T99.
 EVIDENCE: The revised task list adds failing checks for several earlier findings, but T91 first specifies the distinct CLI outcomes for final authorization failures in the same task as the production changes. T92 does the same for queue summary selection and Source-state binding. T6 and T20 cover earlier opt-in behavior, and T99 names delivery grammar and legacy sends at `docs/specs/workstream-gui.md:1473-1485`. The pinned `conventions/feature-documents.md:135-147` requires the failing check first.
 PROPOSAL: Put the uncovered authorization and rendered-queue regressions in test-only tasks before their implementation, or point to earlier failing checks that reach those exact cases.
+
+### R-98
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Scope > local verification, Design > Runtime, trust and installation > exact catalog checks, Test Plan > AC-05 and installed dashboard verification, Tasks > T17, T104, T105 and T95, workstream README > Verify both exact catalog installs.
+EVIDENCE: The archive verification loop added in response to R-97 F-03 reads into `path` at `plugins/vh-adlc/scripts/workstream/README.md:458-465`. Zsh ties `path` to `PATH`. I ran the documented preflight through capture-directory creation against a scratch Git fixture. Zsh exited 127 at the `mkdir` on line 484, before either catalog install. Bash created both capture directories.
+PROPOSAL: Rename the loop variable to `driver_path` and exercise the documented preflight in Zsh and Bash.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: blocking
+WHERE: Frontmatter > status description, Context > Owner summary > legacy sends and upgrade, Scope > older ledger reader, Design > Preparation and publishing > duplicate-attempt reservations, Acceptance Criteria > AC-03, Test Plan > AC-03, Tasks > T99, T90, T103 and T98, workstream README > Open a chat or send a reply.
+EVIDENCE: The revision addressing R-97 F-04 requires native navigation when an opaque prior marker may apply and continuity cannot be established (`docs/specs/workstream-gui.md:759-776`). The AC-03 proof at line 1106 still seeds queued and uncertain reservations through the preceding reader, then requires “A distinct eligible key still queues normally” without moving to a known-clear scope. The preceding reader stores an empty file keyed by the hash of locator, destination and question ID (`plugins/vh-adlc/scripts/workstream/replies.ts:61-81`). A distinct key in that same scope cannot establish continuity or a clear send history. The later known-clear control in the same row leaves the earlier conflicting requirement in place.
+PROPOSAL: Require refusal for a different question ID in the affected ledger and destination. Use an independently established clear scope for the positive control and document how the owner identifies it.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > first start, Scope > local verification, Design > Runtime, trust and installation > marketplace source, Test Plan > AC-05 and installed dashboard verification, Tasks > T17 and T95, workstream README > Install from a selected marketplace commit and Open a seeded private dashboard.
+EVIDENCE: `docs/specs/workstream-gui.md:165-175,1202-1222` restricts ordinary installation to an approved commit from upstream `refs/heads/main` and calls for local verification of the exact candidate before delivery. The first-start rehearsal at `plugins/vh-adlc/scripts/workstream/README.md:654-662` sends the verifier back through ordinary installation and substitutes `$candidate` without explicitly authorizing the imported pre-merge candidate as that rehearsal's source. A candidate can be available in the verified bundle while absent from upstream main.
+PROPOSAL: State that the disposable first-start rehearsal uses the ordinary launcher with the independently verified candidate imported into the disposable owner's protected clone. Keep the upstream main requirement for production installations.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > exact protected verification snapshot, Design > Runtime, trust and installation > verification provenance, Test Plan > AC-05 and installed dashboard verification, Tasks > T17, T104, T105 and T95, workstream README > Verify the installed private dashboard, Verify both exact catalog installs and Capture the candidate and a compatible base.
+EVIDENCE: The provenance revision addressing R-97 F-03 checks the archived driver bytes, but `plugins/vh-adlc/scripts/workstream/README.md:387-398,494-495,624-635` invokes Bun from the verification checkout without selecting a trusted configuration. The clean-checkout requirement at lines 373-375 does not account for ignored runtime configuration. Bun can execute a project preload before the verified entry point, so matching the driver blob alone leaves executable inputs outside the proof. [Bun runtime configuration](https://bun.com/docs/runtime/bunfig#preload)
+PROPOSAL: Run each acceptance driver with an explicit trusted Bun configuration and a controlled environment. Check that unrelated local configuration cannot affect an otherwise exact candidate run.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > older ledger reader, Design > Preparation and publishing > legacy confirmation and malformed reply display, Acceptance Criteria > AC-03, Test Plan > AC-03 and fixed-commit visual evidence, Tasks > T90, T104, T105 and T95, workstream README > Capture the candidate and a compatible base.
+EVIDENCE: The visual procedure revised after R-97 F-05 now seeds history, archive and per-choice channel states, but `plugins/vh-adlc/scripts/workstream/README.md:560-646` captures only the private hub. The legacy reader also changes visible states, including the open send confirmation and the explanation that replaces Copy and Send for an unrepresentable reply (`docs/specs/workstream-gui.md:649-659,690-713`). The pinned `conventions/frontend-testing.md:190-198` calls for before and after images of affected screens and an after image of each changed state. The documented comparison can finish without capturing either legacy state.
+PROPOSAL: Add the changed legacy states to the fixed-commit visual procedure using the disposable recording sender and matching fixture inputs. Record any unavailable baseline with its reason.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan > AC-03 and AC-04 > legacy reader and ledger verification, Tasks > T5, T7, T90 and T95, workstream README > Local verification.
+EVIDENCE: The revised local command at `plugins/vh-adlc/scripts/workstream/README.md:899-907` selects `--hub`, but lines 909-911 still describe a disposable local ledger and copy controls. `tests/vh-adlc/workstream/browser-smoke.mjs:9-19,83-86` exits from the hub branch before it reads that ledger or exercises Copy reply. The documented quick run can pass without checking the legacy path its description names.
+PROPOSAL: Describe the hub smoke command as a private-dashboard check. Name the separate covered legacy check that establishes ledger compatibility and the rendered Copy and Send behavior.
 
 ## Sources
 
