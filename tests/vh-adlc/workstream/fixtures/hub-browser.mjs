@@ -57,6 +57,65 @@ async function rejectUntrustedOrigin(launcher, options) {
   } finally { await context.close(); }
 }
 
+export async function assertQueueSummaryAndSource(page, call) {
+  const session = (id, name, state, activity, next, blockers = []) => ({
+    id, name, state, activity, next, blockers, owner: "None", host: "Mac",
+    harness: "Codex", checkedAt: null,
+  });
+  const blockedOne = session("blocked-one", "First blocked", "blocked", "Waiting for review", "Read the review", [
+    { id: "review", label: "Independent check" }, { id: "owner", label: "Owner decision" },
+  ]);
+  const blockedTwo = session("blocked-two", "Second blocked", "blocked", "Waiting for evidence", "Collect evidence", [
+    { id: "fixture", label: "Missing sample" },
+  ]);
+  const archived = [
+    { ...blockedOne, id: "archived-blocked", name: "Archived blocked", archived: true },
+    { ...session("archived-active", "Archived active", "active", "Old activity", "Old next step"), archived: true },
+  ];
+  const active = [
+    session("active-one", "First active", "active", "Editing the report", "Check the report"),
+    session("active-two", "Second active", "active", "Checking the setup", "Record the setup"),
+  ];
+  const sourceUrl = repository + "/pull/42#event-123";
+  const delivery = { id: "mismatched-source", title: "PR #41 merged",
+    recordedAt: "2026-11-26T00:00:00.000Z", source: sourceUrl };
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  const summaryValues = page.locator("#progress-copy, #progress-active, #progress-blockers, #progress-next");
+  const queueNames = page.locator(".session-name strong");
+  const source = page.locator("#built-outcomes .outcome-meta a");
+  const sourceStatus = () => source.locator(".reference-icon").getAttribute("aria-label");
+  const titleStatus = () => page.locator('#built-outcomes strong a[href$="/pull/41"] .reference-icon').getAttribute("aria-label");
+  const unknown = "Pull request status not recorded";
+  const readReport = async (sessions, summaryExpected, queueExpected, references = []) => {
+    await publish(call, 120_000, {
+      sessions, references, deliveries: [delivery],
+      questions: [{ id: "cookie", sessionId: null, title: "Queue proof question", reason: "Check the queue", options: [] }],
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForFunction((activity) => document.getElementById("progress-copy")?.textContent === activity, summaryExpected[0]);
+    assert.deepEqual(await summaryValues.allTextContents(), summaryExpected);
+    assert.deepEqual(await queueNames.allTextContents(), queueExpected);
+    assert.equal(await source.getAttribute("href"), sourceUrl);
+    return [await titleStatus(), await sourceStatus()];
+  };
+  const unknownStatuses = await readReport([...archived, active[0], blockedOne, active[1], blockedTwo],
+    ["Waiting for review", "First active · Second active", "review Independent check · owner Owner decision", "Read the review"],
+    ["First active", "First blocked", "Second active", "Second blocked"]);
+  const recordedStatuses = await readReport([...archived, ...active, blockedTwo],
+    ["Waiting for evidence", "First active · Second active", "fixture Missing sample", "Collect evidence"],
+    ["First active", "Second active", "Second blocked"], [{ kind: "pull-request", number: 42, state: "open" }]);
+  await readReport([...archived, ...active],
+    ["Editing the report", "First active · Second active", "No reported blockers.", "Check the report"],
+    ["First active", "Second active"]);
+  await readReport(archived,
+    ["No active work is reported.", "No active sessions.", "No reported blockers.", "No next step is recorded."], []);
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  assert.deepEqual(await queueNames.allTextContents(), ["Archived blocked", "Archived active"]);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  assert.deepEqual(recordedStatuses, [unknown, "Open pull request"]);
+  assert.deepEqual(unknownStatuses, [unknown, unknown]);
+}
+
 export async function hubBrowserJourney({ chromium, firefox }, captures) {
   await mkdir(captures, { recursive: true });
   const trust = {};
@@ -347,6 +406,9 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.equal(await page.evaluate(() => document.activeElement?.id), "sessions-title");
       assert.deepEqual(await page.locator("#built-outcomes .outcome-meta a").evaluateAll((links) => links.map((link) => link.href)),
         [repository + "/pull/202", repository + "/pull/204", repository + "/pull/201#event-42"]);
+      assert.deepEqual(await page.locator("#built-outcomes .outcome-meta .reference-icon").evaluateAll((icons) =>
+        icons.map((icon) => icon.getAttribute("aria-label"))),
+      ["Pull request status not recorded", "Merged pull request", "Merged pull request"]);
       assert.deepEqual(await page.locator("#built-outcomes li strong").allTextContents(),
         ["PR #202 delivered", "PR #204 merged", "PR #201 merged"]);
       const foreignTarget = page.locator('[data-hub-question="question-2"] .question-facts dd').first();
@@ -439,6 +501,8 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.deepEqual(await recordedQuestion.locator(".choice-channel").allTextContents(), ["Reply in Worker", "Reply in Fallback"]);
       assert.equal(await foreignTarget.innerText(), "PR #163 (example/other)");
       assert.equal(await foreignTarget.locator("a").count(), 0);
+
+      await assertQueueSummaryAndSource(page, call);
 
       const expiring = await publish(call, 4_000);
       await refresh();

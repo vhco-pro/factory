@@ -693,12 +693,6 @@ function privateDashboard(config: BrowserConfig) {
       for (const { reference } of report.sessions) {
         if (reference && !references.has(reference.number)) references.set(reference.number, reference);
       }
-      for (const { title, source } of report.deliveries) {
-        const reference = referenceAt(config.repository, source ?? "");
-        if (reference?.kind === "pull-request" && title.endsWith(" merged") && !references.has(reference.number)) {
-          references.set(reference.number, { ...reference, state: "merged" });
-        }
-      }
     }
     const active = report.sessions.filter((session) => !isArchived(session) && session.state === "active");
     const blocked = report.sessions.find((session) => !isArchived(session) && session.state === "blocked");
