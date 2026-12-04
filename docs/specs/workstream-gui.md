@@ -1544,6 +1544,7 @@ None.
 | 2026-12-04 | R-92 | spec | `affa2d561c0b5cbb84c5300d2cb0faf3c2029cc0` | gpt-6.2-sol | procedural | 2 blocking, 6 should-fix, 1 nit |
 | 2026-12-04 | R-93 | spec | `bbbb5ad53a27f69886dfce60113c3edd9e0a7063` | gpt-6.2-sol | procedural | 1 blocking, 8 should-fix, 1 nit |
 | 2026-12-04 | R-94 | spec | `908153077856abac20f451b1043e80c20eef210d` | gpt-6.2-sol | procedural | 2 blocking, 7 should-fix, 1 nit |
+| 2026-12-04 | R-95 | spec | `b70e766133320ed731e2d54d816dc685e8246ab8` | gpt-6.2-sol | procedural | 3 blocking, 3 should-fix, 0 nit |
 
 ### R-1
 
@@ -8372,6 +8373,50 @@ SEVERITY: nit
 WHERE: Context > Background, Sources > Mac dashboard milestone.
 EVIDENCE: The milestone issue describes manual lookup as a fallback and a possible cause of delay. It does not record the specific Cookie wait incident. The linked ledger fixture establishes the choices and exact reply. [Mac dashboard milestone](https://github.com/michielvha/vh-adlc/issues/259).
 PROPOSAL: Attribute the specific incident to the owner's report and describe the milestone link as the source for the general fallback and its effect on the next revision.
+
+### R-95
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Context > Owner summary > disposable first start, Scope > local verification, AC-02 and AC-05, Test Plan > AC-05 and installed dashboard verification, Tasks > T17 and T95, workstream README > Open a seeded private dashboard.
+EVIDENCE: `README.md:485-512` now installs the ordinary launcher before first start, then moves publication to a second terminal. The publication block uses `dashboard`, `qa` and `runtime` without setting them in that shell. Running the block in a fresh Bash environment stopped at `dashboard: unbound variable` before grant activation. The seed also lives under the earlier verification shell's private `qa` directory.
+PROPOSAL: Initialize and verify the launcher, runtime and seed paths in the terminal that publishes. Keep the hub in a separate terminal and make the seed creation step runnable from the disposable owner account.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: blocking
+WHERE: Scope > local verification, Design > Runtime, trust and installation > catalog rehearsals, AC-05, Test Plan > AC-05 and installed dashboard verification, Tasks > T16, T17 and T95, workstream README > Verify the installed private dashboard and Verify both exact catalog installs.
+EVIDENCE: The revised catalog procedure requires each engine to reject the same origin before trusting the fixture issuer and to record the issuer fingerprint, trust method and observed TLS issuer. `fixtures/hub-browser.mjs:73-107` provisions trust before its first browser visit. Its later certificate failures use replacement listeners on the retired port. The driver removes the fixture at lines 497-501, and `README.md:427-438` records only the executable and populated capture. Following the listed commands cannot produce the required trust evidence.
+PROPOSAL: Have the candidate's browser driver check the same live origin with a fresh untrusted profile, then with the fixture issuer trusted. Retain the public fingerprint, observed TLS issuer, trust method and both results for each engine and catalog before cleanup.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: blocking
+WHERE: AC-01 and AC-03, Test Plan > installed dashboard verification and fixed-commit visual evidence, Tasks > T17 and T95, workstream README > Verify both exact catalog installs > before captures.
+EVIDENCE: The revision following R-94 F-09 requires a common prepared report and controlled server and browser clocks at `docs/specs/workstream-gui.md:1157-1162` and `README.md:469-477`. The documented browser command accepts a Playwright path, capture directory and mode. `fixtures/private-hub.mjs:124-134` and `fixtures/hub-browser.mjs:33-38` generate new observation times internally, while `hub-server.ts:257-266` selects the native clock. The procedure names the required inputs without giving the reviewer a way to supply them.
+PROPOSAL: Provide a capture command that feeds the same serialized report and application clock inputs to compatible base and head payloads. Record the input digest and clock settings for both captures and leave TLS validation on real time.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Frontmatter > status description, Context > Owner summary > legacy sends, Scope > older ledger reader, Design > Preparation and publishing > duplicate-attempt reservations, AC-03, Test Plan > AC-03, Tasks > T90 and T98, workstream README > Open a chat or send a reply.
+EVIDENCE: The locator migration in the latest revision preserves reservations across repository spelling changes, but the reservation still depends on the question ID. `markdown-ledger.ts:136-145,185-196` derives that ID from the raw Markdown item. In a read-only Bun check, bolding two words in the question context changed the ID while preserving the rendered question, both choices, the exact replies and their channel. `replies.ts:61-73` uses the ID in the reservation key, and the planned replay check holds that ID fixed across formats. An ordinary edit or a move to a structured snapshot with a new ID can leave the same decision eligible after an uncertain send.
+PROPOSAL: Define how the reader recognizes a previously attempted decision when its display ID changes. Keep sending disabled when continuity cannot be established, and verify that a formatting-only edit and a format change with a different ID both preserve the hold.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > local verification, Design > Runtime, trust and installation > catalog rehearsals, AC-05, Test Plan > installed dashboard verification and fixed-commit visual evidence, Tasks > T17 and T95, workstream README > Verify both exact catalog installs.
+EVIDENCE: `README.md:416-438` reuses `$qa/captures/$candidate/$catalog` and accepts any nonempty populated capture in it. A retry can report a capture left by an earlier invocation even if the current journey produces none. The executable recorded in `browsers.tsv` comes from the current invocation, so the resulting record can pair it with an older image.
+PROPOSAL: Use a new capture directory for each invocation and require each listed artifact to come from that invocation. Preserve earlier captures for comparison or diagnosis.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > publication outcomes, AC-02, Test Plan > AC-02, Task T94, workstream README > Prepare and publish a report.
+EVIDENCE: `docs/specs/workstream-gui.md:831-843` and T94 specify plain ASCII as the only installed publication presentation. `launch.sh:263-265` forces `TERM=dumb` even for a capable controlling terminal. The pinned `conventions/terminal-output.md` requires labelled Unicode outcomes, a plain alternative and verification of both presentations.
+PROPOSAL: Specify and test the Unicode presentation on capable terminals and retain the documented ASCII mode. If the owner wants the installed command to stay ASCII-only, record that convention exception as an owner decision.
 
 ## Sources
 
