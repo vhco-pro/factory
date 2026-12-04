@@ -1692,6 +1692,7 @@ None.
 | 2026-12-04 | R-97 | spec | `2461bdcfc72a60e187d5a9f475f07252087d3cdb` | gpt-6.2-sol | procedural | 3 blocking, 5 should-fix, 0 nit |
 | 2026-12-04 | R-98 | spec | `1a2e5bf6410ab6b82bbf48526a064ad845c7d245` | gpt-6.2-sol | procedural | 2 blocking, 4 should-fix, 0 nit |
 | 2026-12-04 | R-99 | spec | `c34cf712526140a9f048820bfa4b45634100c084` | gpt-6.2-sol | procedural | 2 blocking, 5 should-fix, 0 nit |
+| 2026-12-04 | R-100 | spec | `5aa5fa5d8df6c284d8cc4a171b900e52a61edf16` | gpt-6.2-sol | procedural | 1 blocking, 6 should-fix, 0 nit |
 
 ### R-1
 
@@ -8782,6 +8783,57 @@ SEVERITY: should-fix
 WHERE: Design > Browser and owner API > role and route scope. Design > Preparation and publishing > publication and receipt refusals. Acceptance Criteria > AC-06. Test Plan > AC-02, AC-06 and AC-09. Tasks > T8, T10 and T11.
 EVIDENCE: The design assigns 401 to missing credentials, 403 to the wrong role and 404 to the wrong request scope (`docs/specs/workstream-gui.md:277-290`). It separately assigns 409 to a stale store and 422 to invalid report content (`docs/specs/workstream-gui.md:817-833`). The AC-06 proof requires refusal before state access but leaves the status and reason unchecked for the role and route cases (`docs/specs/workstream-gui.md:1111`). A handler can collapse the deliberate distinctions and still pass that row.
 PROPOSAL: Assert the status and reason for missing credentials, wrong role, wrong workspace or workstream route, stale store and invalid report binding. Keep the pre-access assertion for credentials and route scope.
+
+### R-100
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Context > Owner summary > credentialed reader. Scope > older ledger reader. Design > Runtime, trust and installation > trusted execution. Design > Preparation and publishing > GitHub read credential. Acceptance Criteria > AC-05. Test Plan > AC-05. Tasks > T98. Workstream README > Read the live Mac workstream and Open a chat or send a reply.
+EVIDENCE: `plugins/vh-adlc/scripts/workstream/README.md:834-853` tells the owner to supply a real private-issue token through `VH_ADLC_WORKSTREAM_TOKEN` and run Bun directly from the checkout when sending is disabled. `cli.ts:169-172` reads that environment variable. Checkout code and Bun preloads run with the token before the reader's send setting matters. The protected credential test covers the send-enabled launcher only. [Bun preload configuration](https://bun.com/docs/runtime/bunfig#preload)
+PROPOSAL: Route private-ledger reads through the protected launcher and its checked token file, including in read-only mode. Verify that checkout launches refuse private credentials and that the protected read-only route can still load the bound issue.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > exact protected candidate. Design > Runtime, trust and installation > original blob verification. Test Plan > AC-05 and installed dashboard verification > aggregate provenance. Tasks > T17, T104, T105 and T95. Workstream README > Verify the installed private dashboard.
+EVIDENCE: The README revision addressing R-99 F-03 compares the live checkout to the original blobs at `plugins/vh-adlc/scripts/workstream/README.md:394-410`. The aggregate then archives a separate package, creates a synthetic commit from it and executes its launcher before comparing the extracted files to the original candidate (`tests/vh-adlc/workstream/verify.ts:34-54`). In a scratch Git repository, porcelain status was empty and the checkout hash matched the original blob, while a repository-local archive attribute produced different archived bytes.
+PROPOSAL: Verify the extracted package and marketplace files against the original candidate blobs before creating the synthetic commit or executing its launcher. Exercise an archive transformation in the provenance check.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Runtime, trust and installation > TypeScript verification. Test Plan > AC-05 and installed dashboard verification > language checks and owned cleanup. Tasks > T17, T105 and T95. Workstream README > Verify the installed private dashboard.
+EVIDENCE: The verification revision addressing R-99 F-06 specifies TypeScript build mode with `--noEmit`. With the pinned TypeScript 7.0.2, a scratch solution with three referenced projects passed `tsc --build --noEmit` and wrote a `tsconfig.tsbuildinfo` beside each project. `.gitignore:1-8` has no matching ignore rule. Default project configuration would leave generated files in the exact checkout, where the README's clean-status check rejects the next run and the documented cleanup does not reach them.
+PROPOSAL: Put every project's incremental output in the disposable verification root, or run the build check in a blob-verified scratch snapshot. Require a second aggregate run to pass with no generated files left in the source checkout.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > legacy sends. Design > Preparation and publishing > submit-time revalidation and duplicate-attempt reservations. Acceptance Criteria > AC-03. Test Plan > AC-03. Tasks > T99, T90 and T98. Workstream README > Open a chat or send a reply.
+EVIDENCE: `docs/specs/workstream-gui.md:739-783` requires a fresh GitHub read before queueing and an exclusive hold before invoking the sender. It also says concurrent confirmations for the same ledger and destination must produce one send. A second confirmation can start during the first, finish its GitHub read after the first has saved its receipt and released the hold, then acquire the hold for a different question. A test that races only hold acquisition misses that ordering.
+PROPOSAL: Define when overlapping submissions become ordered and check persistent reservations within that ordering. Hold the second GitHub read until after the first send has committed its receipt and released its hold, then verify the specified outcome.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > malformed legacy replies. Design > Preparation and publishing > question-wide legacy eligibility. Acceptance Criteria > AC-03. Test Plan > AC-03 and fixed legacy visual verification. Tasks > T90, T104, T105 and T95. Workstream README > Capture the candidate and a compatible base and Open a chat or send a reply.
+EVIDENCE: AC-03 requires the legacy endpoint to preserve valid sends for unaffected questions. Its malformed Markdown proof blocks A when B in the same question is malformed, then makes B valid before exercising a successful send. The visual fixture at `plugins/vh-adlc/scripts/workstream/README.md:643-649` keeps a separate valid question beside a malformed one, but the specified visual proof stops at opening the confirmation. An endpoint that disables every send in a ledger containing a malformed question could pass both checks.
+PROPOSAL: Submit one reply from the valid question while the other question remains malformed in the same ledger revision. Require HTTP 202 and the exact bytes at the recording sender, alongside refusal for the malformed question.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > report compatibility. Test Plan > AC-01 and installed dashboard verification > fixed base and head captures. Tasks > T104, T105 and T95. Workstream README > Capture the candidate and a compatible base.
+EVIDENCE: The revised base procedure evaluates the private and legacy surfaces separately, but its only private fixture always includes `referenceRepository` and choice-level reply channels (`plugins/vh-adlc/scripts/workstream/README.md:608-633`). The spec says those fields require `queueFactsVersion: 2` and that an earlier hub can still accept the earlier report shape (`docs/specs/workstream-gui.md:519-525`). The prescribed fixture can classify an existing private screen as incompatible before comparing common states it can render.
+PROPOSAL: Use a shared earlier report shape for the before-and-after comparison of common states. Capture the new fields separately at head and record which states the base cannot represent.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > issuer renewal. Design > Browser and owner API > interrupted issuer renewal. Acceptance Criteria > AC-05 and AC-08. Test Plan > AC-05 > stopped renewal recovery. Tasks > T101, T109, T110 and T95. Workstream README > Renew the issuer for an existing store.
+EVIDENCE: `docs/specs/workstream-gui.md:285-294` allows an interrupted promotion to leave a mismatched active pair and permits resumption only with one matching operation record and a complete staged pair. The guide at `plugins/vh-adlc/scripts/workstream/README.md:265-281` only directs the owner to rerun `--renew`. The proof says to restore a verified pair, but neither procedure defines how to restore the retained previous pair when staging cannot be resumed. The hub remains unable to serve the preserved report and receipts in that case.
+PROPOSAL: Define a protected recovery procedure for restoring the retained pair when staged renewal cannot resume. Rehearse that recovery in the same populated store and verify the original report and receipt.
 
 ## Sources
 
