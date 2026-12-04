@@ -183,11 +183,12 @@ SOFTWARE.
   </main>
   <dialog id="reply-dialog" aria-labelledby="reply-title">
     <h2 id="reply-title">Send reply</h2>
-    <p class="reply-destination">To <a id="reply-chat" target="_blank" rel="noreferrer"></a></p>
-    <p id="reply-question"></p>
-    <p id="reply-choice"></p>
-    <p id="reply-authorization" hidden></p>
-    <code id="reply-text"></code>
+    <p class="reply-destination">To <a id="reply-chat" target="_blank" rel="noreferrer" aria-describedby="reply-chat-guidance"><bdi id="reply-chat-label"></bdi> · <bdi id="reply-chat-url" dir="ltr"></bdi></a></p>
+    <p class="native-guidance" id="reply-chat-guidance">Check the active conversation in Claude before replying.</p>
+    <p id="reply-question" dir="auto"></p>
+    <p id="reply-choice" dir="auto"></p>
+    <p id="reply-authorization" hidden>Allows <bdi id="reply-authorization-text"></bdi></p>
+    <code id="reply-text" dir="auto"></code>
     <p id="reply-result" role="status"></p>
     <div class="reply-actions">
       <button type="button" class="copy" id="cancel-reply">Cancel</button>

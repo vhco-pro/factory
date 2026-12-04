@@ -27,6 +27,7 @@ if (mode === "--hub") {
 }
 const { initializeLedger, publishLedger } = await import("../../../plugins/vh-adlc/scripts/workstream/ledger.ts");
 const { startReader } = await import("../../../plugins/vh-adlc/scripts/workstream/reader.ts");
+const { verifyLegacyConfirmation } = await import("./fixtures/legacy-confirmation.mjs");
 const fixture = new URL("../../../docs/internal/prototypes/workstream-page/fixtures/", import.meta.url);
 const legacy = await Bun.file(new URL("ledger.md", fixture)).text();
 const initial = await Bun.file(new URL("initial.json", fixture)).json();
@@ -139,10 +140,11 @@ try {
           } finally {
             await empty.server.stop(true);
           }
-          console.log(`${engine} ${width}×${height}: authentication, filtering, history, clipboard, refresh and empty state passed`);
         } finally {
           await context.close();
         }
+        await verifyLegacyConfirmation(browser, { width, height });
+        console.log(`${engine} ${width}×${height}: authentication, filtering, history, clipboard, refresh, empty state and reply confirmation passed`);
       }
     } finally {
       await browser.close();

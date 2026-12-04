@@ -147,8 +147,9 @@ function renderAsks(asks: Question[], title = "Owner questions") {
     const chat = view?.replyTo;
     const approval = view?.replyApprovals?.[ask.id];
     const destination = ask.channel === chat?.label ? chat : view?.chatLinks?.find(({ label }) => ask.channel === label);
+    const guidanceId = "legacy-native-guidance-" + ask.id;
     const openChat = destination?.url ? `<a class="ask-chat-link" href="${text(destination.url)}" target="_blank" rel="noreferrer"
-      aria-label="Open chat: ${text(destination.label)}"><span>Open chat</span><span class="ask-chat-name">${text(destination.label)}</span></a>` : "";
+      aria-label="Open chat: ${text(destination.label)}" aria-describedby="${text(guidanceId)}"><span>Open chat</span><bdi class="ask-chat-name">${text(destination.label)}</bdi></a>` : "";
     const source = ask.source?.startsWith("https://")
       ? `<a href="${text(ask.source)}" target="_blank" rel="noreferrer">Read the source</a>` : "";
     return `
@@ -163,7 +164,7 @@ function renderAsks(asks: Question[], title = "Owner questions") {
       ${!destination && ask.channel ? `<p class="no-exact-reply">Reply in ${text(ask.channel)}</p>` : ""}
       ${!ask.channel && (chat || view?.chatLinks?.length)
         ? '<p class="no-exact-reply">Find the decision in native chat.</p>' : ""}
-      ${openChat ? '<p class="native-guidance">Check the active conversation in Claude before replying.</p>' : ""}
+      ${openChat ? `<p class="native-guidance" id="${text(guidanceId)}">Check the active conversation in Claude before replying.</p>` : ""}
       ${approval?.blocked ? '<p class="no-exact-reply">' + text(approval.blocked) + '</p>' : ""}
       ${approval?.unsafeCodePoints?.length
         ? '<p class="no-exact-reply">Review the original text for ' + text(approval.unsafeCodePoints.join(", ")) + '.</p>' : ""}
@@ -368,13 +369,14 @@ function prepareReply(event: MouseEvent) {
   const approvalToken = ask && view.replyApprovals?.[ask.id]?.tokens?.[option];
   if (!ask || !choice?.reply || !approvalToken) return;
   toSend = { askId: ask.id, revision: stream.revision, option, approvalToken };
-  destination.textContent = chat.label + " · " + chat.url;
+  element("reply-chat-label").textContent = chat.label;
+  element("reply-chat-url").textContent = chat.url;
   destination.href = chat.url;
   element("reply-question").textContent = ask.title;
   element("reply-choice").textContent = choice.label;
   const authorization = element("reply-authorization");
   authorization.hidden = choice.authorization === undefined;
-  authorization.textContent = choice.authorization ? "Allows " + choice.authorization : "";
+  element("reply-authorization-text").textContent = choice.authorization ?? "";
   element("reply-text").textContent = choice.reply;
   resultText.textContent = "";
   confirmButton.hidden = false;
