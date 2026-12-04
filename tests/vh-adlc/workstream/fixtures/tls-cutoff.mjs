@@ -121,6 +121,27 @@ function observeRefresh(page, view) {
   ]);
 }
 
+function retainRefreshBody(page, view) {
+  return page.evaluate((expected) => {
+    const fetch = window.fetch;
+    window.cutoffRefreshBody = new Promise((resolve) => {
+      window.fetch = async (target, options) => {
+        const url = new URL(target instanceof Request ? target.url : target, location.href);
+        if (url.href !== expected) return fetch(target, options);
+        window.fetch = fetch;
+        try {
+          const response = await fetch(target, options);
+          resolve(response.clone().json().catch(() => null));
+          return response;
+        } catch (error) {
+          resolve(null);
+          throw error;
+        }
+      };
+    });
+  }, view);
+}
+
 export async function hubTlsCutoff({ chromium, firefox }, captures) {
   await mkdir(captures, { recursive: true });
   const expiresAt = Math.floor((Date.now() + 40_000) / 1000) * 1000;
@@ -239,11 +260,13 @@ export async function hubTlsCutoff({ chromium, firefox }, captures) {
           const closedTunnels = await tunnels.drop();
           assert.ok(closedTunnels > 0, `No existing ${engine} TLS tunnel was present at cutoff`);
           const before = tunnels.total;
+          await retainRefreshBody(page, view);
           const [outcome] = await Promise.all([observeRefresh(page, view), refresh(page)]);
           assert.ok(tunnels.total > before, `${engine} did not open a new connection through the proxy`);
           const record = { closedTunnels, newTunnels: tunnels.total - before };
           if (outcome.response) {
-            probe.expiryResponse = await outcome.response.json();
+            probe.expiryResponse = await page.evaluate(() => window.cutoffRefreshBody);
+            assert.ok(probe.expiryResponse, `${engine}'s real refresh did not return JSON`);
             Object.assign(record, { httpStatus: outcome.response.status(), responseFields: Object.keys(probe.expiryResponse).sort() });
           } else {
             record.transportError = outcome.request.failure()?.errorText ?? "";
