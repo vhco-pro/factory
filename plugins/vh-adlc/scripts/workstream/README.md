@@ -54,7 +54,9 @@ dashboard="$HOME/.vh-adlc-dashboard/launch.sh"
   set -eu
   umask 077
   entry=plugins/vh-adlc/scripts/workstream/launch.sh
-  bootstrap=$(mktemp "$marketplace/.dashboard-launch.XXXXXX")
+  bootstrap_dir=$(mktemp -d "$HOME/.vh-workstream-bootstrap.XXXXXX")
+  bootstrap="$bootstrap_dir/launch.sh"
+  trap '/bin/rm -f -- "$bootstrap"; /bin/rmdir -- "$bootstrap_dir"' EXIT
   /usr/bin/git --no-replace-objects -C "$marketplace" cat-file blob "$revision:$entry" > "$bootstrap"
   expected=$(/usr/bin/git --no-replace-objects -C "$marketplace" rev-parse "$revision:$entry")
   actual=$(/usr/bin/git --no-replace-objects -C "$marketplace" hash-object --no-filters "$bootstrap")
@@ -71,12 +73,14 @@ and atomically selects one sealed version under
 A new owner CLI checks the running hub's API before it writes. Keep old
 directories while any process could use them. To revert the selection, run
 `"$dashboard" select "$previous_revision"` with a previously installed commit.
-For an upgrade that adds protected legacy sends, run the inspected installer
+The installer removes its bootstrap copy from the disposable directory
+without writing it into the marketplace clone. For an upgrade that adds
+protected legacy reads and sends, run the inspected installer
 from the new exact commit in the protected clone, as shown above. That
 installer updates the persistent launcher before selecting the new payload.
 Rerun the same verified installer after an interruption. If selection still
-names the preceding version, the hub uses its original store and protected
-legacy sending stays unavailable. Rollback keeps the compatible launcher
+names the preceding version, the hub uses its original store and the
+protected legacy route stays unavailable. Rollback keeps the compatible launcher
 in place and selects the earlier sealed payload.
 
 A hub refuses an incompatible disk schema before altering the store. Stop the
@@ -264,7 +268,8 @@ in the protected exchange.
 
 ### Renew the issuer for an existing store
 
-Stop the hub and let any in-flight start finish. Keep the existing store
+Stop the hub and any protected reader using this issuer, then let any
+in-flight start finish. Keep the existing store
 name and repository. Use the protected issuer command while stopped.
 
 ```sh
@@ -286,7 +291,12 @@ The launcher checks the interrupted operation record and retained pair before
 restoring it. If restoration is interrupted, rerun `--restore-previous` for
 that same store. If its retained pair or operation record cannot be verified,
 leave the store stopped. Startup refuses an incomplete operation or mismatched
-pair. After either successful path, verify the printed fingerprint and establish
+pair. Check the restored public certificate's expiry using
+`/usr/bin/openssl x509 -in "$issuer_certificate" -noout -enddate`, with
+`issuer_certificate` set to the path the launcher printed. If the restored
+issuer has expired, keep both services stopped and run `--renew` again on
+the same store. After either successful path with a currently valid issuer,
+verify the printed fingerprint and establish
 browser trust before restarting the same store. Verify its retained report
 and original receipt. After a successful renewal, remove the retired trust entry. A new grant,
 publication and pairing restore live links.
@@ -356,8 +366,8 @@ with `/usr/bin/git --no-replace-objects merge-base "$candidate" origin/main`.
 Import both commit objects in the approved clone or bundle. A full-history
 candidate bundle can already contain the base as an ancestor. Check it
 explicitly. Set `candidate` and `base` to the recorded full SHAs. Use
-replacement-disabled Git reads and check out the exact candidate detached.
-Verify that it is clean before executing its driver. Keep the clone and dependencies under this account's
+replacement-disabled Git reads. The aggregate runs from a new verified
+detached checkout of the exact candidate. Keep the clone and dependencies under this account's
 control and inaccessible to the workstream harness.
 
 The fixture seeds synthetic sessions, a delivery, choices and disposable
@@ -404,27 +414,42 @@ fixture_bun() (
 )
 (
   set -eu
-  source_git() { /usr/bin/git --no-replace-objects -C "$PWD" "$@"; }
-  test "$(source_git rev-parse --verify HEAD)" = "$candidate"
-  test -z "$(source_git status --porcelain)"
-  source_git ls-tree -r --full-tree "$candidate" -- \
-    .claude-plugin/marketplace.json .agents/plugins/marketplace.json plugins/vh-adlc \
-    tests/vh-adlc/workstream docs/internal/prototypes/workstream-page/fixtures/{initial.json,clear-startup-probe.json,ledger.md} \
-    > "$qa/aggregate-inputs.txt"
+  source="$PWD"
+  snapshot="$qa/aggregate-source"
+  /usr/bin/git --no-replace-objects clone --no-local --no-checkout "$source" "$snapshot"
+  snapshot_git() { /usr/bin/git --no-replace-objects -C "$snapshot" "$@"; }
+  check_snapshot_clean() {
+    snapshot_status=$(snapshot_git status --porcelain) || return 2
+    snapshot_untracked=$(snapshot_git ls-files --others) || return 2
+    test -z "$snapshot_status" && test -z "$snapshot_untracked"
+  }
+  snapshot_git -c core.hooksPath=/dev/null checkout --detach "$candidate"
+  test "$(snapshot_git rev-parse --verify HEAD)" = "$candidate"
+  check_snapshot_clean
+  snapshot_git -c core.quotePath=false ls-tree -r --full-tree "$candidate" > "$qa/aggregate-inputs.txt"
   test -s "$qa/aggregate-inputs.txt"
-  while read -r mode type expected driver_path; do
+  while IFS=$'\t' read -r entry driver_path; do
+    IFS=' ' read -r mode type expected <<< "$entry"
     case "$mode:$type" in 100644:blob|100755:blob) ;; *) exit 2 ;; esac
-    test -f "$PWD/$driver_path"
-    test ! -L "$PWD/$driver_path"
-    test "$(source_git hash-object --no-filters "$PWD/$driver_path")" = "$expected"
+    test -f "$snapshot/$driver_path"
+    test ! -L "$snapshot/$driver_path"
+    if [ "$mode" = 100755 ]; then
+      test -x "$snapshot/$driver_path"
+    else
+      test ! -x "$snapshot/$driver_path"
+    fi
+    test "$(snapshot_git hash-object --no-filters "$snapshot/$driver_path")" = "$expected"
   done < "$qa/aggregate-inputs.txt"
-  fixture_bun "$PWD/tests/vh-adlc/workstream/verify.ts" "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
-  test -z "$(source_git status --porcelain)"
-  fixture_bun "$PWD/tests/vh-adlc/workstream/verify.ts" "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate/aggregate-repeat"
-  test -z "$(source_git status --porcelain)"
+  fixture_bun "$snapshot/tests/vh-adlc/workstream/verify.ts" "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
+  check_snapshot_clean
+  fixture_bun "$snapshot/tests/vh-adlc/workstream/verify.ts" "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate/aggregate-repeat"
+  check_snapshot_clean
 )
 ```
 
+The aggregate runs from the verified disposable checkout. Its tracked files
+match the original blobs and its inventory excludes all untracked files,
+including ignored Bun and TypeScript configuration in the source checkout.
 The aggregate verifier snapshots the checked-in candidate through both
 marketplace catalogs. It checks the complete extracted package and marketplace
 inventory, Git executable bits and original blob IDs before creating its
@@ -674,6 +699,7 @@ additional catalog comparison is required.
   A: Review first. Reply in "Worker": "wait".
   B: Park the change. Reply in "": "park".
 LEDGER
+  printf '\n- **Read the reply with a hidden character.**\n  A: Review first. Reply in "Worker": "wait\342\200\213now".\n' >> "$visual_run/legacy.md"
   for format in shared current; do
     make_visual_seed "$format" > "$visual_run/$format.seed.json"
     /bin/bash -p "$head_root/launch.sh" --fixture "$head_root" exec hub prepare \
@@ -747,7 +773,9 @@ which of these states the base cannot represent. If a base has a private
 screen but cannot use the shared fixture contract, the driver returns 4
 and records the exact reason in its output directory. Each base surface
 is evaluated independently. Other nonzero outcomes fail the comparison. Capture all changed states at head and
-explain any state left uncaptured. In the legacy verification, submit a
+explain any state left uncaptured. Include a head capture where the question
+with the hidden character stays readable, the reply shows `U+200B`, and the
+affected actions are disabled. In the legacy verification, submit a
 reply from the valid question to the recording sender while the other
 question still has a malformed choice. Compare the HTTP 202 and exact reply
 bytes with the malformed question's HTTP 409 and no delivery.
@@ -874,6 +902,7 @@ outcomes. Replaying the same batch returns identical Markdown. Use
 ## Read the live Mac workstream
 
 ```sh
+unset VH_ADLC_WORKSTREAM_TOKEN
 bun plugins/vh-adlc/scripts/workstream/cli.ts serve \
   --workstream mac-workstream --github 'michielvha/vh-adlc#179' --markdown-ledger
 ```
@@ -886,23 +915,34 @@ exact reply text. The page shows the issue's update time and the last GitHub che
 separately. While the page is open, the reader checks GitHub at most once every
 90 seconds. A failed check keeps the last valid data and marks it stale.
 
-The public Mac ledger works without a GitHub token. To read a private issue,
-use the installed protected launcher with a fine-grained **Issues: read**
+The public Mac ledger works without a GitHub token. Private reads require an
+installed version with protected HTTPS `exec serve` support. This route is
+planned in [task T98 of the workstream spec](../../../../docs/specs/workstream-gui.md#tasks).
+Until it is installed, use the authorized GitHub issue or native chat
+directly. Clear any previously exported `VH_ADLC_WORKSTREAM_TOKEN` before
+running the checkout reader.
+
+With the supported installation, keep the fine-grained **Issues: read**
 token for that repository in an owner-only file outside the checkout.
-Pass only its absolute path on the command line. With no Claude send options,
+Use the named store with the issuer configured under
+[trusted HTTPS](#configure-trusted-https-and-start-the-hub). The installed
+reader prints its own trusted loopback HTTPS URL and sign-in for each run.
+Use that URL with normal certificate validation. With no Claude send options,
 the reader has no send endpoint and requires no Claude profile.
 
 ```sh
 "$dashboard" exec serve \
   --workstream mac-workstream --github "$private_ledger" --markdown-ledger \
+  --tls-store "$store_name" \
   --github-token-file "$github_token_file"
 ```
 
 Set `private_ledger` to the authorized `OWNER/REPO#ISSUE` and
-`github_token_file` to the protected absolute path. Clear any previously
-exported `VH_ADLC_WORKSTREAM_TOKEN` from the shell before starting a reader.
-The checkout CLI refuses that variable and private token-file arguments.
-Use the same installed token-file route when sending is enabled.
+`github_token_file` to the protected absolute path. Use the same installed
+token-file route when sending is enabled. A checkout from the supported
+version refuses inherited tokens and token-file arguments. When switching to
+an earlier payload, use the public reader without credentials or follow the
+issue and native chat directly.
 
 For a ledger that already contains a structured snapshot, pass its configured ID
 with `--workstream`. The reader gives a structured snapshot precedence over the
@@ -915,8 +955,8 @@ deferred.
 
 ## Open a chat or send a reply
 
-For credentialed sends, use an installed version that supports the protected
-legacy reader. Do not start that reader from a development checkout. Use the
+Sending requires the same installed HTTPS reader and trusted issuer as
+private reads, including for a public ledger. Use the
 verified physical Claude executable and selected protected profile directory.
 Set `--claude-chat` to the exact cloud session URL you verified in that
 profile. Set `--chat-label` to the exact destination recorded in the ledger.
@@ -936,6 +976,7 @@ This example sets one preceding spelling.
 ```sh
 "$dashboard" exec serve \
   --workstream mac-workstream --github 'michielvha/vh-adlc#179' --markdown-ledger \
+  --tls-store "$store_name" \
   --prior-ledger-locator 'michielvha/vh-adlc#179' \
   --claude-executable "$claude_executable" --claude-profile "$claude_profile" \
   --claude-chat 'https://claude.ai/code/SESSION_ID' --chat-label 'macbook-vh-adlc' \
