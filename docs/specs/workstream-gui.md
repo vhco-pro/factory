@@ -1687,6 +1687,7 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [ ] T109 `tests/vh-adlc/workstream/{hub-install,hub-cli,hub-server}.test.ts` - Record failing installed seed and issuer setup checks for protected runtime, ancestry, active-hub exclusion, interrupted renewal and previous-pair restoration. Prove DNS and IP constraints on both installed issuer outputs with the disposable browser controls. Cover exact refused status and reason where missing (AC-02, AC-05, AC-06).
 
 - [ ] T93 `plugins/vh-adlc/scripts/workstream/hub-server.ts`, `tests/vh-adlc/workstream/{hub-store.test.ts,fixtures/hub-browser.mjs}`, `plugins/vh-adlc/scripts/workstream/README.md` - Bound leaf issuance by issuer expiry. Compare the expiry shown in the browser's certificate details with the served leaf. Verify paired link recovery and refusal with both clocks controlled and full TLS handshakes in both browsers while the report stays eligible (R-88 F-02, R-89 F-06, AC-03, AC-05).
+      Evidence: The TLS regression first observed a served leaf lasting almost a day beyond its disposable issuer. After the fix the verified leaf expired at the issuer's exact expiry, and all seven HTTPS hub tests passed. Browser cutoff and recovery still need their own proof.
 
 - [ ] T102 `tests/vh-adlc/workstream/hub-cli.test.ts` - Record failing PTY assertions for the outcome labels in both modes and their unchanged machine records (AC-02).
 

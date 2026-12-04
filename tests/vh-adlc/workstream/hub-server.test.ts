@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { X509Certificate } from "node:crypto";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
+import { connect } from "node:tls";
 import { namedStoreDir, startHub } from "../../../plugins/vh-adlc/scripts/workstream/hub-server";
 
 const binding = { workspaceId: "local", workstreamId: "mac", source: "Mac" };
@@ -46,6 +48,62 @@ async function request(url: URL, cert: string, route: string, headers: HeadersIn
 }
 
 const macTest = process.platform === "darwin" ? test : test.skip;
+
+macTest("a new HTTPS leaf does not outlive a short-lived issuer", async () => {
+  const f = fixture();
+  try {
+    const expires = new Date(Date.now() + 180_000);
+    const endDate = expires.toISOString().slice(2, 19).replace(/[-T:]/g, "") + "Z";
+    const requestFile = join(f.stateDir, "issuer.csr");
+    const shortened = join(f.stateDir, "short-issuer.pem");
+    const config = join(f.stateDir, "renew.cnf");
+    writeFileSync(join(f.stateDir, "index"), "", { mode: 0o600 });
+    writeFileSync(join(f.stateDir, "serial"), "01\n", { mode: 0o600 });
+    writeFileSync(config, `[ca]
+default_ca=signer
+[signer]
+database=index
+new_certs_dir=.
+serial=serial
+default_md=sha256
+policy=names
+[names]
+commonName=supplied
+[issuer]
+basicConstraints=critical,CA:TRUE,pathlen:0
+keyUsage=critical,keyCertSign,cRLSign
+`, { mode: 0o600 });
+    function openssl(...args: string[]) {
+      const result = Bun.spawnSync(["/usr/bin/openssl", ...args], { cwd: f.stateDir, stdout: "pipe", stderr: "pipe" });
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+    }
+    openssl("req", "-new", "-key", f.key, "-subj", "/CN=Dashboard disposable fixture issuer", "-out", requestFile);
+    openssl("ca", "-batch", "-selfsign", "-notext", "-config", config, "-extensions", "issuer", "-enddate", endDate,
+      "-cert", f.cert, "-keyfile", f.key, "-in", requestFile, "-out", shortened);
+    copyFileSync(shortened, f.cert);
+    chmodSync(f.cert, 0o600);
+    const issuer = new X509Certificate(readFileSync(f.cert));
+    expect(Date.parse(issuer.validTo)).toBe(Math.floor(expires.getTime() / 1000) * 1000);
+    const hub = await f.start();
+    try {
+      expect((await request(hub.url, f.cert, "/")).status).toBe(401);
+      const leaf = await new Promise<X509Certificate>((resolve, reject) => {
+        const peer = connect({ host: "127.0.0.1", port: Number(hub.url.port), servername: hub.url.hostname,
+          ca: readFileSync(f.cert), rejectUnauthorized: true }, () => {
+          const certificate = peer.getPeerX509Certificate();
+          peer.destroy();
+          if (certificate) resolve(certificate);
+          else reject(new Error("The TLS handshake returned no leaf"));
+        });
+        peer.on("error", reject);
+        peer.setTimeout(3000, () => peer.destroy(new Error("TLS handshake timeout")));
+      });
+      expect(leaf.checkHost(hub.url.hostname, { subject: "never", wildcards: false })).toBe(hub.url.hostname);
+      expect(leaf.verify(issuer.publicKey)).toBe(true);
+      expect(leaf.validTo).toBe(issuer.validTo);
+    } finally { hub.close(); }
+  } finally { f.remove(); }
+});
 
 macTest("the private browser and Unix-socket roles reject invalid requests before scope access", async () => {
   const f = fixture();

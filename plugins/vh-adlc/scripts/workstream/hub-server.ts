@@ -68,10 +68,15 @@ function acquireLock(path: string) {
   }
 }
 
-function openssl(...args: string[]) {
+function openssl(cwd: string, ...args: string[]) {
   const result = Bun.spawnSync(["/usr/bin/openssl", ...args], { stdout: "pipe", stderr: "pipe",
-    env: { PATH: "/usr/bin:/bin", LANG: "C", OPENSSL_CONF: "/etc/ssl/openssl.cnf" } });
+    cwd, env: { PATH: "/usr/bin:/bin", LANG: "C", OPENSSL_CONF: "/etc/ssl/openssl.cnf" } });
   if (result.exitCode) throw new Error("Unable to issue the per-run dashboard certificate");
+}
+
+function certificateTime(time: number) {
+  const date = new Date(time).toISOString().slice(0, 19).replace(/[-T:]/g, "");
+  return (time < Date.UTC(2050, 0, 1) ? date.slice(2) : date) + "Z";
 }
 
 function credentials(stateDir: string, hostname: string) {
@@ -83,8 +88,10 @@ function credentials(stateDir: string, hostname: string) {
   if (!issuer.ca || !issuer.checkPrivateKey(createPrivateKey(readFileSync(issuerKeyPath)))) {
     throw new Error("The dashboard issuer certificate and key do not match");
   }
+  const issuerStart = Date.parse(issuer.validFrom);
+  const issuerEnd = Date.parse(issuer.validTo);
   const now = Date.now();
-  if (Date.parse(issuer.validFrom) > now || Date.parse(issuer.validTo) <= now) {
+  if (issuerStart > now || issuerEnd <= now) {
     throw new Error("The dashboard issuer is outside its validity interval");
   }
   const stage = mkdtempSync(join(stateDir, ".leaf-"));
@@ -93,21 +100,41 @@ function credentials(stateDir: string, hostname: string) {
     const keyPath = join(stage, "key.pem");
     const certPath = join(stage, "cert.pem");
     const extensions = join(stage, "extensions.cnf");
+    const config = join(stage, "signer.cnf");
+    writeFileSync(join(stage, "index"), "", { mode: 0o600, flag: "wx" });
+    writeFileSync(join(stage, "serial"), randomBytes(16).toString("hex") + "\n", { mode: 0o600, flag: "wx" });
+    writeFileSync(config, `[ca]
+default_ca=signer
+[signer]
+database=index
+new_certs_dir=.
+serial=serial
+default_md=sha256
+policy=leaf_name
+[leaf_name]
+commonName=supplied
+`, { mode: 0o600, flag: "wx" });
     writeFileSync(extensions, `basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
 subjectAltName=DNS:${hostname}
 `, { mode: 0o600, flag: "wx" });
-    openssl("req", "-new", "-nodes", "-newkey", "rsa:2048", "-keyout", keyPath, "-out", req,
+    openssl(stage, "req", "-new", "-nodes", "-newkey", "rsa:2048", "-keyout", keyPath, "-out", req,
       "-subj", "/CN=" + hostname);
-    openssl("x509", "-req", "-in", req, "-CA", issuerPath, "-CAkey", issuerKeyPath, "-out", certPath,
-      "-set_serial", "0x" + randomBytes(16).toString("hex"), "-days", "1", "-extfile", extensions);
+    const issuedAt = Date.now();
+    const expiresAt = Math.min(issuedAt + 24 * 60 * 60_000, issuerEnd);
+    if (expiresAt <= issuedAt) throw new Error("The dashboard issuer is outside its validity interval");
+    openssl(stage, "ca", "-batch", "-notext", "-config", config, "-in", req, "-cert", issuerPath,
+      "-keyfile", issuerKeyPath, "-out", certPath, "-enddate", certificateTime(expiresAt), "-extfile", extensions);
     const key = readFileSync(keyPath);
     const cert = readFileSync(certPath);
     const leaf = new X509Certificate(cert);
+    const leafStart = Date.parse(leaf.validFrom);
+    const leafEnd = Date.parse(leaf.validTo);
+    const checkedAt = Date.now();
     if (!leaf.checkHost(hostname, { subject: "never", wildcards: false }) || !leaf.checkIssued(issuer) ||
         !leaf.verify(issuer.publicKey) || !leaf.checkPrivateKey(createPrivateKey(key)) ||
-        Date.parse(leaf.validFrom) > Date.now() || Date.parse(leaf.validTo) <= Date.now()) {
+        !(leafStart >= issuerStart && leafStart <= checkedAt && leafEnd > checkedAt && leafEnd <= expiresAt)) {
       throw new Error("The per-run certificate did not verify");
     }
     return { key, cert };
