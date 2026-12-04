@@ -62,6 +62,14 @@ and atomically selects one sealed version under
 A new owner CLI checks the running hub's API before it writes. Keep old
 directories while any process could use them. To revert the selection, run
 `"$dashboard" select "$previous_revision"` with a previously installed commit.
+For an upgrade that adds protected legacy sends, run the inspected installer
+from the new exact commit in the protected clone, as shown above. That
+installer updates the persistent launcher before selecting the new payload.
+Rerun the same verified installer after an interruption. If selection still
+names the preceding version, the hub uses its original store and protected
+legacy sending stays unavailable. Rollback keeps the compatible launcher
+in place and selects the earlier sealed payload.
+
 A hub refuses an incompatible disk schema before altering the store. Stop the
 hub and let any in-flight launch finish before switching versions for rollout or
 rollback. Start the selected version with its own store. Keep the existing
@@ -330,7 +338,7 @@ and capture directory outside the checkout.
 ```sh
 qa=$(mktemp -d "${TMPDIR:-/private/tmp}/vh-workstream-qa.XXXXXX")
 npm --prefix "$qa" install --save-exact typescript@7.0.2 @types/node@26.6.11 bun-types@1.4.5 playwright-core@1.65.1
-unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX
+unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX WORKSTREAM_FIXTURE_CA_DIR
 export WORKSTREAM_VERIFY_TSC="$qa/node_modules/typescript/bin/tsc"
 export WORKSTREAM_VERIFY_TYPES="$qa/node_modules/@types"
 export WORKSTREAM_VERIFY_BUN_DECLARATION="$qa/node_modules/bun-types/index.d.ts"
@@ -370,13 +378,17 @@ aggregate result separate. This rehearsal extracts its browser driver from
 the genuine Git commit and records each catalog separately. Use both pinned
 Playwright browser builds with no executable overrides and no skipped
 engine. Record each engine's executable and captures under its catalog.
-Keep any overridden run separate from the installed proof.
+Keep any overridden run separate from the installed proof. For each browser,
+record the fixture issuer's public SHA-256 fingerprint, the profile trust
+method and the observed TLS issuer. The same origin must fail in a fresh
+profile without that issuer and then work with the issuer installed in its
+disposable profile. Keep the account trust store outside this rehearsal.
 
 ```sh
 (
   set -eu
   umask 077
-  unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX
+  unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX WORKSTREAM_FIXTURE_CA_DIR
   run=$(mktemp -d "$HOME/.vh-workstream-catalog.XXXXXX")
   printf '%s\n' "Disposable installation root: $run"
   /usr/bin/stat -f 'UID=%u device=%d inode=%i' "$run"
@@ -457,9 +469,12 @@ disposable verification environment after retaining captures.
 For the before captures, resolve `git merge-base "$candidate" origin/main`
 and check out that exact commit in a separate disposable source. If that
 commit has the same private screen, use its selected payload with the same
-synthetic browser fixture, browser build, viewport, zoom and theme. Match
-the report content and UI state. Record any observation or read timestamps
-generated independently by the two runs, along with the common fixture.
+synthetic browser fixture, browser build, viewport, zoom and theme. For
+the paired visual run, pass one fixed report and common observation and
+session check times to both captures. Use the same controlled wall and
+elapsed time inputs in the test server and browser. Keep TLS certificate
+validation on the host's real time. Record the prepared-report digest and
+clock inputs with both capture sets.
 Use only the compatible capture steps when the base lacks a new assertion.
 Record any screen or state absent at either commit in the capture index.
 At head, capture each new or changed state. Keep the matching base and
@@ -467,7 +482,14 @@ candidate SHA and the fixture, browser and catalog beside the images.
 
 #### Open a seeded private dashboard
 
-Use a disposable Mac owner account and the ordinary installed launcher.
+Use a disposable Mac owner account. Start with
+[ordinary installation from the exact selected commit](#install-from-a-selected-marketplace-commit).
+Set `revision="$candidate"` and install from the protected marketplace clone
+with the verified runtime. Set `dashboard="$HOME/.vh-adlc-dashboard/launch.sh"`.
+Require `cat "$HOME/.vh-adlc-dashboard/current"` to match that exact commit
+and `"$dashboard" exec --help` to pass before starting the hub. An installation
+under a catalog fixture root does not set up this ordinary launcher.
+
 Follow [the store and issuer setup](#configure-trusted-https-and-start-the-hub)
 for a new store with workspace `local`, workstream `mac` and source
 `Mac workstream`. The catalog check creates the synthetic `$qa/seed.json`.
@@ -638,7 +660,11 @@ confirmation against a revalidated GitHub response at submission. An ordinary
 poll or cached view cannot authorize sending. Failed revalidation leaves
 the reply unsent.
 If the format, choice or destination has changed, refresh and confirm
-the current reply. A reader configured only with `--chat-link` opens chats
+the current reply. If two versions of the Markdown issue have the same
+displayed timestamp and the reader stays stale, check the ledger and
+restart the reader before confirming. Hidden or direction-changing
+characters in a confirmation appear as code-point labels and disable the
+send. Use **Open chat** to read the original and respond there. A reader configured only with `--chat-link` opens chats
 and has no send endpoint. A queue receipt means Claude accepted the message.
 Subsequent approvals and work happen in that chat. [Claude Code CLI follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli)
 
@@ -647,9 +673,14 @@ delivery is uncertain, check the chat before replying again. The reader keeps
 local reservations for attempted sends across restarts, ledger formats and
 the move to the protected launcher. The launcher keeps the owner's existing
 `Library/Application Support/vh-adlc/workstream-replies` directory under the
-account's real home even though its process uses a different `HOME`. If the
-preceding setup used a separate home for reservations, check prior sends in
-the native chat before enabling the protected sender. A reservation can also hold a newer question that reuses the same ID and
+account's real home even though its process uses a different `HOME`. Before
+moving a workstream to the protected launcher, stop its older readers. Supply
+every exact previous GitHub locator spelling for that issue using
+`--prior-ledger-locator OWNER/REPO#ISSUE` for each spelling. For a workstream
+with no earlier sends, confirm that with `--no-prior-legacy-sends`. The protected
+reader keeps the binding so a later casing change still checks the earlier
+reservations. When the prior receipt history or effective home is uncertain,
+use **Open chat**. A reservation can also hold a newer question that reuses the same ID and
 destination. Check the original chat and answer a genuinely new decision
 there. The reader releases that reservation only after a confirmed rejection.
 Receipts contain no message text.
