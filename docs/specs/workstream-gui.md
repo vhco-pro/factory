@@ -1383,6 +1383,7 @@ None.
 | 2026-12-03 | R-88 | spec | `10fbee0070bd72cca7bdb6f43b846eac5664f2c7` | gpt-6.2-sol | procedural | 1 blocking, 13 should-fix, 0 nit |
 | 2026-12-03 | R-89 | spec | `7da55932696671be868dfb9ce0514d0fca5f02e8` | gpt-6.2-sol | procedural | 1 blocking, 12 should-fix, 1 nit |
 | 2026-12-03 | R-90 | spec | `204067933c9f4521439aebba2fcb17e49a9f387b` | gpt-6.2-sol | procedural | 1 blocking, 9 should-fix, 0 nit |
+| 2026-12-04 | R-91 | spec | `33b21b55768f019163a848f984a6ce22d92eb99a` | gpt-6.2-sol | procedural | 3 blocking, 7 should-fix, 1 nit |
 
 ### R-1
 
@@ -7923,6 +7924,85 @@ SEVERITY: should-fix
 WHERE: Design > Preparation and publishing > terminal and machine output, Test Plan > AC-02, Tasks > T94, workstream README > Prepare and publish a report.
 EVIDENCE: The revised Design specifies four plain terminal outcomes and preserves the machine records. The operator guide at `workstream/README.md:225-236` describes confirmation and receipt lookup but omits those outcomes and their distinction between refusal and uncertainty. This matters when an operator must decide whether to correct the input or check the original receipt.
 PROPOSAL: Add the four terminal outcome labels to the publication guide and give the receipt lookup instruction with the uncertain outcome. Keep the PTY proof tied to the exact labels and unchanged JSON records.
+
+### R-91
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Context > Owner summary > legacy sends, Scope > older ledger reader, Design > Preparation and publishing > legacy send eligibility, AC-03, Test Plan > AC-03, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: The dialog displays exact reply text, but `dashboard.ts:350-386` submits only a question ID, numeric revision and option index. Markdown and structured revisions use different schemes, and `reader.ts:114-117,141-159` accepts a format change without comparing those revision namespaces. `ledger.ts:477-484` accepts any positive safe integer as a structured revision. A valid replacement in the other format can therefore reuse the displayed revision, question ID and option index while changing the bytes sent. The revised proof checks each format separately and can pass with that approval gap.
+PROPOSAL: Bind confirmation to the authoritative ledger format and the exact question, choice and destination the owner saw. Hold a confirmation open across a format change with colliding selectors and require refusal with zero calls to the disposable sender.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: blocking
+WHERE: Context > Owner summary > trusted account boundary, Scope > local verification, Design > Runtime, trust and installation, AC-05, Test Plan > installed dashboard verification, Tasks > T14 through T17 and T95, workstream README > Install from a selected marketplace commit, Verify the installed private dashboard and Verify both exact catalog installs.
+EVIDENCE: The revised catalog procedure runs the sealed payload and the checkout copy of `browser-smoke.mjs` as the same account at `workstream/README.md:363-375`. Its prerequisite is a clean candidate checkout. A clean checkout can still be writable by the harness account, and the guide does not require this procedure to run under a disposable account without access to the owner's private state. Running the checkout driver under the trusted owner's UID gives it that account's access to keys, reports and the socket, despite isolating the fixture's installation directory.
+PROPOSAL: Require the catalog verifier to run in a disposable account isolated from the owner's private artifacts. Run the exact candidate's test driver from an owner-controlled snapshot and make the guide distinguish that rehearsal from production installation.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: blocking
+WHERE: Design > Preparation and publishing > legacy send eligibility, AC-03, Test Plan > AC-03 structured and mixed-format cases, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: The revised AC-03 row requires HTTP 409 for the navigation-only `--chat-link` case. With only a navigation link configured, there is no reply transport. `reader.ts:187-193` enables the POST route only when `source.replies` exists and otherwise returns 405. The proof can reject a correct implementation that leaves the send endpoint disabled.
+PROPOSAL: Split the navigation-only case from the case with an enabled sender bound to a different label. Require the disabled route and zero sender calls in the first case, and the routing conflict in the second.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > managed snapshot precedence and Markdown fallback, AC-03 and AC-08, Test Plan > AC-03 and AC-08, Tasks > T90, workstream README > Read the live Mac workstream and Open a chat or send a reply.
+EVIDENCE: The revised proof removes a managed snapshot and expects Markdown sending to work, but it does not say whether to keep the reader running or restart it. `reader.ts:109-123` deliberately retains a stale structured view if a previously loaded snapshot disappears. A fresh reader can use Markdown for the same ledger. The two paths give the owner different send availability.
+PROPOSAL: Specify whether disappearance is a stale condition for a running reader and document how the owner deliberately returns to Markdown. Prove the running and fresh-reader cases separately.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > legacy sends, Design > Preparation and publishing > structured snapshot eligibility, AC-03, Test Plan > AC-03, Tasks > T90, workstream README > Read the live Mac workstream and Open a chat or send a reply.
+EVIDENCE: The revised structured rules describe a null channel and duplicate exact replies as conditions that disable sending. The managed reader calls the strict validator, which rejects the entire snapshot for either input at `ledger.ts:452,464,535-537`. The spec does not say whether these remain invalid snapshots or become readable questions with sending disabled. That choice determines whether the owner can still read and answer unaffected questions in the same snapshot.
+PROPOSAL: State which structured values invalidate the snapshot and which disable sending for one question. Include a second eligible question in the fixture and verify its visibility and send availability under the selected rule.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > publishing grant, Design > Browser and owner API > grant activation and withdrawal, Design > Preparation and publishing > clock recovery, AC-02 and AC-06, Test Plan > AC-02 and AC-06, workstream README > Configure trusted HTTPS and start the hub and Prepare and publish a report.
+EVIDENCE: The summary says the grant stays active until withdrawal or shutdown. Another activation also replaces it. The general publication recipe runs `hub activate` before `hub publish` every time at `workstream/README.md:224-228`. Activation clears pairings and outstanding attempts at `hub-store.ts:202-217`. An owner following the recipe for a routine update can invalidate working links before seeing the new report, even if they then cancel publication.
+PROPOSAL: Show activation as a step for a missing grant or an intentional replacement. State that ordinary publication uses the current grant and that replacing it retires the old links immediately.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > local verification, AC-01 and AC-05, Test Plan > installed dashboard verification, Tasks > T17 and T95, repository README and AGENTS.md > Mac dashboard verification links, workstream README > Verify both exact catalog installs and Open a seeded private dashboard.
+EVIDENCE: The revised catalog procedure prints its disposable root only after both installs and browser runs succeed. With `set -e`, an earlier failure leaves it behind without that output. Successful runs also leave sealed directories with owner write permission removed at `launch.sh:218-233`. The guide says to remove the root without explaining how to clean those directories. The aggregate verifier handles this explicitly at `verify.ts:68-71`.
+PROPOSAL: Record the disposable root when creating it and give an exact cleanup procedure for success and failure. Restore write permission only inside that owned fixture root, then remove it after retaining the captures.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > local verification, AC-01 and AC-03, Test Plan > responsive and installed dashboard verification, Tasks > T14, T15, T17 and T95, workstream README > Verify the installed private dashboard.
+EVIDENCE: The visual proof requires screenshots, focus checks, readable text and viewport checks. It omits the pinned interface review procedure in `guides/use-frontend-design-skills.md:58-73`. The documented run could finish without checking applicable semantic controls, touch targets or accessible names against the selected rules.
+PROPOSAL: Add the pinned interface review to the installed verification procedure and record its result for the affected desktop and phone states.
+
+FINDING: F-09
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Context > Owner summary and Background, Scope > private Mac inbox, Design > Preparation and publishing > report-local identity, Design > Dashboard and native links > pairing, AC-03, Test Plan > AC-03, workstream README > Pair a question.
+EVIDENCE: Background records one delay caused by finding the native chat. The proposed flow requires the owner to find that chat to obtain its link, then repeat pairing on every publication, including when the same decision remains open. The proof establishes that a paired link opens the chat. It does not show that the workflow saves the owner a lookup during the ordinary sequence of status updates. The documented alternative already provides owner-configured navigation links alongside the ledger.
+PROPOSAL: Compare the two workflows over one unresolved decision and one routine status update. Ask the owner whether the private inbox is worth repeated pairing if the existing verified-link workflow takes fewer steps to reach the same chat.
+
+FINDING: F-10
+KIND: factual
+SEVERITY: should-fix
+WHERE: Frontmatter > covers, Test Plan > installed dashboard verification, Tasks > T95, repository README and AGENTS.md > Mac dashboard verification links.
+EVIDENCE: The revised verification path depends on the root README and agent instructions leading to the local setup and seed procedure. Neither file is included in `covers` at `docs/specs/workstream-gui.md:7-15`. The rules already detect a change to `AGENTS.md` as a pin-bridge change. A change that breaks the root README route can escape coverage-driven review.
+PROPOSAL: Include the repository entry points that the verification procedure depends on in `covers`.
+
+FINDING: F-11
+KIND: factual
+SEVERITY: nit
+WHERE: Design > Preparation and publishing > Claude cloud-session follow-ups, Sources.
+EVIDENCE: The revised sender design cites the Claude cloud-session follow-up procedure at `docs/specs/workstream-gui.md:625-632`. It is missing from Sources, which lists the separate Remote Control page. [Claude cloud-session follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli)
+PROPOSAL: Add the cloud-session follow-up page to Sources with the specific CLI behavior it supports.
 
 ## Sources
 
