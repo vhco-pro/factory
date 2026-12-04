@@ -1,12 +1,12 @@
-import { Database } from "bun:sqlite";
-import { randomBytes, timingSafeEqual, X509Certificate, createPrivateKey } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { chmodSync, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { macContinuousClock } from "./hub-clock";
 import { HubFault, HubStore, parseHubRequest, type HubAccess, type HubBinding } from "./hub-store";
 import { checkHubDirectory, checkHubEntry } from "./hub-transfer";
 import { maxHubReportBytes } from "./ledger";
+import { acquireDashboardInstance, issueDashboardLeaf, lockDashboardIssuer, maintainIssuer, type IssuerAction } from "./hub-tls";
 
 export const adminHostname = "workstream-admin.localhost";
 export const defaultSettingsDir = () => join(userInfo().homedir, ".vh-adlc-dashboard");
@@ -48,98 +48,22 @@ export function requireInstalledDashboard() {
   checkHubDirectory(selected);
 }
 
-function acquireLock(path: string) {
-  for (const suffix of ["-journal", "-wal", "-shm"]) checkHubEntry(path + suffix, "file", true);
-  if (!checkHubEntry(path, "file", true)) {
-    try { writeFileSync(path, "", { mode: 0o600, flag: "wx" }); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-  }
-  checkHubEntry(path, "file");
-  const lock = new Database(path);
+export function maintainDashboardIssuer(settingsDir: string, store: string | undefined, action: IssuerAction) {
+  const stateDir = namedStoreDir(settingsDir, store);
+  safePrivatePath(settingsDir);
+  const instance = acquireDashboardInstance(settingsDir);
   try {
-    lock.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;");
-    return lock;
-  } catch (error) {
-    lock.close();
-    if (/locked|busy/i.test((error as Error).message)) throw new Error("A dashboard hub is already active");
-    throw error;
-  }
+    const parent = dirname(stateDir);
+    if (action === "init" && !lstatSync(parent, { throwIfNoEntry: false })) mkdirSync(parent, { mode: 0o700 });
+    safePrivatePath(parent);
+    if (action === "init") mkdirSync(stateDir, { mode: 0o700 });
+    safePrivatePath(stateDir);
+    const issuer = lockDashboardIssuer(stateDir, "exclusive");
+    try { return maintainIssuer(stateDir, action); }
+    finally { issuer.close(); }
+  } finally { instance.close(); }
 }
 
-function openssl(cwd: string, ...args: string[]) {
-  const result = Bun.spawnSync(["/usr/bin/openssl", ...args], { stdout: "pipe", stderr: "pipe",
-    cwd, env: { PATH: "/usr/bin:/bin", LANG: "C", OPENSSL_CONF: "/etc/ssl/openssl.cnf" } });
-  if (result.exitCode) throw new Error("Unable to issue the per-run dashboard certificate");
-}
-
-function certificateTime(time: number) {
-  const date = new Date(time).toISOString().slice(0, 19).replace(/[-T:]/g, "");
-  return (time < Date.UTC(2050, 0, 1) ? date.slice(2) : date) + "Z";
-}
-
-function credentials(stateDir: string, hostname: string) {
-  const issuerPath = join(stateDir, "issuer.pem");
-  const issuerKeyPath = join(stateDir, "issuer-key.pem");
-  checkHubEntry(issuerPath, "file");
-  checkHubEntry(issuerKeyPath, "file");
-  const issuer = new X509Certificate(readFileSync(issuerPath));
-  if (!issuer.ca || !issuer.checkPrivateKey(createPrivateKey(readFileSync(issuerKeyPath)))) {
-    throw new Error("The dashboard issuer certificate and key do not match");
-  }
-  const issuerStart = Date.parse(issuer.validFrom);
-  const issuerEnd = Date.parse(issuer.validTo);
-  const now = Date.now();
-  if (issuerStart > now || issuerEnd <= now) {
-    throw new Error("The dashboard issuer is outside its validity interval");
-  }
-  const stage = mkdtempSync(join(stateDir, ".leaf-"));
-  try {
-    const req = join(stage, "request.pem");
-    const keyPath = join(stage, "key.pem");
-    const certPath = join(stage, "cert.pem");
-    const extensions = join(stage, "extensions.cnf");
-    const config = join(stage, "signer.cnf");
-    writeFileSync(join(stage, "index"), "", { mode: 0o600, flag: "wx" });
-    writeFileSync(join(stage, "serial"), randomBytes(16).toString("hex") + "\n", { mode: 0o600, flag: "wx" });
-    writeFileSync(config, `[ca]
-default_ca=signer
-[signer]
-database=index
-new_certs_dir=.
-serial=serial
-default_md=sha256
-policy=leaf_name
-[leaf_name]
-commonName=supplied
-`, { mode: 0o600, flag: "wx" });
-    writeFileSync(extensions, `basicConstraints=critical,CA:FALSE
-keyUsage=critical,digitalSignature,keyEncipherment
-extendedKeyUsage=serverAuth
-subjectAltName=DNS:${hostname}
-`, { mode: 0o600, flag: "wx" });
-    openssl(stage, "req", "-new", "-nodes", "-newkey", "rsa:2048", "-keyout", keyPath, "-out", req,
-      "-subj", "/CN=" + hostname);
-    const issuedAt = Date.now();
-    const expiresAt = Math.min(issuedAt + 24 * 60 * 60_000, issuerEnd);
-    if (expiresAt <= issuedAt) throw new Error("The dashboard issuer is outside its validity interval");
-    openssl(stage, "ca", "-batch", "-notext", "-config", config, "-in", req, "-cert", issuerPath,
-      "-keyfile", issuerKeyPath, "-out", certPath, "-enddate", certificateTime(expiresAt), "-extfile", extensions);
-    const key = readFileSync(keyPath);
-    const cert = readFileSync(certPath);
-    const leaf = new X509Certificate(cert);
-    const leafStart = Date.parse(leaf.validFrom);
-    const leafEnd = Date.parse(leaf.validTo);
-    const checkedAt = Date.now();
-    if (!leaf.checkHost(hostname, { subject: "never", wildcards: false }) || !leaf.checkIssued(issuer) ||
-        !leaf.verify(issuer.publicKey) || !leaf.checkPrivateKey(createPrivateKey(key)) ||
-        !(leafStart >= issuerStart && leafStart <= checkedAt && leafEnd > checkedAt && leafEnd <= expiresAt)) {
-      throw new Error("The per-run certificate did not verify");
-    }
-    return { key, cert };
-  } finally { rmSync(stage, { recursive: true, force: true }); }
-}
 
 function equal(actual: string, expected: string) {
   const left = Buffer.from(actual);
@@ -292,7 +216,8 @@ export async function startHub(options: HubOptions) {
   safePrivatePath(options.stateDir);
   const clock = macContinuousClock();
   const scope = scopedPath(options);
-  const lock = acquireLock(join(settingsDir, "instance.sqlite"));
+  const lock = acquireDashboardInstance(settingsDir);
+  let issuerLock: ReturnType<typeof lockDashboardIssuer> | undefined;
   const socket = join(settingsDir, "owner.sock");
   let store: HubStore | undefined;
   let admin: Bun.Server<undefined> | undefined;
@@ -307,6 +232,7 @@ export async function startHub(options: HubOptions) {
     void admin?.stop(true);
     if (ownsSocket) rmSync(socket, { force: true });
     store?.close();
+    issuerLock?.close();
     lock.close();
   }
 
@@ -316,7 +242,8 @@ export async function startHub(options: HubOptions) {
     for (const suffix of ["", "-journal", "-wal", "-shm"]) checkHubEntry(db + suffix, "file", true);
     const wasSocket = checkHubEntry(socket, "socket", true);
     const hostname = randomBytes(16).toString("hex") + ".workstream.localhost";
-    const tls = credentials(options.stateDir, hostname);
+    issuerLock = lockDashboardIssuer(options.stateDir, "shared");
+    const tls = issueDashboardLeaf(options.stateDir, hostname);
     const assets = await browserAssets(scope, options.repository);
     const browserSecret = randomBytes(24).toString("base64url");
     const adminSecret = randomBytes(24).toString("base64url");

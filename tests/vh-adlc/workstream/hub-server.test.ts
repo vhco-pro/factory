@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { X509Certificate } from "node:crypto";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:tls";
-import { namedStoreDir, startHub } from "../../../plugins/vh-adlc/scripts/workstream/hub-server";
+import { maintainDashboardIssuer, namedStoreDir, startHub } from "../../../plugins/vh-adlc/scripts/workstream/hub-server";
+import { lockDashboardIssuer } from "../../../plugins/vh-adlc/scripts/workstream/hub-tls";
 
 const binding = { workspaceId: "local", workstreamId: "mac", source: "Mac" };
 const scope = "/api/v1/local/mac";
@@ -103,6 +104,80 @@ keyUsage=critical,keyCertSign,cRLSign
       expect(leaf.validTo).toBe(issuer.validTo);
     } finally { hub.close(); }
   } finally { f.remove(); }
+});
+
+macTest("issuer setup and renewal use only a protected stopped store", async () => {
+  const f = fixture();
+  const outside = fixture();
+  try {
+    const stores = join(f.stateDir, "stores-v2");
+    const selected = namedStoreDir(f.stateDir, "fixture");
+    symlinkSync(outside.stateDir, stores);
+    expect(() => maintainDashboardIssuer(f.stateDir, "fixture", "init")).toThrow();
+    expect(await Bun.file(join(outside.stateDir, "fixture", "issuer-key.pem")).exists()).toBe(false);
+    rmSync(stores);
+    mkdirSync(stores, { mode: 0o770 });
+    expect(() => maintainDashboardIssuer(f.stateDir, "fixture", "init")).toThrow();
+    expect(await Bun.file(join(selected, "issuer-key.pem")).exists()).toBe(false);
+    chmodSync(stores, 0o700);
+    const initial = maintainDashboardIssuer(f.stateDir, "fixture", "init");
+    const originalCertificate = readFileSync(initial.certificate);
+    expect(initial.certificate).toBe(join(selected, "issuer.pem"));
+    expect(initial.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(() => maintainDashboardIssuer(f.stateDir, "fixture", "init")).toThrow();
+    const hub = await startHub({ ...binding, stateDir: selected, settingsDir: f.stateDir });
+    try {
+      expect(() => maintainDashboardIssuer(f.stateDir, "fixture", "renew")).toThrow("A dashboard hub is already active");
+      expect((await request(hub.url, initial.certificate, "/")).status).toBe(401);
+    } finally { hub.close(); }
+    const reader = lockDashboardIssuer(selected);
+    try { expect(() => maintainDashboardIssuer(f.stateDir, "fixture", "renew")).toThrow("The dashboard issuer is already in use"); }
+    finally { reader.close(); }
+    const renewed = maintainDashboardIssuer(f.stateDir, "fixture", "renew");
+    expect(renewed.fingerprint).not.toBe(initial.fingerprint);
+    for (const certificate of [originalCertificate, readFileSync(renewed.certificate)]) {
+      const details = Bun.spawnSync(["/usr/bin/openssl", "x509", "-noout", "-text"], { stdin: new Blob([certificate]) });
+      expect(details.exitCode).toBe(0);
+      const text = details.stdout.toString();
+      expect(text).toContain("CA:TRUE, pathlen:0");
+      expect(text).toContain("Certificate Sign");
+      expect(text).toContain("X509v3 Name Constraints: critical");
+      expect(text).toContain("DNS:.workstream.localhost");
+      expect(text).toContain("IP:0.0.0.0/0.0.0.0");
+      expect(text).toMatch(/IP:(?:0:){7}0\/(?:0:){7}0/);
+    }
+    const reopened = await startHub({ ...binding, stateDir: selected, settingsDir: f.stateDir });
+    try {
+      expect((await request(reopened.url, renewed.certificate, "/")).status).toBe(401);
+    } finally { reopened.close(); }
+
+    const history = readdirSync(selected).find(name => name.startsWith(".issuer-history-"));
+    if (!history) throw new Error("Missing retained pairs");
+    const operation = join(selected, ".issuer-operation");
+    renameSync(join(selected, history), operation);
+    const record = join(operation, "record.json");
+    const data = JSON.parse(readFileSync(record, "utf8"));
+    writeFileSync(record, JSON.stringify({ ...data, state: "renewing" }));
+    copyFileSync(join(operation, "previous", "issuer-key.pem"), join(selected, "issuer-key.pem"));
+    rmSync(join(operation, "replacement", "issuer-key.pem"));
+    const database = join(selected, "dashboard.sqlite");
+    const bytes = readFileSync(database);
+    await expect(startHub({ ...binding, stateDir: selected, settingsDir: f.stateDir })).rejects.toThrow("issuer operation is incomplete");
+    expect(() => maintainDashboardIssuer(f.stateDir, "fixture", "renew")).toThrow();
+    expect(readFileSync(database)).toEqual(bytes);
+
+    writeFileSync(record, JSON.stringify({ ...data, state: "restoring", selected: "previous" }));
+    copyFileSync(join(operation, "previous", "issuer.pem"), join(selected, "issuer.pem"));
+    await expect(startHub({ ...binding, stateDir: selected, settingsDir: f.stateDir })).rejects.toThrow("issuer operation is incomplete");
+    expect(() => maintainDashboardIssuer(f.stateDir, "fixture", "renew")).toThrow("Finish restoring");
+    const restored = maintainDashboardIssuer(f.stateDir, "fixture", "restore-previous");
+    expect(restored).toEqual(initial);
+    expect(readFileSync(restored.certificate)).toEqual(originalCertificate);
+    expect(readFileSync(database)).toEqual(bytes);
+    const afterRestore = await startHub({ ...binding, stateDir: selected, settingsDir: f.stateDir });
+    try { expect((await request(afterRestore.url, restored.certificate, "/")).status).toBe(401); }
+    finally { afterRestore.close(); }
+  } finally { outside.remove(); f.remove(); }
 });
 
 macTest("the private browser and Unix-socket roles reject invalid requests before scope access", async () => {

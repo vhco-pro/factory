@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +58,48 @@ function fixture() {
 }
 
 const macTest = process.platform === "darwin" ? test : test.skip;
+
+macTest("the sealed launcher prepares a fresh fixture seed without reading stdin or caller configuration", async () => {
+  const f = fixture();
+  try {
+    const revision = f.commit("seed");
+    const installed = f.select("codex", revision);
+    expect(installed.exitCode, installed.stderr.toString()).toBe(0);
+    const marker = join(f.root, "caller-preload-ran");
+    writeFileSync(join(f.root, "bunfig.toml"), 'preload = ["./caller.ts"]\n');
+    writeFileSync(join(f.root, "caller.ts"), "await Bun.write(" + JSON.stringify(marker) + ", 'ran');\n");
+    writeFileSync(join(f.root, ".env"), "UNTRUSTED_FIXTURE=true\n");
+    const args = ["/bin/bash", "-p", join(f.install, "launch.sh"), "--fixture", f.install,
+      "exec", "hub", "prepare", "--fixture-seed"];
+    const before = Date.now();
+    const child = Bun.spawn(args, { cwd: f.root, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const deadline = setTimeout(() => child.kill(), 3000);
+    try {
+      const [exit, stdout, stderr] = await Promise.all([
+        child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+      ]);
+      expect(exit, stderr).toBe(0);
+      expect(stderr).toBe("");
+      expect(stdout.trim().split("\n")).toHaveLength(1);
+      const result = JSON.parse(stdout);
+      expect(result).toMatchObject({ schemaVersion: 1, command: "prepare", status: "prepared", report: {
+        workspaceId: "local", workstreamId: "mac", source: "Mac workstream",
+        questions: [{ id: "fixture-question", title: "Ship the fixture?" }],
+      } });
+      expect(Date.parse(result.report.observedAt)).toBeGreaterThanOrEqual(before);
+      expect(Date.parse(result.report.observedAt)).toBeLessThanOrEqual(Date.now());
+    } finally { clearTimeout(deadline); }
+    for (const extra of [["--bundle"], ["--config", join(f.root, "config")], ["--markdown"], ["--markdown-observations"],
+      ["--requested"], ["--workspace", "other"]]) {
+      const refused = Bun.spawnSync([...args, ...extra], { cwd: f.root, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      expect(refused.exitCode).toBe(2);
+      expect(JSON.parse(refused.stdout.toString())).toEqual({
+        schemaVersion: 1, command: "prepare", status: "refused", reason: "invalid_report",
+      });
+    }
+    expect(existsSync(marker)).toBe(false);
+  } finally { f.cleanup(); }
+}, 35_000);
 
 macTest("both marketplaces select a complete exact revision and rollback retains both versions", () => {
   const f = fixture();

@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { demoId, demoLedger } from "./demo";
 import { githubSource } from "./github";
 import { isOwnerCommand, runOwner } from "./hub-publisher";
-import { defaultSettingsDir, namedStoreDir, requireInstalledDashboard, startHub } from "./hub-server";
+import { defaultSettingsDir, maintainDashboardIssuer, namedStoreDir, requireInstalledDashboard, startHub } from "./hub-server";
 import { copyReport, finalizeReport, PreparationRefusal, readPreparation, type Preparation } from "./hub-transfer";
 import { ReportFieldError, initializeLedger, maxHubReportBytes, prepareHubReport, publishLedger, readSnapshot } from "./ledger";
 import { prepareMarkdownReport, prepareObservedMarkdownReport } from "./markdown-ledger";
@@ -16,6 +16,8 @@ const usage = `Usage:
     [--claude-chat URL] [--chat-label NAME] [--chat-link NAME=URL ...]
   bun cli.ts init|publish|read LEDGER.md
   bun cli.ts hub prepare [--config FILE --bundle [--requested]] [--markdown|--markdown-observations --workspace ID --workstream ID --source LABEL --ledger-url URL --observed-at TIME]
+  launch.sh exec hub prepare --fixture-seed
+  launch.sh exec hub issuer --store NAME --init|--renew|--restore-previous
   bun cli.ts hub copy --config FILE --bundle DIRECTORY --to FILE [--sha256 DIGEST]
   bun cli.ts hub serve --workspace ID --workstream ID --source LABEL --store NAME [--repository URL]
   bun cli.ts hub activate|withdraw|publish --workspace ID --workstream ID [--age-ms MS]
@@ -55,23 +57,36 @@ async function prepare(args: string[]) {
     const { values } = parseArgs({
       args, options: {
         config: { type: "string" }, bundle: { type: "boolean" }, requested: { type: "boolean" },
+        "fixture-seed": { type: "boolean" },
         markdown: { type: "boolean" }, "markdown-observations": { type: "boolean" },
         workspace: { type: "string" }, workstream: { type: "string" },
         source: { type: "string" }, "ledger-url": { type: "string" }, "observed-at": { type: "string" },
       },
     });
+    const seed = values["fixture-seed"];
+    if (seed && Object.keys(values).length !== 1) throw new Error("Fixture seed does not accept report input options");
     if (Boolean(values.config) !== Boolean(values.bundle) || (values.requested && !values.bundle)) {
       throw new Error("Bundle preparation requires the opt-in record");
     }
     const skip = () => console.log(JSON.stringify({ schemaVersion: 1, command: "prepare", status: "skipped", reason: "disabled" }));
     const settings = values.config && readBundlePreparation(values.config);
     if (values.config && (!settings || !settings.enabled)) return skip();
-    const input = await reportInput();
+    const input = seed ? null : await reportInput();
     const { workspace, workstream, source, "ledger-url": ledgerUrl, "observed-at": observedAt } = values;
     const observed = values["markdown-observations"];
     if (observed && values.markdown) throw new Error("Choose one Markdown input format");
     let report;
-    if (values.markdown || observed) {
+    if (input === null) {
+      report = prepareHubReport({
+        schemaVersion: 1, workspaceId: "local", workstreamId: "mac", source: "Mac workstream",
+        observedAt: new Date().toISOString(), historyCoverage: "unknown", sessions: [], deliveries: [], decisions: [],
+        questions: [{
+          id: "fixture-question", sessionId: null, title: "Ship the fixture?",
+          reason: "Confirm the local dashboard can display a new report.", target: null, channel: null,
+          options: [{ id: "wait", label: "Wait", detail: "Read the report first." }],
+        }],
+      });
+    } else if (values.markdown || observed) {
       if (!workspace || !workstream || !source || !ledgerUrl || !observedAt) {
         throw new Error("Mac Markdown requires workspace, workstream, source, ledger URL and observation time");
       }
@@ -119,6 +134,19 @@ function copy(args: string[]) {
     console.log(JSON.stringify({ schemaVersion: 1, command: "copy", status: "refused", reason: "invalid_bundle" }));
     process.exitCode = 2;
   }
+}
+
+function issuer(args: string[]) {
+  const { values } = parseArgs({
+    args, options: { store: { type: "string" }, init: { type: "boolean" }, renew: { type: "boolean" },
+      "restore-previous": { type: "boolean" } },
+  });
+  const actions = (["init", "renew", "restore-previous"] as const).filter(action => values[action]);
+  if (!values.store || actions.length !== 1) throw new Error(usage);
+  requireInstalledDashboard();
+  process.umask(0o077);
+  const { certificate, fingerprint } = maintainDashboardIssuer(defaultSettingsDir(), values.store, actions[0]);
+  console.log(`Issuer certificate: ${certificate}\nSHA-256: ${fingerprint}`);
 }
 
 async function serveHub(args: string[]) {
@@ -209,6 +237,7 @@ async function main([command, ...args]: string[]) {
   if (command === "--help" || command === "help") return console.log(usage);
   if (command === "serve") return serve(args);
   if (command === "hub" && args[0] === "prepare") return prepare(args.slice(1));
+  if (command === "hub" && args[0] === "issuer") return issuer(args.slice(1));
   if (command === "hub" && args[0] === "serve") return serveHub(args.slice(1));
   if (command === "hub" && args[0] === "copy") return copy(args.slice(1));
   if (command === "hub" && args[0] && isOwnerCommand(args[0])) return runOwner(args[0], args.slice(1));
