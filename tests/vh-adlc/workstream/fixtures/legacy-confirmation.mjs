@@ -11,6 +11,8 @@ export async function verifyLegacyConfirmation(browser, viewport) {
   const authorization = "עדכון תיעוד";
   const reply = "המתן  לאישור!";
   const guidance = "Check the active conversation in Claude before replying.";
+  const fence = "\x60\x60\x60";
+  const blockedTitle = "Choose an action with an invalid reply.";
   const body = `## Sub-sessions
 | Feature | State | Next step |
 | --- | --- | --- |
@@ -22,10 +24,17 @@ export async function verifyLegacyConfirmation(browser, viewport) {
   - **${choice}**: Wait for approval.
     Authorization: ${authorization}.
     **Reply in "${label}":** "${reply}".
+  ${fence}markdown
+  ${fence}still-inside-the-fence
+  **Reply in "${label}":** this example is not an exact reply.
+  ${fence}
 - **Open the separate chat.**
   Target: Notes.
   A: Read the notes.
     **Reply in "${navigationLabel}":** "check the notes".
+- **${blockedTitle}**
+  A: Ship it. Reply in "${label}": "ship  it".
+  B: Wait. **Reply in Worker queue:** wait now.
 `;
   const unexpected = [];
   const readLedger = async () => ({ body, title: "Legacy confirmation fixture", updatedAt: "2026-11-28T22:00:00.000Z" });
@@ -49,7 +58,8 @@ export async function verifyLegacyConfirmation(browser, viewport) {
       return route.abort();
     });
     assert.equal((await page.goto(reader.server.url.href))?.status(), 200);
-    const chat = page.getByRole("link", { name: "Open chat: " + label, exact: true });
+    const reliable = page.locator(".ask").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+    const chat = reliable.getByRole("link", { name: "Open chat: " + label, exact: true });
     const navigationLink = page.getByRole("link", { name: "Open chat: " + navigationLabel, exact: true });
     await chat.waitFor();
     assert.equal(await chat.getAttribute("href"), url);
@@ -61,7 +71,11 @@ export async function verifyLegacyConfirmation(browser, viewport) {
     });
     const descriptions = [await description(chat), await description(navigationLink)];
 
-    await page.getByRole("button", { name: "Send reply for " + choice, exact: true }).click();
+    const blocked = page.locator(".ask").filter({ has: page.getByRole("heading", { name: blockedTitle, exact: true }) });
+    await blocked.getByText("This question contains a malformed reply. Check the original decision.", { exact: true }).waitFor();
+    assert.equal(await blocked.getByRole("button", { name: /Send reply/ }).count(), 0);
+
+    await reliable.getByRole("button", { name: "Send reply for " + choice, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Send reply" });
     const destination = dialog.getByRole("link", { name: label + " · " + url, exact: true });
     assert.equal(await destination.getAttribute("href"), url);
