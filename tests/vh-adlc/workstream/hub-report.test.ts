@@ -2179,6 +2179,10 @@ test.each([
   ["a grouped correction", "Correction: PR #44 and PR #45 were never merged (PR #45: unverified).", 45],
   ["an independent semicolon clause", "Correction: PR #44 was never merged (PR #44: unverified); PR #45 remains open.", 44],
   ["an independent joined clause", "Correction: PR #44 was never merged (PR #44: unverified) and PR #45 remains open.", 44],
+  ["a rehearsal-only open assertion", "Correction: PR #44 was never merged (PR #44: unverified) and PR #45 remains open (rehearsal only).", null],
+  ["an open assertion restricted to a rehearsal", "Correction: PR #44 was never merged (PR #44: unverified) and PR #45 remains open in a rehearsal.", null],
+  ["a confirmed open assertion explaining a rehearsal", "Correction: PR #44 was never merged (PR #44: unverified) and PR #45 remains open because the apparent merge was only in a rehearsal.", 44],
+  ["an explicit correction of a rehearsal-only merge", "Correction: PR #44 was never merged (PR #44: unverified); Correction: PR #45 was merged only in a rehearsal.", 44],
   ["a grouped joined clause", "Correction: PR #44 was never merged (PR #44: unverified) and PR #44 and PR #45 remain open.", 44],
   ["a same-item joined clause", "Correction: PR #44 was never merged (PR #44: unverified) and PR #44 remains open.", null],
   ["a grouped semicolon clause", "Correction: PR #44 was never merged (PR #44: unverified); PR #44 and PR #45 remain open.", 44],
@@ -2232,7 +2236,12 @@ test.each([
   ["non-GitHub first anchor in the coordinated list", "https://bad.example/pull/45#proof45", " and ", false, false],
   ["two anchors joined by a comma", "https://github.com/example/work/pull/45#proof45", ", ", true, false],
   ["two anchors joined by a serial comma", "https://github.com/example/work/pull/45#proof45", ", and ", true, false],
+  ["separately labelled anchors joined by and", "https://github.com/example/work/pull/45#proof45", " and proof: ", true, false],
+  ["separately labelled anchors with a foreign destination", "https://github.com/example/other/pull/45#proof45", " and proof: ", false, false],
+  ["separately labelled anchors with a non-GitHub destination", "https://bad.example/pull/45#proof45", " and source: ", false, false],
+  ["separately labelled anchors joined using an Oxford comma", "https://github.com/example/work/pull/45#proof45", ", and evidence: ", true, false],
   ["links internal to a pending check", "https://github.com/example/other/pull/45#proof45", " and ", true, true],
+  ["separately labelled links internal to a pending check", "https://github.com/example/other/pull/45#proof45", " and proof: ", true, true],
 ])("Markdown coordinated evidence: %s", (_name, first, separator, keepsFirst, withinReason) => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",
@@ -2267,6 +2276,65 @@ test.each([
   const report = prepared(body, ["--markdown", ...args]);
   const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
   expect(report.references).toContainEqual({ kind: "issue", number: 46, state });
+  expect(observed.references).toEqual(report.references);
+});
+
+test.each(["--markdown", "--markdown-observations"])("joined questions and prerequisites leave independent deliveries intact in %s", (mode) => {
+  const body = markdown.replace("PR #20 merged.",
+    "On condition that approval arrives, the owner merged PR #42. PR #43 was merged if approved. " +
+    "The owner merged PR #44, and was PR #45 merged?")
+    .replace("working | wait", "PR #42 is open on condition that approval arrives. | wait");
+  const references = [{ kind: "pull-request", number: 42, state: "closed" }];
+  const report = prepared(mode === "--markdown" ? body
+    : { repository: "https://github.com/example/work", markdown: body, references }, [
+    mode, "--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt,
+  ]);
+  expect(report.deliveries.filter(({ id }: { id: string }) => /^pr-4[2-5]$/.test(id))).toEqual([
+    expect.objectContaining({ id: "pr-44", source: "https://github.com/example/work/pull/44" }),
+  ]);
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 42, state: mode === "--markdown" ? "unknown" : "closed" });
+});
+
+test.each(["--markdown", "--markdown-observations"])("a correction following a completed sibling keeps its own scope in %s", (mode) => {
+  const body = markdown.replace(/## Reports\n[\s\S]*?(?=## Owner decisions)/, [
+    "## Reports",
+    "- 2026-11-27: The owner merged PR #44 and PR #45.",
+    "- 2026-11-28: The owner merged PR #46, and Correction: PR #44 was never merged (PR #44: unverified) and PR #45 remains open.",
+    "",
+  ].join("\n"));
+  const report = prepared(mode === "--markdown" ? body : {
+    repository: "https://github.com/example/work", markdown: body, references: [],
+  }, [mode, "--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt]);
+  expect(report.deliveries).toMatchObject([
+    { id: "pr-46", source: "https://github.com/example/work/pull/46" },
+    { id: "pr-44", source: "https://github.com/example/work/pull/44" },
+  ]);
+});
+
+test.each([
+  ["an independent question after an exact merge citation", "The owner merged [PR #46](https://github.com/example/work/pull/46#merge-proof), and was PR #45 merged?", true],
+  ["a perfect-tense independent question", "The owner merged PR #46 and has PR #45 already been merged?", true],
+  ["two coordinated questions", "Was PR #46 merged, and was PR #45 merged?", false],
+  ["a question about coordinated PRs", "The owner merged PR #46 and PR #45?", false],
+  ["a conditional statement before a question", "The owner merged PR #46 if approved, and was PR #45 merged?", false],
+  ["a rehearsal statement before a question", "The owner merged PR #46 only in the rehearsal, and was PR #45 merged?", false],
+])("Markdown independent follow-up question keeps the evidence boundary for %s", (_name, text, keepsMerge) => {
+  const repository = "https://github.com/example/work";
+  const body = markdown.replace("working | wait", "working | Inspect PR #45 and PR #46").replace("PR #20 merged.", text);
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  const report = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  const source = `${repository}/pull/46` + (text.includes("#merge-proof") ? "#merge-proof" : "");
+  const delivers = report.deliveries.filter(({ id }: { id: string }) => id === "pr-45" || id === "pr-46");
+  expect(delivers).toMatchObject(keepsMerge ? [{ id: "pr-46", source }] : []);
+  expect(report.references).toEqual(expect.arrayContaining([
+    { kind: "pull-request", number: 45, state: "unknown" },
+    { kind: "pull-request", number: 46, state: keepsMerge ? "merged" : "unknown" },
+  ]));
+  expect(observed.deliveries).toEqual(report.deliveries);
   expect(observed.references).toEqual(report.references);
 });
 
