@@ -123,6 +123,7 @@ function recordingSender(sent: string[], label = "Worker", url = "https://claude
 
 test.each([
   'Reply in "": "park".',
+  "Reply in Worker queue: wait now.",
   "**Reply in Worker queue:** wait now.",
   "**Reply in Worker queue**: wait now.",
 ])("the legacy reader blocks only the question with a malformed declaration: %s", async (declaration) => {
@@ -136,7 +137,7 @@ test.each([
     '  A: Ship Reply in "Worker": "ship  it".',
     "  B: Deploy using the approved procedure " + declaration,
     "- **Which check?**",
-    '  A: Review. Please reply in Worker queue when ready: include the result. Reply in "Worker": "check  it".',
+    '  A: Review. Please reply in the Worker chat tomorrow. Reply in "Worker": "check  it".',
   ].join("\n");
   const sent: string[] = [];
   let body = malformed.replace(declaration, 'Reply in "Worker": "park".');
@@ -179,7 +180,7 @@ test.each([
   expect(blocked.options[1].reply).toBeUndefined();
   expect(replyProblems).toEqual({ [blocked.id]: "malformed" });
   expect(currentToken).toBeUndefined();
-  expect(valid.options[0].detail).toContain("reply in Worker queue when ready: include the result");
+  expect(valid.options[0].detail).toContain("Please reply in the Worker chat tomorrow.");
   expect((await submit(valid.id, snapshot.revision, replyApprovals[valid.id].tokens[0])).status).toBe(202);
   expect(sent).toEqual(["check  it"]);
 });
