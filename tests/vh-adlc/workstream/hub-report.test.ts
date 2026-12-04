@@ -2437,8 +2437,8 @@ test.each(["## Sub-sessions\n", "## Reports\n", "- **Which next step?"])(
     const repository = "https://github.com/example/work";
     const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status",
       "--ledger-url", ledgerUrl, "--observed-at", observedAt];
-    const source = markdown.replace("| #239 Worker | codex exec | done | inspect history |",
-      "| #239 Worker | codex exec | done, archived | inspect history |");
+    const source = markdown.replace('- **Cookie wait (#163).** Narrow: reduce scope. Others: replace, park. Recommendation: narrow. Reply: "cookie: narrow".\n', "")
+      .replace("| #239 Worker | codex exec | done | inspect history |", "| #239 Worker | codex exec | done, archived | inspect history |");
     expect(source).toContain(marker);
     const inline = '```Reply in "": "an example"```';
     const body = source.replace(marker, inline + "\n" + marker);

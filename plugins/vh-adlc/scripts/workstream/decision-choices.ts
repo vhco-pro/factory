@@ -7,7 +7,8 @@ export function* linesOutsideMarkdownFences(lines: string[]) {
   for (const line of lines) {
     const marker = /^ {0,3}(\x60{3,}|~{3,})([^\r\n]*)\r?$/.exec(line);
     if (!fence) {
-      if (!marker) {
+      // Another backtick in the info string makes this a non-fence line.
+      if (!marker || (marker[1][0] === "\x60" && marker[2].includes("\x60"))) {
         yield line;
         continue;
       }
