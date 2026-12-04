@@ -1,5 +1,5 @@
 ---
-status: draft
+status: planned
 status_description: "The Mac dashboard draft preserves ledger history and valid legacy sends. Each legacy send is tied to the exact reply, destination and ledger view the owner confirmed."
 branch: prototype/workstream-page
 issue: https://github.com/michielvha/vh-adlc/issues/259
@@ -1828,6 +1828,7 @@ None.
 | 2026-12-04 | R-102 | spec | `24d1573ba6c3e6237ae3a6d703bd28edf18e183f` | gpt-6.2-sol | procedural | 0 blocking, 8 should-fix, 0 nit |
 | 2026-12-04 | R-103 | spec | `e557e94867967bbcedd6a48d7ca696368a5b3e44` | gpt-6.2-sol | procedural | 0 blocking, 6 should-fix, 0 nit |
 | 2026-12-04 | R-104 | spec | `aeed68ef6c871f26b95ba1aa7ed133ff1018e60c` | gpt-6.2-sol | procedural | 0 blocking, 9 should-fix, 0 nit |
+| 2026-12-04 | R-104 | spec | `aeed68ef6c871f26b95ba1aa7ed133ff1018e60c` | n/a | n/a | accepted by owner |
 
 ### R-1
 
