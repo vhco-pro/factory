@@ -66,11 +66,11 @@ generic `Orchestrator chat` label requires an explicit owner binding to a
 verified send destination. If the confirmed view changes before submission,
 refresh and review the current reply. Sending revalidates the GitHub ledger
 when you submit. The confirmation shows the verified chat URL alongside its
-label. Private ledger reads use the protected installation and an
-owner-only GitHub token file, including with sending disabled. On 2026-12-04
-the owner kept private reads and valid sends, with the older reader using
-the dashboard's trusted HTTPS setup. Start the installed reader with the
-named store's trusted issuer and sign in at its own per-run address. Sending
+label. The planned private read route uses the protected installation and
+an owner-only GitHub token file, including with sending disabled. On
+2026-12-04 the owner kept private reads and valid sends, with the older
+reader using the dashboard's trusted HTTPS setup. The updated reader will
+use the named store's trusted issuer and print its own per-run address. Sending
 also uses the verified Claude executable and profile. An update refreshes the
 protected launcher and retains earlier send reservations. Before rollback,
 stop the protected reader and let outstanding sends settle. If acknowledgement
@@ -121,7 +121,9 @@ tested reports retained their exact bytes through the single-UID check at
 authorization and certificate changes, on the exact final candidate.
 A single-browser signed-in Claude handoff, a switch from a different chat
 to the paired Codex chat and first start in a disposable owner account still
-need direct proof. At the owner's direction,
+need direct proof. The protected legacy route is also pending implementation
+and installed verification for both private reads and eligible sends.
+At the owner's direction,
 the two physical sleep rehearsals remain open as follow-up D-08.
 
 ### Background
