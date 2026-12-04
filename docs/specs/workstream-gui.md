@@ -1825,6 +1825,7 @@ None.
 | 2026-12-04 | R-101 | spec | `b12fe062599cda74b47b0bea1eeb17553d54a102` | gpt-6.2-sol | procedural | 1 blocking, 6 should-fix, 1 nit |
 | 2026-12-04 | R-102 | spec | `24d1573ba6c3e6237ae3a6d703bd28edf18e183f` | gpt-6.2-sol | procedural | 0 blocking, 8 should-fix, 0 nit |
 | 2026-12-04 | R-103 | spec | `e557e94867967bbcedd6a48d7ca696368a5b3e44` | gpt-6.2-sol | procedural | 0 blocking, 6 should-fix, 0 nit |
+| 2026-12-04 | R-104 | spec | `aeed68ef6c871f26b95ba1aa7ed133ff1018e60c` | gpt-6.2-sol | procedural | 0 blocking, 9 should-fix, 0 nit |
 
 ### R-1
 
@@ -9126,6 +9127,71 @@ SEVERITY: should-fix
 WHERE: Context > Owner summary > exact legacy send confirmation. Design > Preparation and publishing > approval token and confirmation view. Acceptance Criteria > AC-03. Test Plan > AC-03. Tasks > T90 and T99. Workstream README > Open a chat or send a reply.
 EVIDENCE: `docs/specs/workstream-gui.md:763-773` binds the token to the configured label and exact destination URL, but says only that the dialog displays the destination. The existing dialog at `dashboard.ts:363-367` displays the label and puts the URL in the link target. The AC-03 sender assertions can pass with that presentation even if two running readers share a label and point to different chats.
 PROPOSAL: Require the confirmation to display the verified destination URL or an unambiguous session identifier alongside the label. Verify the visible destination and the recording sender's destination in a fixture with the same label on two different chats.
+
+### R-104
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > issuer trust. Design > Browser and owner API > issuer constraints. Design > Preparation and publishing > protected legacy HTTPS. Test Plan > AC-05 and installed dashboard verification. Tasks > T109 and T95. Workstream README > Configure trusted HTTPS and start the hub, Verify the installed private dashboard, and Open a seeded private dashboard.
+EVIDENCE: `workstream/README.md:142-146` offers macOS Keychain trust, including Firefox through macOS roots. The catalog checks expressly exclude account trust at lines 528-534. The existing Chromium fixture uses a browser-local certificate database and Firefox uses its profile NSS database (`fixtures/private-hub.mjs:56-82`). The ordinary first-start rehearsal at `workstream/README.md:873-876` checks successful sign-in only. The documented macOS trust route can therefore pass the rehearsal without demonstrating that it rejects certificates outside the issuer's permitted namespace. [Chromium platform trust documentation](https://chromium.googlesource.com/chromium/src/+/main/net/data/ssl/chrome_root_store/faq.md), [Firefox CA setup](https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox)
+PROPOSAL: In the disposable owner account, run the positive and negative issuer controls using the documented Keychain SSL trust route, including Firefox through macOS roots if the guide continues to offer it. Record the trust method beside each result.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > exact protected candidate. Design > Runtime, trust and installation > verification inputs. Test Plan > AC-05 and fixed-commit visual evidence. Tasks > T104, T105 and T95. Workstream README > Verify both exact catalog installs and Capture the candidate and a compatible base.
+EVIDENCE: The catalog procedure checks the extracted driver files once at `workstream/README.md:549-559`. The later visual procedure verifies the run directory's identity, hashes the original tar, and executes the previously extracted driver and its imports at lines 645-652 and 673-756. A change to an extracted file between those procedures leaves the tar digest and directory identity unchanged. The recorded driver SHA can therefore describe different bytes from the ones that made the captures.
+PROPOSAL: Recheck the extracted driver inventory and bytes against the exact candidate before the visual runs, or extract and verify a fresh copy. Record the digest of the verified inputs used for execution.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Runtime, trust and installation > language and syntax checks. Test Plan > AC-05 and installed dashboard verification > physical Node. Tasks > T104, T105 and T95. Workstream README > Verify the installed private dashboard.
+EVIDENCE: The guide requires an approved physical Node executable but its preflight checks an absolute path, an executable leaf, a nonsymlink leaf and a successful `--version` (`workstream/README.md:395-421`). In a disposable directory I pointed a parent-directory alias at the actual Node installation. The documented checks accepted the resulting path and printed `v26.13.1`. The npm setup also inherits the caller's environment, while the Node version check and Playwright install start with cleared environments.
+PROPOSAL: Verify the physical path and approved Node identity before dependency setup, then use that executable and a controlled environment for setup and verification. Add an ancestor-symlink refusal check.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Runtime, trust and installation > controlled verification runtime. Test Plan > installed dashboard verification > archived drivers and Bun child processes. Tasks > T104, T105 and T95. Workstream README > Verify both exact catalog installs and Capture the candidate and a compatible base.
+EVIDENCE: The test plan explicitly carries the trusted configuration through aggregate children at `docs/specs/workstream-gui.md:1362-1368`. The catalog and visual commands wrap the top-level browser driver with `fixture_bun` (`workstream/README.md:425-435,586-589,751-756`). The driver starts additional Bun processes for Markdown preparation and Firefox trust setup (`fixtures/hub-browser.mjs:33-38`, `fixtures/private-hub.mjs:76-82`). Those calls take the executable from the parent and supply their own arguments, so the top-level runtime flags do not establish the child configuration.
+PROPOSAL: Apply the same explicit Bun config, env-file and installation controls to every Bun child of the aggregate, catalog and visual drivers. Include a child-process check with an unrelated configuration present.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Acceptance Criteria > AC-02. Test Plan > AC-02 and installed dashboard verification > exact catalog installs. Tasks > T95. Workstream README > Verify both exact catalog installs.
+EVIDENCE: The exact catalog script saves `prepared.jsonl` at `workstream/README.md:584` and invokes the browser driver without that file at lines 588-589. The current driver prepares its own Markdown report and constructs its own typed publication (`fixtures/hub-browser.mjs:8-40`, `fixtures/private-hub.mjs:124-158`). A launcher that exits successfully without emitting the documented typed envelope can pass the exact-catalog sequence.
+PROPOSAL: For each catalog, require one valid prepared record with the exact fixture binding and expected content, and retain its digest. Use those bytes in the seeded journey if the result is meant to establish catalog installation through typed publication.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Dashboard and native links > pairing mutation ordering and expiry. Test Plan > AC-03 and AC-06. Tasks > T18, T19 and T97. Workstream README > Pair a question.
+EVIDENCE: `docs/specs/workstream-gui.md:1182-1196` fences mutations by grant, revision and pairing version. Expiry is explicit for status and redirects at lines 1202-1219, but the mutation rule leaves the case where the report expires during terminal confirmation undefined. The existing store refuses a new pairing or removal after expiry with `422 expired_report` on `observedAt` (`hub-store.ts:325-342`). The proof expires the report after a mutation for status recovery and leaves this admission rule untested.
+PROPOSAL: State the final eligibility check for a new pair or unpair and preserve the existing exact-retry receipt ordering. Hold confirmation across the deadline and assert the refusal and unchanged pairing and receipt state.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > malformed legacy replies. Design > Preparation and publishing > legacy reply declaration recognition. Acceptance Criteria > AC-03. Test Plan > AC-03 and focused dashboard regressions. Tasks > T99 and T90. Workstream README > Open a chat or send a reply.
+EVIDENCE: `docs/specs/workstream-gui.md:730-737` reserves `Reply in` when a colon follows on the same line and treats ordinary reply instructions as prose. In `Please reply in "Worker" when ready: include the check result.`, the colon belongs to the instruction. A literal reading of the reservation rule blocks every valid send in that question. The prose controls in AC-03 leave that boundary unresolved.
+PROPOSAL: Specify which colon positions reserve a field, including the empty-destination form. Pair an ordinary instruction containing a later colon with a genuine malformed declaration after unpunctuated choice text, and require opposite eligibility outcomes.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > legacy send confirmation. Design > Preparation and publishing > choice authorization and frozen confirmation. Acceptance Criteria > AC-03. Test Plan > AC-03 and fixed-commit legacy visual evidence. Tasks > T99, T90 and T95. Workstream README > Open a chat or send a reply and Capture the candidate and a compatible base.
+EVIDENCE: `docs/specs/workstream-gui.md:841-846` retains recorded authorization in the visible legacy confirmation and approval token. AC-03 checks that authorization renders beside a Markdown choice, and the legacy confirmation checks the visible URL, reply bytes and destination. Those checks can pass if the legacy dialog omits the authorization or the token ignores an authorization-only edit. The reader instructions at `workstream/README.md:1040-1044` also omit authorization from the fields to review.
+PROPOSAL: Require the authorized effect to appear in the frozen legacy dialog when recorded. Change only that field after confirmation opens and verify the earlier token receives a refusal with zero sender calls.
+
+FINDING: F-09
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > protected legacy reader and validation state. Scope > protected private reads and valid sends. Acceptance Criteria > AC-03 and AC-05. Tasks > T98, T103 and T95. Workstream README > Read the live Mac workstream.
+EVIDENCE: The owner summary presents protected private reads and sends as available at `docs/specs/workstream-gui.md:69-81`. Its closing list of pending proof at lines 114-125 omits the installed legacy route. The reviewed launcher accepts only `hub`, `help` and `--help` through `exec` (`launch.sh:249-261`), and the guide explicitly describes protected `exec serve` as planned at `workstream/README.md:951-956`.
+PROPOSAL: Identify protected private reads and eligible sends as planned behavior in the summary, and name their installed verification among the remaining proofs.
 
 ## Sources
 
