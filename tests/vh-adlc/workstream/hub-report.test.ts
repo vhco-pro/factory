@@ -484,6 +484,7 @@ test.each([
   'Reply in "Worker": "".',
   'Reply in "Worker": "unfinished',
   'Reply in "Worker": unquoted',
+  "Reply in Worker queue: wait now.",
 ])("malformed declarations inside choice prose keep a readable choice: %s", (declaration) => {
   const result = decisionChoices([
     'A: First choice Reply in "Worker": "ship  it".',
@@ -502,17 +503,39 @@ test.each([
   expect(result.choices[1].reply).toBeUndefined();
 });
 
-test("ordinary reply instructions with a later colon leave exact declarations eligible", () => {
+test("ordinary reply prose keeps literal colons and later exact declarations", () => {
   const result = decisionChoices([
-    'A: Please reply in "Worker" when ready: include the check result. Reply in "Worker": "ship  it".',
+    'A: Please reply in "Worker" when ready. Reply in "Worker": "ship  it".',
     'B: Read this note: ‘Reply in "": "park"’. Reply in "Worker": "park  it".',
     'C: Review. Reply in "Worker": "review  it". Reply in "Worker": "review  it".',
+    'D: Please reply in the "Worker: queue" tomorrow. Reply in "Worker": "check  it".',
+    'E: Please reply in `Worker: queue` tomorrow Reply in "Worker": "read  it".',
+    'F: Please reply in “Worker: queue” when ready. Reply in "Worker": "see  it".',
+    'G: Please reply in the Worker chat tomorrow. Reply in "Worker": "ship  tomorrow".',
   ].join("\n"));
   expect(result).not.toHaveProperty("replyProblem");
   expect(result.choices).toMatchObject([
-    { detail: 'Please reply in "Worker" when ready: include the check result.', reply: "ship  it" },
+    { detail: 'Please reply in "Worker" when ready.', reply: "ship  it" },
     { reply: "park  it" }, { reply: "review  it" },
+    { detail: 'Please reply in the "Worker: queue" tomorrow.', reply: "check  it" },
+    { detail: 'Please reply in `Worker: queue` tomorrow', reply: "read  it" },
+    { detail: "Please reply in “Worker: queue” when ready.", reply: "see  it" },
+    { detail: "Please reply in the Worker chat tomorrow.", reply: "ship  tomorrow" },
   ]);
+});
+
+test("a malformed declaration leaves a separate exact reply on the same line readable", () => {
+  const result = decisionChoices([
+    'A: Ship Reply in Worker queue: wait now. Reply in "Worker": "ship  it".',
+    'B: Park Reply in "Worker": "park  it".',
+  ].join("\n"));
+  expect(result).toMatchObject({
+    replyProblem: "malformed",
+    choices: [
+      { label: "A", detail: "Ship", reply: "ship  it" },
+      { label: "B", detail: "Park", reply: "park  it" },
+    ],
+  });
 });
 
 test("Markdown keeps an answer channel local to its choice and preserves choice authorization", () => {
