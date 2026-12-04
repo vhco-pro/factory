@@ -153,6 +153,51 @@ test("publish resamples both clocks before commit and leaves no receipt for a re
   });
 });
 
+test("the final publication sample decides the cutoff before the report and receipt commit together", () => {
+  for (const cutOffBeforeFinalSample of [true, false]) fixture(({ hub, activate, issue, clock, afterNextSample, path }) => {
+    const grant = activate(1_000);
+    const first = issue(grant, "before-cutoff", start, "Prior question");
+    const earlierReceipt = hub.publish(admin, JSON.stringify(first));
+    const previous = hub.view(browser);
+    const link = { ...grant, revision: previous.revision, questionId: "cookie" };
+    const pairing = hub.pair(admin, "set", { ...link, expectedPairingId: null, requestId: "first-pair",
+      pairingProtocol: 2, url: "https://claude.ai/code/session_fixture" });
+    const next = issue(grant, "at-cutoff", start, "New question");
+    const db = new Database(path, { readonly: true });
+    try {
+      const readPairings = () => db.query("SELECT * FROM pairings ORDER BY question_id").all();
+      const priorPairings = readPairings();
+      expect(priorPairings).toHaveLength(1);
+      clock.wallMs += 999;
+      clock.continuousMs += 999;
+      expect(hub.view(browser)).toMatchObject({ state: "fresh", remainingMs: 1,
+        pairings: [{ questionId: "cookie", pairingId: pairing.pairingId }] });
+      expect(hub.receipt(admin, next)).toBeNull();
+      const cutoff = () => { clock.wallMs++; clock.continuousMs++; };
+      if (cutOffBeforeFinalSample) {
+        afterNextSample(cutoff);
+        fault(() => hub.publish(admin, JSON.stringify(next)), 422, "expired_report", "observedAt");
+        expect(hub.receipt(admin, next)).toBeNull();
+        expect(hub.view(browser)).toMatchObject({ state: "stale", revision: previous.revision, report: previous.report });
+        expect(readPairings()).toEqual(priorPairings);
+      } else {
+        afterNextSample(() => afterNextSample(cutoff));
+        const receipt = hub.publish(admin, JSON.stringify(next));
+        expect(receipt).toEqual({ storeId: grant.storeId, grantId: grant.grantId, eventId: next.eventId,
+          revision: previous.revision + 1, committedAt: new Date(start + 999).toISOString() });
+        expect(hub.receipt(admin, next)).toEqual(receipt);
+        expect(hub.view(browser)).toMatchObject({ state: "stale", revision: receipt.revision,
+          report: JSON.parse(next.prepared).report, remainingMs: 0, pairings: [] });
+        expect(readPairings()).toEqual([]);
+        expect(hub.publish(admin, JSON.stringify(next))).toEqual(receipt);
+        expect(hub.view(browser).revision).toBe(receipt.revision);
+      }
+      expect(hub.redirect(browser, { ...link, pairingId: pairing.pairingId })).toBeNull();
+      expect(hub.receipt(admin, first)).toEqual(earlierReceipt);
+    } finally { db.close(); }
+  });
+});
+
 test("wrong-store requests leave an active store byte-for-byte unchanged", () => fixture(({ hub, activate, issue, path, clock }) => {
   const grant = activate();
   const request = issue(grant, "event");
