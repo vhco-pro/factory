@@ -2389,7 +2389,7 @@ test.each([
 
 const fenceCases = [
   ["backtick text suffix", "```text", ["```still-inside-the-fence"], "```"],
-  ["tilde text suffix", "~~~text", ["~~~ still inside"], "~~~ \t"],
+  ["tilde text suffix", "~~~text `info`", ["~~~ still inside"], "~~~ \t"],
   ["shorter and different markers", "````text", ["```", "~~~~~"], "````` \t"],
 ] as const;
 
@@ -2430,6 +2430,40 @@ test("choice parsing ignores malformed reply examples inside a fence before an e
     'A: Real choice. Reply in "Worker": "keep  now".',
   ].join("\n"));
   expect(result).toEqual({ context: "", choices: [{ label: "A", detail: "Real choice.", replyChannel: "Worker", reply: "keep  now" }] });
+});
+
+test.each(["## Sub-sessions\n", "## Reports\n", "- **Which next step?"])(
+  "standalone inline code does not consume workstream content before %s", (marker) => {
+    const repository = "https://github.com/example/work";
+    const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status",
+      "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+    const source = markdown.replace("| #239 Worker | codex exec | done | inspect history |",
+      "| #239 Worker | codex exec | done, archived | inspect history |");
+    expect(source).toContain(marker);
+    const inline = '```Reply in "": "an example"```';
+    const body = source.replace(marker, inline + "\n" + marker);
+    const control = prepared(source, ["--markdown", ...args]);
+    const standard = prepared(body, ["--markdown", ...args]);
+    const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+    for (const report of [standard, observed]) {
+      expect(report.sessions).toEqual(control.sessions);
+      expect(report.deliveries).toEqual(control.deliveries);
+      expect(report.references).toEqual(control.references);
+      expect(report.questions.map(({ title, options }: { title: string; options: unknown[] }) => ({ title, options })))
+        .toEqual(control.questions.map(({ title, options }: { title: string; options: unknown[] }) => ({ title, options })));
+    }
+    const legacy = readMarkdownLedgerView({ title: "Mac workstream", body, updatedAt: observedAt }, "mac", ledgerUrl);
+    expect(legacy.replyProblems).toEqual({});
+    expect(legacy.snapshot.asks?.map(({ title }) => title))
+      .toEqual(control.questions.map(({ title }: { title: string }) => title));
+  },
+);
+
+test("standalone inline code cannot consume the next exact reply in a choice block", () => {
+  const parsed = decisionChoices(['```Reply in "": "an example"```',
+    'A: Real choice. Reply in "Worker": "keep  now".'].join("\n"));
+  expect(parsed.replyProblem).toBeUndefined();
+  expect(parsed.choices).toEqual([{ label: "A", detail: "Real choice.", replyChannel: "Worker", reply: "keep  now" }]);
 });
 
 test("links inside code and negated draft creation do not establish forge facts", () => {

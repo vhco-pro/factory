@@ -13,7 +13,9 @@ export async function verifyLegacyConfirmation(browser, viewport) {
   const guidance = "Check the active conversation in Claude before replying.";
   const fence = "\x60\x60\x60";
   const blockedTitle = "Choose an action with an invalid reply.";
-  const body = `## Sub-sessions
+  const body = `${fence}This is an inline code span${fence}
+
+## Sub-sessions
 | Feature | State | Next step |
 | --- | --- | --- |
 | #42 Worker | active | Read the report |
@@ -34,7 +36,7 @@ export async function verifyLegacyConfirmation(browser, viewport) {
     **Reply in "${navigationLabel}":** "check the notes".
 - **${blockedTitle}**
   A: Ship it. Reply in "${label}": "ship  it".
-  B: Wait. **Reply in Worker queue:** wait now.
+  B: Wait. Reply in Worker queue: wait now.
 `;
   const unexpected = [];
   const readLedger = async () => ({ body, title: "Legacy confirmation fixture", updatedAt: "2026-11-28T22:00:00.000Z" });
