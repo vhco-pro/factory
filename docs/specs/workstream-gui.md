@@ -1625,6 +1625,7 @@ None.
 | 2026-12-04 | R-94 | spec | `908153077856abac20f451b1043e80c20eef210d` | gpt-6.2-sol | procedural | 2 blocking, 7 should-fix, 1 nit |
 | 2026-12-04 | R-95 | spec | `b70e766133320ed731e2d54d816dc685e8246ab8` | gpt-6.2-sol | procedural | 3 blocking, 3 should-fix, 0 nit |
 | 2026-12-04 | R-96 | spec | `2e7d971f114d8c52ade41ee414623b5baf295ff7` | gpt-6.2-sol | procedural | 3 blocking, 6 should-fix, 0 nit |
+| 2026-12-04 | R-97 | spec | `2461bdcfc72a60e187d5a9f475f07252087d3cdb` | gpt-6.2-sol | procedural | 3 blocking, 5 should-fix, 0 nit |
 
 ### R-1
 
@@ -8562,6 +8563,64 @@ SEVERITY: should-fix
 WHERE: Context > Background, Design > Preparation and publishing > inferred GitHub states and delivery corrections, Acceptance Criteria > AC-01 and AC-09, Test Plan > AC-01 and AC-09 and Focused dashboard regressions, Tasks > T74 through T89 and T92.
 EVIDENCE: The harm statement records one delayed decision and gives no measured frequency or duration. The unchecked work still extends free-text interpretation after a long series of fixes to qualifiers, evidence and correction wording. The current design already has a typed path for checked states and preserves the original ledger text when a fact cannot be inferred. The focused report suite at this target ran 334 cases, while the milestone still awaits both real native handoffs. [Mac dashboard milestone](https://github.com/michielvha/vh-adlc/issues/259)
 PROPOSAL: Keep the existing recognized history and recorded text, and consider requiring explicitly recorded facts for new status and delivery forms. Ask the owner whether broader inference is worth maintaining for this pilot.
+
+### R-97
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Scope > local verification, Test Plan > AC-05 and installed dashboard verification, Tasks > T95, workstream README > Verify both exact catalog installs > cleanup.
+EVIDENCE: `plugins/vh-adlc/scripts/workstream/README.md:494-507` says to verify the recorded UID, device and inode before cleanup. The command compares neither device nor inode. Its `test -d ... && test ! -L ... && test -O ...` guard also falls through under `set -e` when an early test fails. A scratch check in Bash and Zsh reached the cleanup body for both a regular file and a symlink. The subsequent `rm -r` can remove an unrelated entry at the recorded path.
+PROPOSAL: Make every type and identity check an explicit exit condition before chmod or removal. Test cleanup with the original directory and with a replacement file, symlink and directory at the same path.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: blocking
+WHERE: Scope > exact protected verification snapshot, Test Plan > AC-01 and fixed-commit visual evidence, Tasks > T104, T105 and T95, workstream README > Verify the installed private dashboard and Capture the candidate and a compatible base.
+EVIDENCE: The guide's revision following R-96 F-02 allows importing an exact candidate from a bundle at `plugins/vh-adlc/scripts/workstream/README.md:354-361`. The new visual command requires `origin/main` at line 538 before it captures either side. A clean detached checkout cloned from a candidate-only bundle met the documented checkout conditions and failed with `fatal: Not a valid object name origin/main`.
+PROPOSAL: Require the verification setup to import and validate the comparison base as well as the candidate. Exercise the visual command from the documented bundle path and verify that it reaches the head capture even when the base lacks the private dashboard.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: blocking
+WHERE: Design > Runtime, trust and installation > exact commit installation and verification provenance, Test Plan > AC-05 and installed dashboard verification, Tasks > T17, T98 and T95, workstream README > Install from a selected marketplace commit, Verify both exact catalog installs and Capture the candidate and a compatible base.
+EVIDENCE: `plugins/vh-adlc/scripts/workstream/README.md:46-55,433-438,574-578` uses ordinary Git reads to extract launchers and the driver it will execute. In a scratch repository, `git show` at a full approved SHA returned the replacement object's bytes. The same read with replacement objects disabled returned the original bytes. The launcher's own Git reader disables replacements at `plugins/vh-adlc/scripts/workstream/launch.sh:116-119`, after the bootstrap launcher has already started. The aggregate snapshot also uses ordinary Git reads at `tests/vh-adlc/workstream/verify.ts:34-46`.
+PROPOSAL: Use replacement-disabled Git reads for bootstrap launchers, verification drivers and package snapshots. Verify the extracted executable inputs against the selected commit before running them, and include a replacement-ref refusal or exact-byte control in the provenance proof.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Frontmatter > status description, Context > Owner summary > legacy sends and upgrade, Scope > older ledger reader, Design > Preparation and publishing > duplicate-attempt reservations, Acceptance Criteria > AC-03, Test Plan > AC-03 and AC-05, Tasks > T99, T90, T103 and T98, workstream README > Open a chat or send a reply.
+EVIDENCE: `plugins/vh-adlc/scripts/workstream/replies.ts:61-81` shows that a preceding reservation is an empty file named by a hash of the ledger URL, destination and old question ID. The draft at `docs/specs/workstream-gui.md:733-760` says to use the owner's verified prior decision and outcome when available. It gives no way to supply that evidence or identify an applicable opaque marker after the old question ID is gone. The upgrade proof keeps the old ID for the opaque-marker check and changes IDs only after the new sender has recorded its own state.
+PROPOSAL: Define how the protected sender establishes prior decision and outcome for old markers. If it cannot establish them, keep the affected destination navigation-only. Rehearse an upgrade with an old opaque marker and an already changed question ID, and check a known-clear scope separately.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan > AC-01 and fixed-commit visual evidence, Tasks > T104, T105 and T95, workstream README > Capture the candidate and a compatible base.
+EVIDENCE: The guide's new fixed-input procedure at `plugins/vh-adlc/scripts/workstream/README.md:439-450,548-583` supplies one active session and one choice without a reply, channel or authorization. The seed contains no history, archived session or question with multiple channels. Both visual runs can finish without showing those changed states. The procedure also puts the comparison under `$qa/visual.*`, while `docs/specs/workstream-gui.md:1226-1229` calls for the images and an index under `$qa/captures/<candidate-sha>` by catalog.
+PROPOSAL: Give the comparison a fixed fixture that exercises the changed states, with the same bytes and clock inputs for each comparable pair. Put the captures and their index where the Test Plan says to find them.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Frontmatter > goal, Context > Owner summary and Product feature list, Scope > native links, Design > Dashboard and native links > glossary and provider actions, Acceptance Criteria > AC-03, Test Plan > AC-03, Tasks > T100 and T106, workstream README > Private Mac dashboard, Pair a question and Open a seeded private dashboard.
+EVIDENCE: The guide's response to R-96 F-01 documents the provider distinction at `plugins/vh-adlc/scripts/workstream/README.md:299-327,668-677`. Its opening instructions at lines 5-7 still direct the owner to answer in Claude through **Open chat**. The glossary at `docs/specs/workstream-gui.md:990-991` reserves that label for exact Codex navigation, and Claude can follow a different active conversation after a terminal switch. [Claude Remote Control](https://code.claude.com/docs/en/remote-control#what-connected-devices-see)
+PROPOSAL: Name both actions and the conversation check in the private dashboard overview. Keep the older reader's **Open chat** instruction in its own section.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Frontmatter > covers, Acceptance Criteria > AC-04 and AC-08, Test Plan > legacy ledger verification, Tasks > T5 and T7, workstream README > Local verification.
+EVIDENCE: `docs/specs/workstream-gui.md:7-17` covers the prototype's three fixture files but omits `ledger.test.mjs`, `ledger.mjs` and `index.html`. The documented test at `plugins/vh-adlc/scripts/workstream/README.md:836-841` uses all three. I ran it against the export and observed the replay, history and snapshot checks execute. A change to those omitted paths can alter the documented regression proof without matching `covers`.
+PROPOSAL: Cover the prototype suite and the files it reads, or name an equivalent covered regression in the verification guide.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Test Plan > AC-01, AC-02, AC-05 and AC-09 and Focused dashboard regressions, Tasks > T6, T20, T91, T92 and T99.
+EVIDENCE: The revised task list adds failing checks for several earlier findings, but T91 first specifies the distinct CLI outcomes for final authorization failures in the same task as the production changes. T92 does the same for queue summary selection and Source-state binding. T6 and T20 cover earlier opt-in behavior, and T99 names delivery grammar and legacy sends at `docs/specs/workstream-gui.md:1473-1485`. The pinned `conventions/feature-documents.md:135-147` requires the failing check first.
+PROPOSAL: Put the uncovered authorization and rendered-queue regressions in test-only tasks before their implementation, or point to earlier failing checks that reach those exact cases.
 
 ## Sources
 
