@@ -20,7 +20,9 @@ states are labelled as unrecorded.
 
 ### Install from a selected marketplace commit
 
-Run the hub, publisher, and browser in your trusted Mac account. Run checkout
+For ordinary use, run the installed hub, publisher and browser in your
+trusted Mac account. The verification procedure below uses a separate
+disposable account and synthetic reports. Run checkout
 processes in a different, non-admin account while the trusted installation,
 state, keys, or sockets exist. The launcher checks its input paths and the
 owner-only dashboard settings. Make a standalone clone of the upstream
@@ -221,9 +223,16 @@ An interruption before the final path appears leaves it available for retry.
 If it already exists after an interruption, compare its checksum with the
 selected bundle before publishing. The copy command never replaces it.
 
+Use the active grant for routine publication. Check it with
+`hub status --workspace local --workstream mac`. If status shows
+`grantId: null`, run `hub activate --workspace local --workstream mac`
+and confirm the grant. Activate again only to deliberately replace it.
+A confirmed replacement retires existing chat links and outstanding
+publication attempts immediately. Keep publication on the current grant
+to retain those links if you cancel at preview.
+
 ```sh
 "$dashboard" exec hub copy --config "$prepare_record" --bundle "$bundle" --to "$private_report" --sha256 "$bundle_sha256"
-"$dashboard" exec hub activate --workspace local --workstream mac
 "$dashboard" exec hub publish --workspace local --workstream mac < "$private_report"
 ```
 
@@ -299,10 +308,21 @@ the current pairing. Status carries no receipt for the earlier request.
 
 ### Verify the installed private dashboard
 
-On the Mac, use the local private dashboard fixture. The verifier seeds
-synthetic sessions, a delivery, choices and disposable pairings. A trusted
-HTTPS read of the Fresh report and populated queue verifies readiness.
-Create the temporary dependency and capture directory outside the checkout.
+Run the verifier and both catalog rehearsals in a disposable non-admin
+macOS account with no access to the production owner's credentials, trust
+settings, dashboard state, keys or socket. Use a standalone protected clone
+inside the verification account's real home. Bring in the independently
+verified full candidate Git commit using an approved clone or bundle.
+Check out that exact commit detached and verify the checkout is clean before
+running its driver. Keep the clone and dependencies under this account's
+control and inaccessible to the workstream harness.
+
+The fixture seeds synthetic sessions, a delivery, choices and disposable
+pairings. A trusted HTTPS read of the Fresh report and populated queue
+verifies readiness. Set `runtime` to the verified physical Bun path for
+this account. Set `candidate` to the selected full SHA, confirm
+`git rev-parse --verify HEAD` prints it, and create the temporary dependency
+and capture directory outside the checkout.
 
 ```sh
 qa=$(mktemp -d "${TMPDIR:-/private/tmp}/vh-workstream-qa.XXXXXX")
@@ -312,8 +332,7 @@ export WORKSTREAM_VERIFY_TYPES="$qa/node_modules/@types"
 export WORKSTREAM_VERIFY_BUN_DECLARATION="$qa/node_modules/bun-types/index.d.ts"
 export PLAYWRIGHT_BROWSERS_PATH="$qa/browsers"
 node "$qa/node_modules/playwright-core/cli.js" install --no-shell chromium firefox
-candidate=$(git rev-parse --verify HEAD)
-bun tests/vh-adlc/workstream/verify.ts "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
+"$runtime" tests/vh-adlc/workstream/verify.ts "$qa/node_modules/playwright-core/index.mjs" "$qa/captures/$candidate"
 ```
 
 The aggregate verifier snapshots the checked-in candidate through both
@@ -328,23 +347,33 @@ full Playwright build so the fixture can load its profile trust store. The verif
 that no fixture connects to a real Claude session. Review the populated,
 empty, stale, recovered, and restarted captures in both browser sizes.
 Use 320 × 568 and 844 × 390 to check long choices, reply text and available
-actions in both engines. Check keyboard reachability and horizontal clipping.
+actions in both engines. Review the rendered desktop and phone states using
+the [pinned review procedure](https://github.com/vercel-labs/agent-skills/blob/1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62/skills/web-design-guidelines/SKILL.md)
+and [selected interface rules](https://github.com/vercel-labs/web-interface-guidelines/blob/434b7f91364665f2f733b310ec54809bf8f37937/command.md).
+Record the candidate, browser, viewport and findings. Verify keyboard and
+touch access, visible focus, semantic controls and accessible names,
+contrast, overflow, empty states and reduced motion where applicable.
 
 #### Verify both exact catalog installs
 
-Run from the clean candidate checkout with the dependencies above. Set
-`runtime` to the verified physical Bun path from installation. Save the
-current synthetic fixture result separately. Use these commands for the
-genuine Git commit and keep the catalog outputs separate.
+Stay in the same disposable verification account and protected exact-candidate
+checkout. Use the same verified `runtime` and dependencies. Keep the synthetic
+aggregate result separate. This rehearsal extracts its browser driver from
+the genuine Git commit and records each catalog separately.
 
 ```sh
 (
   set -eu
   umask 077
   run=$(mktemp -d "$HOME/.vh-workstream-catalog.XXXXXX")
+  printf '%s\n' "Disposable installation root: $run"
+  /usr/bin/stat -f 'UID=%u device=%d inode=%i' "$run"
   git clone --no-local --no-checkout "$PWD" "$run/marketplace"
   chmod 700 "$run/marketplace"
   git -C "$run/marketplace" cat-file -e "$candidate^{commit}"
+  mkdir -m 700 "$run/driver"
+  git -C "$run/marketplace" archive "$candidate" tests/vh-adlc/workstream > "$run/driver.tar"
+  /usr/bin/tar -xf "$run/driver.tar" -C "$run/driver"
   package=plugins/vh-adlc/scripts/workstream
   git -C "$run/marketplace" show "$candidate:$package/launch.sh" > "$run/launcher.sh"
   "$runtime" -e '
@@ -371,18 +400,37 @@ genuine Git commit and keep the catalog outputs separate.
     selected="$root/versions/$candidate/scripts/workstream"
     "$runtime" build "$selected/cli.ts" --target=bun --outfile "$captures/cli-bundle.js"
     "$runtime" build "$selected/dashboard.ts" --target=browser --outfile "$captures/dashboard-bundle.js"
-    WORKSTREAM_INSTALLED_SCRIPTS="$selected" "$runtime" tests/vh-adlc/workstream/browser-smoke.mjs \
+    WORKSTREAM_INSTALLED_SCRIPTS="$selected" "$runtime" "$run/driver/tests/vh-adlc/workstream/browser-smoke.mjs" \
       "$qa/node_modules/playwright-core/index.mjs" "$captures" --hub
   done
-  printf '%s\n' "Disposable installation root: $run"
 )
 ```
 
 Keep the output digest, genuine source SHA and capture paths for each catalog.
 The browser fixture signs in over trusted HTTPS using a disposable profile.
-After it exits, remove only the printed disposable installation root when
-the captures are retained. The candidate code is loaded from the sealed
-install. The browser test driver comes from the candidate checkout.
+The candidate code is loaded from the sealed install. The browser driver
+comes from the protected archive of the same commit.
+
+After success or failure, stop the fixture processes and retain the captures
+outside the installation root. Set `run` to the exact path printed when the
+root was created. Verify its current UID, device and inode match the recorded
+values. Restore owner write permission on physical directories in that
+disposable root, then remove that root.
+
+```sh
+(
+  set -eu
+  case "$run" in "$HOME"/.vh-workstream-catalog.*) ;; *) exit 2 ;; esac
+  test "$(/usr/bin/dirname "$run")" = "$HOME"
+  test -d "$run" && test ! -L "$run" && test -O "$run"
+  /usr/bin/find -P "$run" -type d -exec /bin/chmod u+wx {} +
+  /bin/rm -r -- "$run"
+)
+```
+
+The browser driver normally stops its hub and removes its owned profile when
+it exits. If force-termination leaves a browser fixture behind, discard the
+disposable verification environment after retaining captures.
 
 For the before captures, resolve `git merge-base "$candidate" origin/main`
 and check out that exact commit in a separate disposable source. If that
@@ -533,15 +581,22 @@ The private dashboard's reviewed behavior is described in the
 [workstream spec](../../../../docs/specs/workstream-gui.md). For the older
 ledger reader, **Send reply** requires exact, distinct reply text and the
 same recorded destination for every reply in the question. A valid managed
-structured snapshot takes precedence over Markdown prose. For a structured
+structured snapshot takes precedence over Markdown prose. If a reader has
+already used that snapshot and it disappears, the retained view becomes
+stale and sending is disabled. Start a fresh reader with Markdown fallback
+enabled only after the managed section is absent. A present invalid managed
+snapshot prevents fallback. For a structured
 question using the generic `Orchestrator chat` label, explicitly supply
 `--chat-label 'Orchestrator chat'` and the verified cloud URL with
 `--claude-chat`. The question-wide Markdown check blocks sending when any
 declared reply is malformed or a choice has multiple distinct replies. When the
 question cannot send, use **Open chat** or its recorded answer channel.
-If **Send reply** is available, review the chat and exact text before choosing
-**Send now**. The dashboard checks the current ledger again before sending
-through the Claude Code CLI. A queue receipt means Claude accepted the message.
+If **Send reply** is available, review the question, choice, exact text
+and destination before choosing **Send now**. The dashboard checks that
+confirmation against a fresh ledger read before sending through Claude Code.
+If the format, choice or destination has changed, refresh and confirm
+the current reply. A reader configured only with `--chat-link` opens chats
+and has no send endpoint. A queue receipt means Claude accepted the message.
 Subsequent approvals and work happen in that chat. [Claude Code CLI follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli)
 
 If the ledger changed, refresh the dashboard and review the current choice. If
