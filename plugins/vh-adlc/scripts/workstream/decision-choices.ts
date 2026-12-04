@@ -44,6 +44,13 @@ const replyField = new RegExp(replyPrefix.source + `(?:"(${doubleQuotedText.sour
 const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/gi;
 const recommendationMark = /(?:\*\*)?\bRecommendation(?:\*\*)?:(?:\*\*)?/gi;
 const metadataHeading = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?(?:Authorization|Recommendation|Target|Revision)(?:\*\*)?:/gi;
+const replyPunctuation = new RegExp([
+  literalSpan.source,
+  /!?\[[^\]\r\n]+\]\((?:<[^>\r\n]+>|[^\s)]+)(?:[ \t]+"[^"\r\n]*")?\)/.source,
+  /\b[a-z][a-z0-9+.-]*:\/\/[^\s<>()"]*[^\s<>().!?;,:"]/.source,
+  /\b(?:\d{4}-\d{2}-\d{2}T)?\d+(?::\d+)+(?:am|pm)?\b/.source,
+  /(?<mark>:|[.!?;](?=[ \t]|$))/.source,
+].join("|"), "giu");
 
 function alternatives(text: string) {
   const items: string[] = [];
@@ -86,7 +93,7 @@ function malformedDestination(tail: string) {
   const operand = destinationOperand.exec(tail);
   const remainder = operand ? tail.slice(operand[0].length).trimStart().replace(/^\*\*[ \t]*/, "") : tail;
   // A colon in a later sentence belongs to prose, even on the same line.
-  const firstMark = fieldsOutsideLiterals(remainder, /:|[.!?;](?=[ \t]|$)/g)[0]?.[0];
+  const firstMark = [...remainder.matchAll(replyPunctuation)].find((match) => match.groups?.mark)?.groups?.mark;
   const reserved = firstMark === ":" || /^["“\x60]/.test(remainder);
   if (!operand) {
     return { reserved };
