@@ -13,6 +13,7 @@ const replyPrefix = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”
 const replySuffix = /(?:\*\*)?\.?(?=[\s,;!?]|$)/;
 const codeReply = /(?<delimiter>\x60+)(?!\x60)(?<code>(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))+?)(?<!\x60)\k<delimiter>(?!\x60)/;
 const replyHeading = /(?:\*\*)?\bReply(?:[ \t]+in\b(?=[ \t]|$)|(?=(?:\*\*)?:))/gim;
+const boldDestinationLabel = /^[^*]+(?::\*\*|\*\*[ \t]*:)/;
 const destinationOperand = /^(?:"([^"\r\n]*)"|“([^”\r\n]*)”|\x60([^\x60\r\n]*)\x60)/;
 const replyField = new RegExp(replyPrefix.source + `(?:"(${doubleQuotedText.source})"|“([^”\r\n]+)”|${codeReply.source})` + replySuffix.source, "gi");
 const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/gi;
@@ -88,8 +89,9 @@ export function ledgerReplyFields(detail: string): ReplyDeclaration[] {
     const lineBreak = detail.indexOf("\n", index);
     const end = lineBreak < 0 ? detail.length : lineBreak;
     const tail = detail.slice(index + heading[0].length, end).trim();
+    const explicitLabel = detail.startsWith("**", index) && boldDestinationLabel.test(tail);
     const { reserved, channel } = malformedDestination(tail);
-    if (reserved) fields.push({ index, end, ...(channel ? { channel } : {}) });
+    if (explicitLabel || reserved) fields.push({ index, end, ...(channel ? { channel } : {}) });
   }
   return fields;
 }
