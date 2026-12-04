@@ -394,8 +394,10 @@ The fixture seeds synthetic sessions, a delivery, choices and disposable
 pairings. A trusted HTTPS read of the Fresh report and populated queue
 verifies readiness. Set `runtime` to the verified physical Bun executable
 and `node_runtime` to the absolute physical Node executable from the
-approved installation in this account. Verify Node before browser setup
-and carry its exact path into the aggregate. Set `candidate` to the selected full SHA, confirm
+approved installation in this account. Set `node_sha256` to the verified
+artifact digest and `npm_cli` to the absolute npm CLI path from that
+installation. Verify Node before browser setup and carry its exact path
+into the aggregate. Set `candidate` to the selected full SHA, confirm
 `dashboard_git rev-parse --verify HEAD` prints it.
 Confirm `dashboard_git cat-file -t "$base"` prints
 `commit` and `dashboard_git merge-base --is-ancestor "$base" "$candidate"`
@@ -407,10 +409,19 @@ qa=$(mktemp -d "$HOME/.vh-workstream-qa.XXXXXX")
 printf '%s\n' "Disposable dependency root: $qa"
 /usr/bin/stat -f '%u:%d:%i' "$qa"
 case "$node_runtime" in /*) ;; *) exit 2 ;; esac
-test -x "$node_runtime" && test ! -L "$node_runtime" || exit 2
+test -f "$node_runtime" && test -x "$node_runtime" && test ! -L "$node_runtime" || exit 2
+node_dir=${node_runtime%/*}
+test "$(cd -P -- "$node_dir" && pwd -P)" = "$node_dir" || exit 2
+actual_node_sha=$(/usr/bin/shasum -a 256 "$node_runtime") || exit 2
+test "${actual_node_sha%% *}" = "$node_sha256" || exit 2
 /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C "$node_runtime" --version || exit 2
 export WORKSTREAM_VERIFY_NODE="$node_runtime"
-PATH="${node_runtime%/*}:/usr/bin:/bin" npm --prefix "$qa" install --save-exact typescript@7.0.2 @types/node@26.6.11 bun-types@1.4.5 playwright-core@1.65.1
+fixture_npm() (
+  cd "$qa" || exit 2
+  /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C \
+    "$node_runtime" "$npm_cli" --userconfig /dev/null --globalconfig /dev/null --prefix "$qa" "$@"
+)
+fixture_npm install --save-exact typescript@7.0.2 @types/node@26.6.11 bun-types@1.4.5 playwright-core@1.65.1
 unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX WORKSTREAM_FIXTURE_CA_DIR
 export WORKSTREAM_VERIFY_TSC="$qa/node_modules/typescript/bin/tsc"
 export WORKSTREAM_VERIFY_TYPES="$qa/node_modules/@types"
@@ -486,7 +497,7 @@ physical Node executable runs the TypeScript compiler and browser driver
 syntax checks. Save both
 generated files, `package.json` and `package-lock.json`, with the verification
 record. To repeat in a fresh dependency directory, copy both files there and
-run `npm --prefix "$qa" ci` before installing the pinned browser builds. Record the Bun
+run `fixture_npm ci` before installing the pinned browser builds. Record the Bun
 and TypeScript versions, candidate source commit and synthetic marketplace
 commit separately.
 The harness stops its hubs and browsers, removes their disposable roots

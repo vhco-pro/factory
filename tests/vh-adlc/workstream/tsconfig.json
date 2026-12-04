@@ -1,0 +1,8 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.browser.json" },
+    { "path": "./tsconfig.runtime.json" },
+    { "path": "./tsconfig.tests.json" }
+  ]
+}

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bunChild } from "./fixtures/runtime";
 
 const cli = fileURLToPath(new URL("../../../plugins/vh-adlc/scripts/workstream/cli.ts", import.meta.url));
 const report = {
@@ -22,7 +23,7 @@ function fixture() {
   const save = (changes: Partial<typeof settings> = {}) =>
     writeFileSync(config, JSON.stringify({ ...settings, ...changes }), { mode: 0o600 });
   save();
-  const run = (args: string[], input: unknown = "") => Bun.spawnSync([process.execPath, cli, "hub", ...args], {
+  const run = (args: string[], input: unknown = "") => Bun.spawnSync(bunChild(cli, "hub", ...args), {
     stdin: new Blob([typeof input === "string" ? input : JSON.stringify(input)]),
     stdout: "pipe", stderr: "pipe",
   });
@@ -344,7 +345,7 @@ macTest("a full exchange preserves completed bundles and removes only its own in
         },
       }));
     `, { mode: 0o600 });
-    const result = Bun.spawnSync([process.execPath, "--preload", fault, cli, "hub", ...args], {
+    const result = Bun.spawnSync(bunChild("--preload", fault, cli, "hub", ...args), {
       stdin: new Blob([JSON.stringify(report)]), stdout: "pipe", stderr: "pipe",
     });
     expect(result.exitCode, result.stderr.toString()).toBe(2);
@@ -380,7 +381,7 @@ macTest("an interrupted owner copy leaves the final path free for the same selec
       }));
     `, { mode: 0o600 });
     const args = ["copy", "--config", f.config, "--bundle", bundle, "--to", destination];
-    const interrupted = Bun.spawnSync([process.execPath, "--preload", fault, cli, "hub", ...args], {
+    const interrupted = Bun.spawnSync(bunChild("--preload", fault, cli, "hub", ...args), {
       stdout: "pipe", stderr: "pipe",
     });
     expect(interrupted.signalCode).toBe("SIGKILL");

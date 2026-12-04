@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "nod
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { HubStore } from "../../../plugins/vh-adlc/scripts/workstream/hub-store";
+import { bunChild } from "./fixtures/runtime";
 
 const binding = { workspaceId: "local", workstreamId: "mac", source: "Mac" };
 const admin = { ...binding, role: "admin" } as const;
@@ -264,14 +265,14 @@ test("binding refusal allows SQLite recovery only in the selected store", () => 
     + "INSERT INTO fixture_padding SELECT zeroblob(4096) FROM n;");
   seed.close();
 
-  const interrupt = Bun.spawnSync([process.execPath, "-e", `
+  const interrupt = Bun.spawnSync(bunChild("-e", `
     import { Database } from "bun:sqlite";
     const db = new Database(Bun.argv[1]);
     db.exec("PRAGMA cache_size=2; PRAGMA cache_spill=ON; PRAGMA journal_mode=DELETE; PRAGMA synchronous=OFF; BEGIN IMMEDIATE; "
       + "UPDATE state SET value='uncommitted'; DELETE FROM pairing_receipts; DELETE FROM publication_receipts; "
       + "UPDATE fixture_padding SET data=randomblob(4096);");
     process.kill(process.pid, "SIGKILL");
-  `, f.path]);
+  `, f.path));
   expect(interrupt.signalCode).toBe("SIGKILL");
 
   const other = f.path + ".inactive";

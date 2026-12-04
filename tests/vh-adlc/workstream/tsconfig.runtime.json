@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "incremental": true
+  },
+  "include": ["../../../plugins/vh-adlc/scripts/workstream/*.ts"],
+  "exclude": ["../../../plugins/vh-adlc/scripts/workstream/dashboard.ts"]
+}

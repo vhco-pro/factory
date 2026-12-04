@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { userInfo } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Database } from "bun:sqlite";
+import { bunChild } from "./runtime.ts";
 
 export const binding = { workspaceId: "local", workstreamId: "mac", source: "Mac workstream" };
 export const repository = "https://github.com/example/dashboard-fixture";
@@ -76,7 +77,7 @@ export async function browserProfile(engine, fixture, executable) {
   } else {
     const libraryPath = dirname(executable);
     const script = fileURLToPath(new URL("./firefox-trust.mjs", import.meta.url));
-    const result = Bun.spawnSync([process.execPath, script, join(libraryPath, "libnss3.dylib"), profile, fixture.cert],
+    const result = Bun.spawnSync(bunChild(script, join(libraryPath, "libnss3.dylib"), profile, fixture.cert),
       { env: { ...process.env, DYLD_LIBRARY_PATH: libraryPath }, stdout: "pipe", stderr: "pipe" });
     if (result.exitCode) throw new Error(result.stderr.toString());
   }

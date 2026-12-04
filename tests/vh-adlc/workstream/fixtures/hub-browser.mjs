@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createConnection, createServer } from "node:net";
 import { once } from "node:events";
 import { binding, browserProfile, makeFixture, owner, publish, repository, scope, wrongCertificates } from "./private-hub.mjs";
+import { bunChild } from "./runtime.ts";
 
 function prepareMarkdown() {
   const markdown = `## Sub-sessions
@@ -32,9 +33,9 @@ function prepareMarkdown() {
 `;
   const scripts = process.env.WORKSTREAM_INSTALLED_SCRIPTS ?? join(import.meta.dir, "../../../../plugins/vh-adlc/scripts/workstream");
   const references = [{ kind: "pull-request", number: 163, state: "open" }, { kind: "pull-request", number: 313, state: "open" }];
-  const result = Bun.spawnSync([process.execPath, join(scripts, "cli.ts"), "hub", "prepare", "--markdown-observations",
+  const result = Bun.spawnSync(bunChild(join(scripts, "cli.ts"), "hub", "prepare", "--markdown-observations",
     "--workspace", binding.workspaceId, "--workstream", binding.workstreamId, "--source", binding.source,
-    "--ledger-url", repository + "/issues/179", "--observed-at", new Date().toISOString()],
+    "--ledger-url", repository + "/issues/179", "--observed-at", new Date().toISOString()),
   { stdin: new Blob([JSON.stringify({ repository, markdown, references })]), stdout: "pipe", stderr: "pipe" });
   assert.equal(result.exitCode, 0, result.stderr.toString());
   return JSON.parse(result.stdout.toString()).report;

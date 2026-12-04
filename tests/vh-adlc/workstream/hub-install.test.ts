@@ -3,6 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bunChild } from "./fixtures/runtime";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const launcher = join(repo, "plugins/vh-adlc/scripts/workstream/launch.sh");
@@ -118,8 +119,8 @@ macTest("both marketplaces select a complete exact revision and rollback retains
     expect(help).toContain("hub serve --workspace ID --workstream ID --source LABEL --store NAME");
     const cli = join(repo, "plugins/vh-adlc/scripts/workstream/cli.ts");
     for (const options of [[], ["--store", "../other"], ["--store", "old\n"]]) {
-      const refused = Bun.spawnSync([process.execPath, cli, "hub", "serve", "--workspace", "local",
-        "--workstream", "mac", "--source", "Fixture", ...options], { stdout: "pipe", stderr: "pipe" });
+      const refused = Bun.spawnSync(bunChild(cli, "hub", "serve", "--workspace", "local",
+        "--workstream", "mac", "--source", "Fixture", ...options), { stdout: "pipe", stderr: "pipe" });
       expect(refused.exitCode).not.toBe(0);
       expect(refused.stderr.toString()).toContain("Use --store with a dashboard store name");
     }

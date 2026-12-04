@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { prepareHubReport, ReportFieldError, validateSnapshot } from "../../../plugins/vh-adlc/scripts/workstream/ledger";
 import { decisionChoices } from "../../../plugins/vh-adlc/scripts/workstream/decision-choices";
 import { readMarkdownLedger } from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
+import { bunChild } from "./fixtures/runtime";
 
 const cli = fileURLToPath(new URL("../../../plugins/vh-adlc/scripts/workstream/cli.ts", import.meta.url));
 const ledgerUrl = "https://github.com/example/work/issues/179";
@@ -10,7 +11,7 @@ const observedAt = "2026-11-30T09:30:00.000Z";
 const context = { workspaceId: "local", workstreamId: "mac", source: "Mac status" };
 
 function run(input: unknown, args: string[] = []) {
-  return Bun.spawnSync([process.execPath, cli, "hub", "prepare", ...args], {
+  return Bun.spawnSync(bunChild(cli, "hub", "prepare", ...args), {
     stdin: new Blob([typeof input === "string" ? input : JSON.stringify(input)]),
     stdout: "pipe",
     stderr: "pipe",

@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 const [packageEntry, captures, mode] = Bun.argv.slice(2);
 if (!packageEntry || !captures) throw new Error("Pass a playwright-core entry point and capture directory");
+if (mode !== undefined && mode !== "--hub") throw new Error("Unsupported browser verification mode: " + mode);
 const { chromium, firefox } = await import(packageEntry);
 if (mode === "--hub") {
   const { hubBrowserJourney } = await import("./fixtures/hub-browser.mjs");

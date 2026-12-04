@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { bunChild } from "./fixtures/runtime";
 
 const publisher = fileURLToPath(new URL("../../../plugins/vh-adlc/scripts/workstream/hub-publisher.ts", import.meta.url));
 const cli = fileURLToPath(new URL("../../../plugins/vh-adlc/scripts/workstream/cli.ts", import.meta.url));
@@ -98,7 +99,7 @@ async function fixture(use: (f: {
     await use({ socket, requests, tty: async (command, args = [], answer = "yes", budgetMs = 5_000, input = prepared) => {
       const code = `import { runOwner } from ${JSON.stringify(publisher)};
         await runOwner(Bun.argv[1], Bun.argv.slice(2), { socket: ${JSON.stringify(socket)}, budgetMs: ${budgetMs} });`;
-      const child = Bun.spawn(["/usr/bin/python3", "-c", pty, process.execPath, "-e", code, command, ...scope, ...args], {
+      const child = Bun.spawn(["/usr/bin/python3", "-c", pty, ...bunChild("-e", code, command, ...scope, ...args)], {
         stdin: new Blob([JSON.stringify({ input: command === "publish" ? input : "", secret, answer })]),
         stdout: "pipe", stderr: "pipe",
       });
@@ -168,8 +169,8 @@ macTest("publish checks the source repository of both Markdown modes before prev
   const references = [{ kind: "pull-request", number: 12, state: "open" }];
   const reports = [["--markdown", markdown], ["--markdown-observations", JSON.stringify({ repository, markdown, references })]]
     .map(([mode, input]) => {
-      const result = Bun.spawnSync([process.execPath, cli, "hub", "prepare", mode, ...scope,
-        "--source", source.source, "--ledger-url", repository + "/issues/179", "--observed-at", observedAt],
+      const result = Bun.spawnSync(bunChild(cli, "hub", "prepare", mode, ...scope,
+        "--source", source.source, "--ledger-url", repository + "/issues/179", "--observed-at", observedAt),
       { stdin: new Blob([input]), stdout: "pipe", stderr: "pipe" });
       expect(result.exitCode, result.stderr.toString()).toBe(0);
       expect(JSON.parse(result.stdout.toString()).report).toMatchObject({
@@ -267,7 +268,7 @@ macTest("an incomplete success response leaves a pairing unconfirmed", async () 
 });
 
 macTest("owner CLI refuses redirected nonterminal execution before touching a hub", () => {
-  const run = Bun.spawnSync([process.execPath, cli, "hub", "publish", ...scope],
+  const run = Bun.spawnSync(bunChild(cli, "hub", "publish", ...scope),
     { stdin: new Blob([prepared]), stdout: "pipe", stderr: "pipe", detached: true });
   expect(run.exitCode).toBe(2);
   expect(JSON.parse(run.stdout.toString())).toMatchObject({ schemaVersion: 1, command: "publish",
