@@ -12,7 +12,7 @@ const second = publishLedger(first, batch).body;
 const readers: Awaited<ReturnType<typeof startReader>>[] = [];
 
 async function reader(readLedger: WorkstreamSource["readLedger"],
-    options: Pick<WorkstreamSource, "pollIntervalMs" | "ledgerUrl"> = {}) {
+    options: Pick<WorkstreamSource, "pollIntervalMs" | "ledgerUrl" | "replies"> = {}) {
   const running = await startReader({ workspaceId: "owner", workstreamId: "stackweaver-rehearsal", readLedger, ...options });
   readers.push(running);
   return {
@@ -107,6 +107,45 @@ test("GitHub polling returns the same read time to multiple clients inside the p
     snapshot: { sessions: [{ name: "Prepare checks" }] } });
   expect(await (await running.get()).json()).toEqual(first);
   expect(reads).toBe(1);
+});
+
+test("a malformed inline declaration blocks only its question from legacy sending", async () => {
+  const body = [
+    "## Sub-sessions",
+    "| Feature | State | Next step |",
+    "| --- | --- | --- |",
+    "| Worker | active | Read the report |",
+    "## Open decisions",
+    "- **Which release?**",
+    '  A: Ship Reply in "Worker": "ship  it".',
+    '  B: Deploy using the approved procedure Reply in "": "park".',
+    "- **Which check?**",
+    '  A: Review Reply in "Worker": "check  it".',
+  ].join("\n");
+  const sent: string[] = [];
+  const running = await reader(async () => ({ title: "Workstream", body, updatedAt: "2026-11-30T10:19:17Z" }), {
+    ledgerUrl: "https://github.com/example/project/issues/1",
+    replies: { label: "Worker", url: "https://claude.ai/code/session_worker",
+      queue: async (_id, reply) => { sent.push(reply); return "queued"; } },
+  });
+  const { snapshot, replyProblems } = await (await running.get()).json();
+  const [blocked, valid] = snapshot.asks;
+  expect(blocked.options).toMatchObject([
+    { reply: "ship  it" }, { label: "B", detail: "Deploy using the approved procedure" },
+  ]);
+  expect(replyProblems).toEqual({ [blocked.id]: "malformed" });
+  const submit = (askId: string) => running.get("/api/replies", {
+    method: "POST",
+    headers: { origin: running.server.url.origin, "content-type": "application/json" },
+    body: JSON.stringify({ askId, revision: snapshot.revision, option: 0 }),
+  });
+
+  const refused = await submit(blocked.id);
+  expect(refused.status).toBe(409);
+  expect(await refused.text()).toContain("malformed reply");
+  expect(sent).toEqual([]);
+  expect((await submit(valid.id)).status).toBe(202);
+  expect(sent).toEqual(["check  it"]);
 });
 
 test("the legacy Markdown sender requires a single recorded destination matching the chat", async () => {

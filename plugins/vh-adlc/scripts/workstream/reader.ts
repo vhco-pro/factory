@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { readSnapshotIfPresent, replyMatchesChat, type Snapshot } from "./ledger";
-import { readMarkdownLedger, type MarkdownLedger } from "./markdown-ledger";
+import { readMarkdownLedgerView, type MarkdownLedger } from "./markdown-ledger";
 import { claudeChatLink, type ChatLink, type ReplyDelivery } from "./replies";
 
 export type WorkstreamSource = {
@@ -19,6 +19,7 @@ export type DashboardView = {
   state: "current" | "stale" | "legacy" | "unavailable";
   snapshot: Snapshot | null;
   format?: "github-markdown";
+  replyProblems?: ReturnType<typeof readMarkdownLedgerView>["replyProblems"];
   replyTo?: ChatLink;
   chatLinks?: ChatLink[];
   lastReadAt: string | null;
@@ -87,7 +88,7 @@ export async function startReader(source: WorkstreamSource) {
   const password = randomBytes(18).toString("base64url");
   const auth = digest(Buffer.from(`${username}:${password}`).toString("base64"));
   // This cache belongs to the single configured workspace and workstream. The API checks both IDs before using it.
-  let last: Pick<DashboardView, "format" | "lastReadAt"> & { snapshot: Snapshot } | undefined;
+  let last: Pick<DashboardView, "format" | "lastReadAt" | "replyProblems"> & { snapshot: Snapshot } | undefined;
   let pending: Promise<DashboardView> | undefined;
   let cached: { view: DashboardView; nextReadAt: number } | undefined;
   const sourceDetails = {
@@ -102,8 +103,8 @@ export async function startReader(source: WorkstreamSource) {
       const ledger = await source.readLedger();
       const structured = readSnapshotIfPresent(typeof ledger === "string" ? ledger : ledger.body);
       const markdown = !structured && typeof ledger !== "string" && source.ledgerUrl
-        ? readMarkdownLedger(ledger, source.workstreamId, source.ledgerUrl) : null;
-      const snapshot = structured ?? markdown;
+        ? readMarkdownLedgerView(ledger, source.workstreamId, source.ledgerUrl) : null;
+      const snapshot = structured ?? markdown?.snapshot;
       const format = markdown ? "github-markdown" : undefined;
       const lastReadAt = new Date().toISOString();
       if (!snapshot) {
@@ -116,7 +117,8 @@ export async function startReader(source: WorkstreamSource) {
           (snapshot.revision === last.snapshot.revision && JSON.stringify(snapshot) !== JSON.stringify(last.snapshot)))) {
         throw new Error("The published revision moved backwards or changed in place");
       }
-      last = { snapshot, lastReadAt, ...(format ? { format } : {}) };
+      last = { snapshot, lastReadAt, ...(format ? { format } : {}),
+        ...(markdown && Object.keys(markdown.replyProblems).length ? { replyProblems: markdown.replyProblems } : {}) };
       return { state: "current", ...last, ...sourceDetails };
     } catch {
       if (last) return { state: "stale", ...last, ...sourceDetails };
@@ -150,6 +152,12 @@ export async function startReader(source: WorkstreamSource) {
       return response("The ledger changed or could not be checked. Refresh before sending.", "text/plain", 409);
     }
     const ask = snapshot.asks?.find(({ id, status }) => id === input.askId && (status === undefined || status === "open"));
+    const problem = ask && latest.replyProblems?.[ask.id];
+    if (problem) {
+      return response(problem === "ambiguous"
+        ? "This question has ambiguous replies. Check the original decision."
+        : "This question contains a malformed reply. Check the original decision.", "text/plain", 409);
+    }
     const reply = ask?.options[input.option]?.reply;
     if (!ask || !reply) return response("This choice has no exact reply in the current ledger.", "text/plain", 422);
     if (!replyMatchesChat(ask.channel, replies.label, latest.format === "github-markdown")) {

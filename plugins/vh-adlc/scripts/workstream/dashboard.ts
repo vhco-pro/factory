@@ -145,8 +145,10 @@ function renderAsks(asks: Question[], title = "Owner questions") {
       return `<article class="ask"><h4>${text(ask.title)}</h4><p>${stateLabel}</p><p>${text(ask.target)}</p></article>`;
     }
     const chat = view?.replyTo;
-    const canSend = chat && replyMatchesChat(ask.channel, chat.label, view?.format === "github-markdown");
-    const destination = canSend ? chat : view?.chatLinks?.find(({ label }) => replyMatchesChat(ask.channel, label, true));
+    const matchesChat = chat && replyMatchesChat(ask.channel, chat.label, view?.format === "github-markdown");
+    const problem = view?.replyProblems?.[ask.id];
+    const canSend = matchesChat && !problem;
+    const destination = matchesChat ? chat : view?.chatLinks?.find(({ label }) => replyMatchesChat(ask.channel, label, true));
     const openChat = destination?.url ? `<a class="ask-chat-link" href="${text(destination.url)}" target="_blank" rel="noreferrer"
       aria-label="Open chat: ${text(destination.label)}"><span>Open chat</span><span class="ask-chat-name">${text(destination.label)}</span></a>` : "";
     const source = ask.source?.startsWith("https://")
@@ -163,6 +165,9 @@ function renderAsks(asks: Question[], title = "Owner questions") {
       ${!destination && ask.channel ? `<p class="no-exact-reply">Reply in ${text(ask.channel)}</p>` : ""}
       ${!ask.channel && (chat || view?.chatLinks?.length)
         ? '<p class="no-exact-reply">Find the decision in native chat.</p>' : ""}
+      ${problem ? '<p class="no-exact-reply">' + (problem === "ambiguous"
+        ? "This question has ambiguous replies. Check the original decision."
+        : "This question contains a malformed reply. Check the original decision.") + '</p>' : ""}
       ${ask.recommendation ? `<p><strong>Ledger recommendation</strong> ${text(ask.recommendation)}</p>` : ""}
       ${ask.options.length ? `<ul class="ask-options">${ask.options.map((option, index) => `
         <li class="choice-row${option.recommended ? " recommended-option" : ""}">
@@ -359,7 +364,8 @@ function prepareReply(event: MouseEvent) {
   const ask = openQuestions(stream).find(({ id }) => id === button.dataset.ask);
   const option = Number(button.dataset.option);
   const choice = ask?.options[option];
-  if (!ask || !choice?.reply || !replyMatchesChat(ask.channel, chat.label, view?.format === "github-markdown")) return;
+  if (!ask || !choice?.reply || view?.replyProblems?.[ask.id] ||
+      !replyMatchesChat(ask.channel, chat.label, view?.format === "github-markdown")) return;
   toSend = { askId: ask.id, revision: stream.revision, option };
   destination.textContent = chat.label;
   destination.href = chat.url;

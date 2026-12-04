@@ -144,7 +144,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
     const detail = bold ? source.slice(bold[0].length) : source;
     const replies = ledgerReplyFields(detail);
     const outsideReply = ({ index, 0: field }: RegExpExecArray) => replies.every((reply) =>
-      index + field.length <= reply.index || index >= reply.index + reply[0].length);
+      index + field.length <= reply.index || index >= reply.end);
     const targetLine = fieldsOutsideLiterals(detail, /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Target(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)(?:[.!;](?=\s|$)|(?=\n|$))/gi)
       .find(outsideReply);
     const targetText = targetLine ? display(targetLine[1]) : "";
@@ -156,12 +156,9 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
     for (const field of [targetLine, revisionLine].filter((match) => match !== undefined).sort((a, b) => b.index - a.index)) {
       questionText = questionText.slice(0, field.index) + "\n" + questionText.slice(field.index + field[0].length);
     }
-    const destination = /(?:\*\*)?\bReply[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60)(?:\*\*)?:(?:\*\*)?\s*/gi;
     const validChannel = (name: string) => name.trim() && name.length <= 500 && !/[\x00-\x1f\x7f]/.test(name);
     const replyFields = ledgerReplyFields(questionText);
-    const recordedChannels = [...new Set(fieldsOutsideLiterals(questionText, destination)
-      .filter(({ index }) => replyFields.every((reply) => index <= reply.index || index >= reply.index + reply[0].length))
-      .map((match) => match[1] ?? match[2] ?? match[3]))];
+    const recordedChannels = [...new Set(replyFields.flatMap(({ channel }) => channel === undefined ? [] : [channel]))];
     const parsed = decisionChoices(questionText, repository ? Infinity : undefined);
     if (repository) {
       const invalidChoice = parsed.choices.findIndex(({ replyChannel }) =>
@@ -190,6 +187,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
       target: (pinnedTarget?.[1] ?? targetText) || null,
       ...(revision ? { targetRevision: revision } : {}),
       channel,
+      replyProblem: parsed.replyProblem,
       options: parsed.choices.map(({ authorization, replyChannel, ...choice }) => ({
         ...choice, label: displayChoice(choice.label), detail: displayChoice(choice.detail),
         ...(authorization ? { authorization: plain(authorization, Infinity, repository) } : {}),
@@ -816,7 +814,7 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
   const { entries, subSessions, decisions } = workstreamSections(body);
   const repository = ledgerRepository(ledgerUrl);
   const items = workItems(subSessions, repository);
-  const questions = ownerQuestions(decisions, items, repository).map((question, index) => ({
+  const questions = ownerQuestions(decisions, items, repository).map(({ replyProblem: _replyProblem, ...question }, index) => ({
     ...question, id: "question-" + (index + 1),
     options: question.options.map((option, choice) => ({ ...option, id: "choice-" + (choice + 1) })),
   }));
@@ -839,18 +837,25 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
 }
 
 export function readMarkdownLedger(ledger: MarkdownLedger, workstreamId: string, url: string) {
+  return readMarkdownLedgerView(ledger, workstreamId, url).snapshot;
+}
+
+export function readMarkdownLedgerView(ledger: MarkdownLedger, workstreamId: string, url: string) {
   const date = new Date(ledger.updatedAt);
   if (!Number.isSafeInteger(+date) || +date <= 0) throw new Error("Invalid GitHub issue update time");
   const { entries, subSessions, decisions } = workstreamSections(ledger.body);
   const publishedAt = date.toISOString();
   const items = workItems(subSessions);
-  return validateSnapshot({
+  const questions = ownerQuestions(decisions, items);
+  const replyProblems = Object.fromEntries(questions.flatMap(({ id, replyProblem }) =>
+    replyProblem ? [[id, replyProblem] as const] : []));
+  const snapshot = validateSnapshot({
     schemaVersion: 1,
     revision: +date,
     publishedAt,
     workstream: { id: workstreamId, title: "Mac workstream", description: plain(ledger.title) },
     sessions: items.map(({ session }) => session),
-    asks: ownerQuestions(decisions, items).map(({ targetRevision, ...question }) => {
+    asks: questions.map(({ targetRevision, replyProblem: _replyProblem, ...question }) => {
       const replies = question.options.flatMap(({ reply }) => reply === undefined ? [] : [reply]);
       const canChooseReply = new Set(replies).size === replies.length;
       const common = question.channel;
@@ -863,4 +868,5 @@ export function readMarkdownLedger(ledger: MarkdownLedger, workstreamId: string,
     }),
     outcomes: recorded(entries, publishedAt, url).history,
   }, { allowMissingReply: true });
+  return { snapshot, replyProblems };
 }

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { prepareHubReport, ReportFieldError, validateSnapshot } from "../../../plugins/vh-adlc/scripts/workstream/ledger";
+import { decisionChoices } from "../../../plugins/vh-adlc/scripts/workstream/decision-choices";
 import { readMarkdownLedger } from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
 
 const cli = fileURLToPath(new URL("../../../plugins/vh-adlc/scripts/workstream/cli.ts", import.meta.url));
@@ -449,6 +450,68 @@ test("Mac Markdown attaches exact replies to lettered choices in the same channe
       { label: "B", detail: "Keep the issue open.", reply: "park  the work" },
     ],
   });
+});
+
+test("conflicting choice replies cannot fill the recommended choice or become standalone replies", () => {
+  const body = markdown.replace(/## Open decisions\n[\s\S]*?(?=## Reports)/, [
+    "## Open decisions",
+    '- **Choose the next action.**',
+    '  A: Deploy using the approved procedure Reply in "Worker": "ship  it". Reply in "Worker": "ship another".',
+    '  B: Park the work. Reply in "Worker": "park  it".',
+    "  Recommendation: A.",
+    '  Reply in "Worker": "review separately".',
+    "",
+    "",
+  ].join("\n"));
+  const report = prepared(body, ["--markdown", "--workspace", "local", "--workstream", "mac",
+    "--source", "Mac status", "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  const legacy = readMarkdownLedger({ title: "Mac status", body, updatedAt: observedAt }, "mac", ledgerUrl);
+  for (const options of [report.questions[0].options, legacy.asks?.[0]?.options]) {
+    expect(options?.map(({ label, reply, recommended }: { label: string; reply?: string; recommended?: boolean }) =>
+      [label, reply, recommended])).toEqual([
+      ["A", undefined, true], ["B", "park  it", undefined],
+      ["Reply recorded in the ledger", "review separately", undefined],
+    ]);
+  }
+});
+
+test.each([
+  'Reply in "": "park".',
+  'Reply in "   ": "park".',
+  'Reply in "Worker" "park".',
+  'Reply in "Worker":',
+  'Reply in "Worker": "".',
+  'Reply in "Worker": "unfinished',
+  'Reply in "Worker": unquoted',
+])("malformed declarations inside choice prose keep a readable choice: %s", (declaration) => {
+  const result = decisionChoices([
+    'A: First choice Reply in "Worker": "ship  it".',
+    "B: Deploy using the approved procedure " + declaration,
+    "Recommendation: B.",
+    'Reply in "Worker": "inspect separately".',
+  ].join("\n"));
+  expect(result).toMatchObject({
+    replyProblem: "malformed",
+    choices: [
+      { label: "A", reply: "ship  it" },
+      { label: "B", detail: "Deploy using the approved procedure", recommended: true },
+      { label: "Reply recorded in the ledger", reply: "inspect separately" },
+    ],
+  });
+  expect(result.choices[1].reply).toBeUndefined();
+});
+
+test("ordinary reply instructions with a later colon leave exact declarations eligible", () => {
+  const result = decisionChoices([
+    'A: Please reply in "Worker" when ready: include the check result. Reply in "Worker": "ship  it".',
+    'B: Read this note: ‘Reply in "": "park"’. Reply in "Worker": "park  it".',
+    'C: Review. Reply in "Worker": "review  it". Reply in "Worker": "review  it".',
+  ].join("\n"));
+  expect(result).not.toHaveProperty("replyProblem");
+  expect(result.choices).toMatchObject([
+    { detail: 'Please reply in "Worker" when ready: include the check result.', reply: "ship  it" },
+    { reply: "park  it" }, { reply: "review  it" },
+  ]);
 });
 
 test("Markdown keeps an answer channel local to its choice and preserves choice authorization", () => {

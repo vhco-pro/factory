@@ -1,4 +1,5 @@
 type Choice = { label: string; detail: string; recommended?: boolean; authorization?: string; reply?: string; replyChannel?: string };
+type DecisionChoices = { context: string; choices: Choice[]; replyProblem?: "malformed" | "ambiguous"; recommendation?: string };
 
 export const codeSpan = /(?<!\x60)(\x60+)(?!\x60)(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))*?(?<!\x60)\1(?!\x60)/g;
 const wordCharacter = String.raw`[\p{L}\p{M}\p{N}_]`;
@@ -11,6 +12,8 @@ const choiceMark = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+\*
 const replyPrefix = /(?:\*\*)?\bReply(?:[ \t]+in[ \t]+(?:"([^"\r\n]+)"|“([^”\r\n]+)”|\x60([^\x60\r\n]+)\x60))?(?:\*\*)?:(?:\*\*)?\s*/;
 const replySuffix = /(?:\*\*)?\.?(?=[\s,;!?]|$)/;
 const codeReply = /(?<delimiter>\x60+)(?!\x60)(?<code>(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))+?)(?<!\x60)\k<delimiter>(?!\x60)/;
+const replyHeading = /(?:\*\*)?\bReply(?:[ \t]+in\b(?=[ \t]|$)|(?=(?:\*\*)?:))/gim;
+const destinationOperand = /^(?:"([^"\r\n]*)"|“([^”\r\n]*)”|\x60([^\x60\r\n]*)\x60)/;
 const replyField = new RegExp(replyPrefix.source + `(?:"(${doubleQuotedText.source})"|“([^”\r\n]+)”|${codeReply.source})` + replySuffix.source, "gi");
 const authorizationField = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?Authorization(?:\*\*)?:(?:\*\*)?[ \t]*(.+?)\.?[ \t]*(?=\n|$)/gi;
 const recommendationMark = /(?:\*\*)?\bRecommendation(?:\*\*)?:(?:\*\*)?/gi;
@@ -50,26 +53,56 @@ export function fieldsOutsideLiterals(detail: string, field: RegExp) {
   return fields;
 }
 
-export function ledgerReplyFields(detail: string) {
-  return fieldsOutsideLiterals(detail, replyField);
+type ReplyDeclaration = { index: number; end: number; channel?: string; reply?: string };
+
+function malformedDestination(tail: string) {
+  const operand = destinationOperand.exec(tail);
+  if (!operand) {
+    return { reserved: /^(?:["“\x60]|(?:\*\*)?:|\S+[ \t]*:|[^:]+:[ \t]*["“\x60])/.test(tail) };
+  }
+  const remainder = tail.slice(operand[0].length).trimStart().replace(/^\*\*[ \t]*/, "");
+  const channel = operand[1] ?? operand[2] ?? operand[3];
+  return { reserved: /^[:“"\x60]|^[.!?]*$/.test(remainder), ...(channel.trim() ? { channel } : {}) };
 }
 
-export function decisionChoices(detail: string, maximumReplyLength = 500) {
-  const replyFields = ledgerReplyFields(detail);
-  const replies = replyFields.map((match) => {
-    const lineStart = detail.lastIndexOf("\n", match.index - 1) + 1;
-    const indentation = /^[ \t]*/.exec(detail.slice(lineStart, match.index))![0];
-    const code = match.groups!.code?.replace(/\r?\n([ \t]*)/g, (_line, spaces: string) =>
-      " " + (spaces.startsWith(indentation) ? spaces.slice(indentation.length) : spaces));
-    const unpadded = code?.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code) ? code.slice(1, -1) : code;
-    const exact = match[4]?.replace(/\\(["\\])/g, "$1") ?? match[5] ?? unpadded;
-    return { start: match.index, exact, channel: match[1] ?? match[2] ?? match[3] };
-  });
-  const replyDetails = ({ exact, channel }: (typeof replies)[number]) =>
-    ({ reply: exact, ...(channel ? { replyChannel: channel } : {}) });
+export function ledgerReplyFields(detail: string): ReplyDeclaration[] {
+  const complete = new Map(fieldsOutsideLiterals(detail, replyField).map((field) => [field.index, field]));
+  const fields: ReplyDeclaration[] = [];
+  for (const heading of fieldsOutsideLiterals(detail, replyHeading)) {
+    const index = heading.index;
+    if (index < (fields.at(-1)?.end ?? 0)) continue;
+    const match = complete.get(index);
+    if (match) {
+      const lineStart = detail.lastIndexOf("\n", index - 1) + 1;
+      const indentation = /^[ \t]*/.exec(detail.slice(lineStart, index))?.[0] ?? "";
+      const code = match.groups?.code?.replace(/\r?\n([ \t]*)/g, (_line, spaces: string) =>
+        " " + (spaces.startsWith(indentation) ? spaces.slice(indentation.length) : spaces));
+      const unpadded = code?.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code) ? code.slice(1, -1) : code;
+      const exact = match[4]?.replace(/\\(["\\])/g, "$1") ?? match[5] ?? unpadded;
+      const channel = match[1] ?? match[2] ?? match[3];
+      fields.push({ index, end: index + match[0].length, ...(channel?.trim() ? { channel } : {}),
+        ...(exact?.trim() && (channel === undefined || channel.trim()) ? { reply: exact } : {}) });
+      continue;
+    }
+
+    const lineBreak = detail.indexOf("\n", index);
+    const end = lineBreak < 0 ? detail.length : lineBreak;
+    const tail = detail.slice(index + heading[0].length, end).trim();
+    const { reserved, channel } = malformedDestination(tail);
+    if (reserved) fields.push({ index, end, ...(channel ? { channel } : {}) });
+  }
+  return fields;
+}
+
+export function decisionChoices(detail: string, maximumReplyLength = 500): DecisionChoices {
+  const replies = ledgerReplyFields(detail);
+  const replyDetails = ({ reply, channel }: ReplyDeclaration) =>
+    ({ reply, ...(channel ? { replyChannel: channel } : {}) });
+  const usable = ({ reply }: ReplyDeclaration) => reply !== undefined && reply.length <= maximumReplyLength;
+  const malformed = replies.some((reply) => !usable(reply));
   let body = detail;
-  for (const field of replyFields.toReversed()) {
-    body = body.slice(0, field.index) + " ".repeat(field[0].length) + body.slice(field.index + field[0].length);
+  for (const field of replies.toReversed()) {
+    body = body.slice(0, field.index) + body.slice(field.index, field.end).replace(/[^\r\n]/g, " ") + body.slice(field.end);
   }
   const literals = [...detail.matchAll(literalSpan)];
   const marks = [
@@ -80,7 +113,9 @@ export function decisionChoices(detail: string, maximumReplyLength = 500) {
     .sort((a, b) => a.match.index - b.match.index);
   const choices: Choice[] = [];
   const assigned = new Set<number>();
+  const choicesWithDeclarations = new Set<Choice>();
   let nextReply = 0;
+  let ambiguous = false;
   let recommended: string | undefined;
 
   for (const [index, { match: mark, recommendation }] of marks.entries()) {
@@ -94,34 +129,41 @@ export function decisionChoices(detail: string, maximumReplyLength = 500) {
     }
     const label = mark[1]?.trim().replace(/[:.]$/, "") ?? mark[2] ?? mark[3];
     if (mark[1] || label !== "Others") {
-      let reply: (typeof replies)[number] | undefined;
+      const owned: ReplyDeclaration[] = [];
       const onOwnLine = mark.index === 0 || detail[mark.index] === "\n";
       const boundedChoice = marks[index + 1] !== undefined || choices.length > 0;
       const headingStart = detail.lastIndexOf("\n", start - 1) + 1;
       const headingIndent = detail.slice(headingStart, start).match(/^[ \t]*/)?.[0] ?? "";
-      while (nextReply < replies.length && replies[nextReply].start < end) {
+      while (nextReply < replies.length && replies[nextReply].index < end) {
         const item = replies[nextReply++];
-        if (reply || item.start < start || item.exact.length > maximumReplyLength) continue;
-        const lineStart = detail.lastIndexOf("\n", item.start) + 1;
-        const replyIndent = detail.slice(lineStart, item.start);
+        if (item.index < start) continue;
+        const lineStart = detail.lastIndexOf("\n", item.index) + 1;
+        const replyIndent = detail.slice(lineStart, item.index);
         const indented = lineStart > start && /^[ \t]/.test(replyIndent);
-        const aligned = onOwnLine && lineStart > start && item.channel && replyIndent === headingIndent &&
+        const aligned = onOwnLine && lineStart > start && replyIndent === headingIndent &&
           !/\n[ \t]*\n/.test(detail.slice(start, lineStart));
         if (indented || aligned || (lineStart <= start && (mark[1] || onOwnLine || boundedChoice || replies.length > 1))) {
-          reply = item;
+          assigned.add(item.index);
+          owned.push(item);
         }
       }
-      if (reply) assigned.add(reply.start);
-      const authorization = (reply && fieldsOutsideLiterals(body.slice(start, reply.start), authorizationField)[0]) ??
+      const first = owned[0];
+      const choiceReplies = owned.filter(usable);
+      const pairs = new Set(choiceReplies.map(({ reply, channel }) => JSON.stringify([reply, channel])));
+      if (pairs.size > 1) ambiguous = true;
+      const reply = pairs.size === 1 ? choiceReplies[0] : undefined;
+      const authorization = (first && fieldsOutsideLiterals(body.slice(start, first.index), authorizationField)[0]) ??
         fieldsOutsideLiterals(rawValue, authorizationField)[0];
       const effect = authorization
         ? (rawValue.slice(0, authorization.index) + rawValue.slice(authorization.index + authorization[0].length)).trim()
         : value;
-      if (label && (value || reply)) choices.push({
-        label, detail: effect,
-        ...(authorization ? { authorization: authorization[1].trim() } : {}),
-        ...(reply ? replyDetails(reply) : {}),
-      });
+      if (label && (value || owned.length)) {
+        const choice = { label, detail: effect,
+          ...(authorization ? { authorization: authorization[1].trim() } : {}),
+          ...(reply ? replyDetails(reply) : {}) };
+        choices.push(choice);
+        if (owned.length) choicesWithDeclarations.add(choice);
+      }
       continue;
     }
     for (const other of alternatives(value)) {
@@ -140,15 +182,16 @@ export function decisionChoices(detail: string, maximumReplyLength = 500) {
   }
   if (selected) selected.recommended = true;
   for (const reply of replies) {
-    if (assigned.has(reply.start) || reply.exact.length > maximumReplyLength ||
-      choices.some((choice) => choice.reply === reply.exact && choice.replyChannel === reply.channel)) continue;
-    if (selected && !selected.reply) Object.assign(selected, replyDetails(reply));
+    if (assigned.has(reply.index) || !usable(reply) ||
+      choices.some((choice) => choice.reply === reply.reply && choice.replyChannel === reply.channel)) continue;
+    if (selected && !selected.reply && !choicesWithDeclarations.has(selected)) Object.assign(selected, replyDetails(reply));
     else choices.push({ label: "Reply recorded in the ledger", detail: "", ...replyDetails(reply) });
   }
 
   return {
     context: body.slice(0, marks[0]?.match.index).trim(),
     choices,
+    ...(malformed ? { replyProblem: "malformed" } : ambiguous ? { replyProblem: "ambiguous" } : {}),
     ...(recommended && !selected ? { recommendation: recommended } : {}),
   };
 }
