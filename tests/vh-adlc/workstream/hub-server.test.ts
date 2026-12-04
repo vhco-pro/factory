@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { X509Certificate } from "node:crypto";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:tls";
@@ -212,7 +212,9 @@ macTest("issuer setup and renewal use only a protected stopped store", async () 
     expect(() => maintainDashboardIssuer(f.stateDir, "fixture", "init")).toThrow();
     expect(await Bun.file(join(outside.stateDir, "fixture", "issuer-key.pem")).exists()).toBe(false);
     rmSync(stores);
-    mkdirSync(stores, { mode: 0o770 });
+    mkdirSync(stores, { mode: 0o700 });
+    chmodSync(stores, 0o770);
+    expect(statSync(stores).mode & 0o777).toBe(0o770);
     expect(() => maintainDashboardIssuer(f.stateDir, "fixture", "init")).toThrow();
     expect(await Bun.file(join(selected, "issuer-key.pem")).exists()).toBe(false);
     chmodSync(stores, 0o700);

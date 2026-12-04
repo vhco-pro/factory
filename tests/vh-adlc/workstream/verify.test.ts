@@ -82,6 +82,22 @@ macTest("an exact verification snapshot uses its own Git repository despite unre
   });
 });
 
+macTest("the temporary marketplace cannot start automatic Git repacking during installation", () => {
+  fixture(({ git, write, verify }) => {
+    write(`${packageRoot}/launch.sh`, `
+if [ "$3" = install ]; then
+  auto=$(/usr/bin/git -C "$5" config --local --get gc.auto)
+  [ "$auto" = 0 ] || exit 24
+  printf '%s\\n' '${launcherMarker}' >&2
+  exit 23
+fi
+`);
+    git("add", ".");
+    git("commit", "--quiet", "-m", "Marketplace maintenance fixture");
+    expect(verify().stderr.toString()).toContain(launcherMarker);
+  });
+});
+
 macTest("the aggregate rejects a changed original input even when Git status is clean", () => {
   fixture(({ git, write, verify }) => {
     git("update-index", "--assume-unchanged", browser);

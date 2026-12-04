@@ -247,7 +247,7 @@ const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiat
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const annotationPart = String.raw`(?:[^()]|\([^()]*\))`;
 const parenthetical = String.raw`\(${annotationPart}*\)`;
-const annotationSeparator = String.raw`(?:[,;:]|\.(?=\s|\))|[–—]| - )`;
+const annotationSeparator = String.raw`(?:[,;:]|\.(?=\s|\))|[\u2013\u2014]| - )`;
 const clockTime = String.raw`(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: UTC)?`;
 const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check|review|verification)|` +
   String.raw`this (?:morning|afternoon|evening)|today|yesterday|\d{4}-\d{2}-\d{2}|${clockTime})|` +
@@ -290,7 +290,7 @@ const reportLiteral = inlineLink.source + "|" + parenthetical;
 const noteToken = new RegExp(inlineLink.source + "|( *" + parenthetical + ")", "gi");
 const evidenceLink = String.raw`(?:(?:source|evidence|proof):? )?${inlineLink.source}`;
 const evidenceLinkList = String.raw`${evidenceLink}(?:${listSeparator}${evidenceLink})*`;
-const noteEvidenceBoundary = new RegExp(String.raw`${evidenceLinkList}|${parenthetical}|(?<boundary>[,;]|\.(?=\s|$)|[–—]| - )`, "gi");
+const noteEvidenceBoundary = new RegExp(String.raw`${evidenceLinkList}|${parenthetical}|(?<boundary>[,;]|\.(?=\s|$)|[\u2013\u2014]| - )`, "gi");
 const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, "i");
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
 const foreignForgeItem = "[foreign GitHub item]";

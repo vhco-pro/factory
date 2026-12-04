@@ -119,6 +119,8 @@ try {
   verifyFiles(source, packageTree, "Archived marketplace input");
   const sourceGit = (...args: string[]) => git(source, args);
   sourceGit("init", "--quiet");
+  // Keep the synthetic Git tree stable while both installers inspect it.
+  sourceGit("config", "--local", "gc.auto", "0");
   sourceGit("add", "--", ...packagePaths);
   if (!sourceGit("ls-tree", "-r", "-z", "--full-tree", sourceGit("write-tree").toString().trim()).equals(packageTree)) {
     throw new Error("Synthetic marketplace staging differs from the original candidate Git blobs");
