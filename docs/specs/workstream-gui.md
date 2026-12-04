@@ -66,11 +66,10 @@ generic `Orchestrator chat` label requires an explicit owner binding to a
 verified send destination. If the confirmed view changes before submission,
 refresh and review the current reply. Sending revalidates the GitHub ledger
 when you submit. The confirmation shows the verified chat URL alongside its
-label. The planned private read route uses the protected installation and
+label. The protected private read route uses the protected installation and
 an owner-only GitHub token file, including with sending disabled. On
 2026-12-04 the owner kept private reads and valid sends, with the older
-reader using the dashboard's trusted HTTPS setup. The updated reader will
-use the named store's trusted issuer and print its own per-run address. Sending
+reader using the dashboard's trusted HTTPS setup. The updated reader uses the named store's trusted issuer and print its own per-run address. Sending
 also uses the verified Claude executable and profile. An update refreshes the
 protected launcher and retains earlier send reservations. Before rollback,
 stop the protected reader and let outstanding sends settle. If acknowledgement
@@ -121,8 +120,8 @@ tested reports retained their exact bytes through the single-UID check at
 authorization and certificate changes, on the exact final candidate.
 A single-browser signed-in Claude handoff, a switch from a different chat
 to the paired Codex chat and first start in a disposable owner account still
-need direct proof. The protected legacy route is also pending implementation
-and installed verification for both private reads and eligible sends.
+need direct proof. The protected legacy route has disposable HTTPS and recording-sender
+coverage. Ordinary installed browser verification remains open.
 At the owner's direction,
 the two physical sleep rehearsals remain open as follow-up D-08.
 
@@ -1702,6 +1701,7 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 - [ ] T103 `tests/vh-adlc/workstream/{hub-install,replies}.test.ts` - Record failing protected entry, upgrade, interruption, rollback and preceding-reservation checks before changing the launcher. Include retirement of the old HTTPS reader origin, both orderings of a competing reader start and rollback, erased preceding markers and durable uncertain sends. In `tests/vh-adlc/workstream/{reader,hub-server}.test.ts` and the browser fixtures, cover the installed HTTPS origin for both legacy modes, PTY sign-in, request guards, replacement listeners with the T72 reachability control, and concurrent issuer use with the hub (AC-03, AC-05, AC-08).
 
 - [ ] T98 `plugins/vh-adlc/scripts/workstream/{launch.sh,cli.ts,reader.ts,hub-tls.ts,hub-server.ts,replies.ts,README.md}` and `tests/vh-adlc/workstream/{hub-install,hub-server,reader,replies}.test.ts` and the legacy browser fixture - Upgrade the persistent launcher and prove protected launch, interruption recovery and rollback from the same existing root. Reuse shared trusted TLS issuance for the installed reader. Exercise its exact installed payload, runtime, executable and profile with a disposable sender. Preserve uncertain holds after any attempted provider invocation without a verified queue acknowledgement. Exclude overlapping protected readers and selection changes with the persistent installation guard. Prove checkout refusal and installed private reads with sending disabled and enabled. Verify the harness cannot replace those inputs (R-92 F-02, AC-03, AC-05).
+      Evidence: The baseline installer changed its selection while a disposable reader lease was held. The protected installation and loopback suites now pass 27 tests. Both catalog selections and rollback preserve the verified launcher and preceding state. The protected reader requires its own trusted origin and owner-only token path. The recording sender received the exact confirmed bytes with the selected profile, without the GitHub token. The production-style account and browser matrix remains open.
 
 - [ ] T96 `tests/vh-adlc/workstream/hub-store.test.ts` - Check both sides of the final clock sample and the atomic agreement of the report and receipt (R-89 F-08, AC-02).
 

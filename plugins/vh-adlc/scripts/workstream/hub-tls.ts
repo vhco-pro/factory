@@ -31,6 +31,15 @@ export function acquireDashboardInstance(settingsDir: string) {
   return acquireLock(join(settingsDir, "instance.sqlite"), "exclusive", "A dashboard hub is already active");
 }
 
+export function lockLegacySelection(settingsDir: string, mode: "shared" | "exclusive" = "shared") {
+  checkHubDirectory(settingsDir);
+  return acquireLock(join(settingsDir, "legacy-selection.sqlite"), mode, "The dashboard selection is in use");
+}
+
+export function acquireLegacyReader(settingsDir: string) {
+  return acquireLock(join(settingsDir, "legacy-reader.sqlite"), "exclusive", "A protected legacy reader is already active");
+}
+
 export function lockDashboardIssuer(stateDir: string, mode: "shared" | "exclusive" = "shared") {
   checkHubDirectory(stateDir);
   return acquireLock(join(stateDir, "issuer-use.sqlite"), mode, "The dashboard issuer is already in use");

@@ -8,12 +8,17 @@ import { copyReport, finalizeReport, PreparationRefusal, readPreparation, type P
 import { ReportFieldError, initializeLedger, maxHubReportBytes, prepareHubReport, publishLedger, readSnapshot } from "./ledger";
 import { prepareMarkdownReport, prepareObservedMarkdownReport } from "./markdown-ledger";
 import { startReader, type WorkstreamSource } from "./reader";
-import { claudeChat, claudeChatLink, replyDelivery } from "./replies";
+import { claudeChatLink } from "./replies";
+import { serveProtectedLegacy } from "./trusted-reader";
 
 const usage = `Usage:
   bun cli.ts serve --demo
   bun cli.ts serve --workstream ID (--file LEDGER.md | --github OWNER/REPO#ISSUE) [--workspace ID] [--markdown-ledger]
-    [--claude-chat URL] [--chat-label NAME] [--chat-link NAME=URL ...]
+    [--chat-link NAME=URL ...]
+  launch.sh exec serve --github OWNER/REPO#ISSUE --workstream ID --tls-store NAME
+    [--workspace ID] [--markdown-ledger] [--github-token-file ABSOLUTE_PATH] [--chat-link NAME=URL ...]
+    [--claude-chat URL --chat-label NAME --claude-executable ABSOLUTE_PATH --claude-profile ABSOLUTE_PATH]
+    [--prior-ledger-locator OWNER/REPO#ISSUE ... | --no-prior-legacy-sends]
   bun cli.ts init|publish|read LEDGER.md
   bun cli.ts hub prepare [--config FILE --bundle [--requested]] [--markdown|--markdown-observations --workspace ID --workstream ID --source LABEL --ledger-url URL --observed-at TIME]
   launch.sh exec hub prepare --fixture-seed
@@ -26,7 +31,7 @@ const usage = `Usage:
   bun cli.ts hub unpair --workspace ID --workstream ID --question ID
   bun cli.ts hub status --workspace ID --workstream ID [--question ID]
 
-Public GitHub issues need no token. For private issues, set VH_ADLC_WORKSTREAM_TOKEN with Issues read access.
+Public GitHub issues need no token. Access private issues through the trusted launcher with an owner-only Issues-read token file.
 init and publish take a snapshot or batch on stdin and print the updated Markdown to stdout.`;
 
 async function reportInput() {
@@ -181,6 +186,10 @@ async function serveHub(args: string[]) {
 }
 
 async function serve(args: string[]) {
+  if (process.env.VH_ADLC_WORKSTREAM_TOKEN || args.some(arg =>
+    /^--(?:github-token-file|claude-chat|claude-executable|claude-profile|chat-label|prior-ledger-locator|no-prior-legacy-sends|tls-store)(?:=|$)/.test(arg))) {
+    throw new Error("Use the trusted launcher for private ledgers or sending replies");
+  }
   const { values } = parseArgs({
     args,
     options: {
@@ -188,8 +197,6 @@ async function serve(args: string[]) {
       file: { type: "string" },
       github: { type: "string" },
       "markdown-ledger": { type: "boolean" },
-      "claude-chat": { type: "string" },
-      "chat-label": { type: "string" },
       "chat-link": { type: "string", multiple: true },
       workstream: { type: "string" },
       workspace: { type: "string", default: "local" },
@@ -197,8 +204,7 @@ async function serve(args: string[]) {
   });
   if ([values.demo, values.file, values.github].filter(Boolean).length !== 1
       || Boolean(values.workstream) === Boolean(values.demo)
-      || ((values["markdown-ledger"] || values["claude-chat"] || values["chat-link"]?.length) && !values.github)
-      || (values["chat-label"] && !values["claude-chat"])) throw new Error(usage);
+      || ((values["markdown-ledger"] || values["chat-link"]?.length) && !values.github)) throw new Error(usage);
   if (!process.stdout.isTTY) throw new Error("Start the dashboard in an interactive terminal to receive its password");
 
   let ledger: Pick<WorkstreamSource, "readLedger" | "ledgerUrl" | "pollIntervalMs">;
@@ -209,14 +215,11 @@ async function serve(args: string[]) {
     const path = values.file;
     ledger = { readLedger: () => Bun.file(path).text() };
   } else {
-    const token = process.env.VH_ADLC_WORKSTREAM_TOKEN?.trim();
     if (!values.github) throw new Error(usage);
-    ledger = githubSource(values.github, { token, markdown: values["markdown-ledger"] });
+    const { readLedger, ledgerUrl, pollIntervalMs } = githubSource(values.github, { markdown: values["markdown-ledger"] });
+    ledger = { readLedger, ledgerUrl, pollIntervalMs };
   }
 
-  const replies = values["claude-chat"] && ledger.ledgerUrl
-    ? replyDelivery(claudeChat(values["claude-chat"], values["chat-label"]), ledger.ledgerUrl)
-    : undefined;
   const chatLinks = values["chat-link"]?.map((entry) => {
     const separator = entry.indexOf("=");
     if (separator < 1) throw new Error("Use --chat-link NAME=URL with the exact ledger chat name");
@@ -227,7 +230,6 @@ async function serve(args: string[]) {
     workspaceId: values.workspace,
     workstreamId: values.workstream ?? demoId,
     demo: values.demo === true,
-    replies,
     chatLinks,
   });
   console.log(`Dashboard: ${server.url.href}\nUsername: ${username}\nPassword: ${password}`);
@@ -236,6 +238,7 @@ async function serve(args: string[]) {
 async function main([command, ...args]: string[]) {
   if (command === "--help" || command === "help") return console.log(usage);
   if (command === "serve") return serve(args);
+  if (command === "protected-legacy-serve") return serveProtectedLegacy(args);
   if (command === "hub" && args[0] === "prepare") return prepare(args.slice(1));
   if (command === "hub" && args[0] === "issuer") return issuer(args.slice(1));
   if (command === "hub" && args[0] === "serve") return serveHub(args.slice(1));

@@ -960,9 +960,9 @@ separately. While the page is open, the reader checks GitHub at most once every
 90 seconds. A failed check keeps the last valid data and marks it stale.
 
 The public Mac ledger works without a GitHub token. Private reads require an
-installed version with protected HTTPS `exec serve` support. This route is
-planned in [task T98 of the workstream spec](../../../../docs/specs/workstream-gui.md#tasks).
-Until it is installed, use the authorized GitHub issue or native chat
+installed version with protected HTTPS `exec serve` support. Check that the
+selected payload offers this command before supplying the token-file path.
+For earlier versions, open the authorized GitHub issue or native chat
 directly. Clear any previously exported `VH_ADLC_WORKSTREAM_TOKEN` before
 running the checkout reader.
 

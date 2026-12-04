@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
@@ -14,7 +15,10 @@ function fixture() {
   const install = join(root, "installed");
   mkdirSync(upstream, { mode: 0o700 });
   const git = (...args: string[]) => {
-    const run = Bun.spawnSync(["/usr/bin/git", "-C", upstream, ...args], { stdout: "pipe", stderr: "pipe" });
+    const run = Bun.spawnSync(["/usr/bin/git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-C", upstream, ...args], {
+      stdout: "pipe", stderr: "pipe",
+      env: { HOME: root, PATH: "/usr/bin:/bin", LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+    });
     if (run.exitCode) throw new Error(run.stderr.toString());
     return run.stdout.toString().trim();
   };
@@ -59,6 +63,62 @@ function fixture() {
 }
 
 const macTest = process.platform === "darwin" ? test : test.skip;
+
+macTest("a verified upgrade replaces the persistent launcher before activating a protected reader payload", () => {
+  const f = fixture();
+  try {
+    const relative = "plugins/vh-adlc/scripts/workstream";
+    const bootstrap = join(f.upstream, relative, "launch.sh");
+    const capability = join(f.upstream, relative, "legacy-serve-v1");
+    const currentLauncher = readFileSync(launcher, "utf8");
+    const earlierLauncher = currentLauncher.replace("set -euo pipefail\n", `set -euo pipefail
+if [[ "$*" = *"exec serve"* ]]; then
+  printf '%s\\n' "The earlier launcher cannot start a protected reader." >&2
+  exit 1
+fi
+`);
+    writeFileSync(bootstrap, earlierLauncher);
+    rmSync(capability, { force: true });
+    const earlier = f.commit("predecessor");
+    const initial = f.select("claude", earlier);
+    expect(initial.exitCode, initial.stderr.toString()).toBe(0);
+    const persistent = join(f.install, "launch.sh");
+    const selectCurrent = join(f.install, "current");
+    const exec = (...args: string[]) => Bun.spawnSync(["/bin/bash", "-p", persistent, "--fixture", f.install, ...args],
+      { stdout: "pipe", stderr: "pipe" });
+    expect(readFileSync(persistent, "utf8")).toBe(earlierLauncher);
+    expect(exec("exec", "serve").stderr.toString()).toContain("The earlier launcher cannot start");
+
+    writeFileSync(bootstrap, currentLauncher);
+    writeFileSync(capability, "vh-adlc-protected-legacy-v1\n");
+    const ready = f.commit("protected reader");
+    const lockPath = join(f.install, "legacy-selection.sqlite");
+    if (!existsSync(lockPath)) writeFileSync(lockPath, "", { mode: 0o600, flag: "wx" });
+    const reader = new Database(lockPath);
+    try {
+      reader.exec("BEGIN; SELECT name FROM sqlite_schema LIMIT 1");
+      const blocked = f.select("codex", ready);
+      expect(blocked.exitCode).toBe(1);
+      expect(blocked.stderr.toString()).toContain("Stop the protected reader");
+      expect(readFileSync(selectCurrent, "utf8")).toBe(earlier + "\n");
+      expect(readFileSync(persistent, "utf8")).toBe(earlierLauncher);
+      expect(existsSync(f.markerAt(ready))).toBe(false);
+    } finally { reader.close(); }
+
+    const installed = f.select("codex", ready);
+    expect(installed.exitCode, installed.stderr.toString()).toBe(0);
+    expect(readFileSync(persistent, "utf8")).toBe(currentLauncher);
+    expect(readFileSync(selectCurrent, "utf8")).toBe(ready + "\n");
+    expect(exec("exec", "serve").stderr.toString()).toContain("Run the protected reader fixture through the local verifier");
+
+    const rollback = exec("select", earlier);
+    expect(rollback.exitCode, rollback.stderr.toString()).toBe(0);
+    expect(readFileSync(persistent, "utf8")).toBe(currentLauncher);
+    expect(readFileSync(selectCurrent, "utf8")).toBe(earlier + "\n");
+    expect(exec("exec", "help").exitCode).toBe(0);
+    expect(exec("exec", "serve").stderr.toString()).toContain("does not support the protected legacy reader");
+  } finally { f.cleanup(); }
+}, 35_000);
 
 macTest("the sealed launcher prepares a fresh fixture seed without reading stdin or caller configuration", async () => {
   const f = fixture();

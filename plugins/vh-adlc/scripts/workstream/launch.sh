@@ -113,6 +113,21 @@ verify_version() {
   selected_runtime=$runtime_path
 }
 
+supports_legacy_serve() {
+  printf '%s\n' vh-adlc-protected-legacy-v1 |
+    /usr/bin/cmp -s - "$1/scripts/workstream/legacy-serve-v1"
+}
+
+read_selection() {
+  private_dir "$root"
+  private_dir "$root/versions"
+  private_file "$root/current"
+  IFS= read -r revision < "$root/current"
+  [[ $(/usr/bin/wc -l < "$root/current") -eq 1 ]] && valid_revision "$revision" || fail "Invalid active package selection."
+  selected="$root/versions/$revision"
+  verify_version "$selected"
+}
+
 git_source() {
   /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C HOME="$root" GIT_CONFIG_NOSYSTEM=1 \
     GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 /usr/bin/git --git-dir="$source/.git" "$@"
@@ -149,10 +164,33 @@ begin_update() {
 }
 
 write_selection() {
-  local version=$1
+  local version=$1 package=$2 bootstrap=${3:-} lock="$root/legacy-selection.sqlite" file
   if [[ -e $root/current || -L $root/current ]]; then private_file "$root/current"; fi
   printf '%s\n' "$version" > "$scratch/current"
-  /bin/mv -f "$scratch/current" "$root/current"
+  if [[ ! -e $lock && ! -L $lock ]]; then (set -o noclobber; : > "$lock") 2>/dev/null || true; fi
+  private_file "$lock"
+  for file in "$lock-journal" "$lock-wal" "$lock-shm"; do
+    if [[ -e $file || -L $file ]]; then private_file "$file"; fi
+  done
+  (
+    cd "$package"
+    /usr/bin/env -i HOME="$root" PATH=/usr/bin:/bin LC_ALL=C "$selected_runtime" \
+      --config="$package/.verification/bunfig.toml" --no-env-file --no-install -e '
+        import { Database } from "bun:sqlite";
+        import { renameSync } from "node:fs";
+        const [lockPath, newBootstrap, root, stagedVersion, version, current] = Bun.argv.slice(1);
+        const lock = new Database(lockPath);
+        try {
+          lock.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE");
+          if (newBootstrap) renameSync(newBootstrap, root + "/launch.sh");
+          if (stagedVersion) renameSync(stagedVersion, root + "/versions/" + version);
+          renameSync(current, root + "/current");
+        } catch {
+          console.error("Could not switch the dashboard selection. Stop the protected reader before retrying.");
+          process.exitCode = 1;
+        } finally { lock.close(); }
+      ' "$lock" "$bootstrap" "$root" "$staged_version" "$version" "$scratch/current"
+  )
 }
 
 case ${1:-} in
@@ -224,38 +262,51 @@ case ${1:-} in
       verify_version "$selected"
       /usr/bin/cmp -s "$info/runtime" "$selected/.verification/runtime" ||
         fail "This revision is already installed with another Bun runtime."
+      package=$selected
     else
       stage_path="$root/versions/${scratch##*/}"
       [[ ! -e $stage_path && ! -L $stage_path ]] || fail "An unrelated installation stage already exists."
       /bin/mv "$scratch/payload" "$stage_path"
       staged_version="$stage_path"
       /bin/chmod 500 "$staged_version"
-      /bin/mv "$staged_version" "$selected"
+      package=$staged_version
     fi
-    if [[ ! -e $root/launch.sh && ! -L $root/launch.sh ]]; then
-      /usr/bin/install -m 500 "$selected/scripts/workstream/launch.sh" "$root/launch.sh"
-    else
-      private_file "$root/launch.sh"
+    bootstrap=
+    if [[ -e $root/launch.sh || -L $root/launch.sh ]]; then private_file "$root/launch.sh"; fi
+    if [[ ! -e $root/launch.sh ]] || supports_legacy_serve "$package"; then
+      bootstrap="$scratch/launch.sh"
+      /usr/bin/install -m 500 "$package/scripts/workstream/launch.sh" "$bootstrap"
+      /usr/bin/cmp -s "$package/scripts/workstream/launch.sh" "$bootstrap" ||
+        fail "The staged launcher does not match the verified payload."
     fi
-    write_selection "$revision"
+    write_selection "$revision" "$package" "$bootstrap"
     printf 'Selected vh-adlc marketplace commit %s\n' "$revision"
     ;;
   select)
     [[ $# = 2 ]] && valid_revision "$2" || fail "Usage: launch.sh select INSTALLED_FULL_COMMIT"
     begin_update
     verify_version "$root/versions/$2"
-    write_selection "$2"
+    write_selection "$2" "$root/versions/$2"
+    ;;
+  check-legacy)
+    [[ $fixture = 0 && $# = 3 ]] || fail "Use the installed protected reader."
+    read_selection
+    [[ $2 = "$revision" && $3 = "$selected_runtime" ]] && supports_legacy_serve "$selected" ||
+      fail "The protected reader selection could not be verified."
     ;;
   exec)
     shift
-    private_dir "$root"
-    private_dir "$root/versions"
-    private_file "$root/current"
-    IFS= read -r revision < "$root/current"
-    [[ $(/usr/bin/wc -l < "$root/current") -eq 1 ]] && valid_revision "$revision" || fail "Invalid active package selection."
-    selected="$root/versions/$revision"
-    verify_version "$selected"
-    case ${1:-} in hub|help|--help) ;; *) fail "Use the trusted launcher for private hub commands." ;; esac
+    read_selection
+    case ${1:-} in
+      hub|help|--help) ;;
+      serve)
+        supports_legacy_serve "$selected" || fail "The selected package does not support the protected legacy reader."
+        [[ $fixture = 0 ]] || fail "Run the protected reader fixture through the local verifier."
+        shift
+        set -- protected-legacy-serve "$@"
+        ;;
+      *) fail "Use the trusted launcher for private dashboard commands." ;;
+    esac
     if [[ $fixture = 1 && ${1:-} = hub && ${2:-} != prepare && ${2:-} != copy ]]; then
       fail "Run the private hub fixture through the local verifier."
     fi

@@ -62,7 +62,8 @@ export function claudeChat(target: string, label = "Claude Code chat",
     async send(reply) {
       try {
         const child = Bun.spawn(
-          [executable, "-p", "--cloud", id, "--output-format", "json"],
+          [executable, "-p", "--cloud", id, "--output-format", "json",
+            ...(execution ? ["--setting-sources", "user"] : [])],
           { env, stdin: new Blob([reply]), stdout: "pipe", stderr: "ignore", timeout: 15_000 },
         );
         const [exit, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);

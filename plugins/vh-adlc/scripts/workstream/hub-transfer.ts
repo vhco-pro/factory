@@ -315,6 +315,51 @@ export function checkHubDirectory(path: string) {
   });
 }
 
+export function readLegacyGitHubToken(path: string) {
+  const uid = process.getuid!();
+  parts(path);
+  return fromDirectory(dirname(path), [uid], (parent) => {
+    const fd = openAt(parent, basename(path), fileFlags)!;
+    try {
+      inspectPrivate(fd, "file", uid, uid);
+      const token = readBounded(fd, 4096).toString("latin1").replace(/\n$/, "");
+      if (!token || /[^\x21-\x7e]/.test(token)) throw new Error("Invalid protected GitHub read token");
+      return token;
+    } finally { closeSync(fd); }
+  });
+}
+
+export function checkLegacyClaudeExecutable(path: string) {
+  const uid = process.getuid!();
+  parts(path);
+  fromDirectory(dirname(path), [uid], (parent) => {
+    const fd = openAt(parent, basename(path), fileFlags)!;
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.nlink !== 1 || ![0, uid].includes(stat.uid) ||
+          (stat.mode & 0o022) !== 0 || (stat.mode & 0o111) === 0) {
+        throw new Error("Unsafe protected Claude executable");
+      }
+      inspectAcl(fd, [uid], [...fileRights, "execute"]);
+    } finally { closeSync(fd); }
+  });
+}
+
+export function createLegacyReceiptDirectory(home: string) {
+  const uid = process.getuid!();
+  let path = home;
+  for (const component of ["Library", "Application Support", "vh-adlc", "workstream-replies"]) {
+    fromDirectory(path, [uid], (fd) => inspectAncestor(fd, path, [uid], [uid]));
+    path = join(path, component);
+    try { mkdirSync(path, { mode: 0o700 }); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+  checkHubDirectory(path);
+  return path;
+}
+
 export function checkHubEntry(path: string, kind: "file" | "socket", optional = false) {
   const uid = process.getuid!();
   if (kind === "socket") {
