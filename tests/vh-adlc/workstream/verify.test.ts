@@ -138,7 +138,8 @@ fi
     write(`${packageRoot}/cli.ts`, "export {};\n");
     write(`${packageRoot}/dashboard.ts`, "export {};\n");
     write(`${testRoot}/probe.test.ts`, 'import { test } from "bun:test"; test("aggregate child", () => {});\n');
-    write(browser, 'console.log("browser child reached", process.env.WORKSTREAM_UNEXPECTED_ENV ?? "clean");\n');
+    write(browser, `console.log("browser child reached", process.env.WORKSTREAM_UNEXPECTED_ENV ?? "clean",
+  process.env.WORKSTREAM_INSTALLED_SCRIPTS?.split("/").at(-5));\n`);
     write("bunfig.toml", 'preload = ["./unexpected-preload.ts"]\n[test]\npreload = ["./unexpected-preload.ts"]\n');
     write("unexpected-preload.ts", 'console.log("checkout preload executed");\n');
     write(".env", "WORKSTREAM_UNEXPECTED_ENV=unexpected\n");
@@ -146,7 +147,8 @@ fi
     git("commit", "--quiet", "-m", "Controlled startup fixture");
     const result = verify({ PATH: `${home}:/usr/bin:/bin`, WORKSTREAM_VERIFY_NODE: node });
     expect(result.stderr.toString()).not.toContain("Verification command failed");
-    expect(result.stdout.toString()).toContain("browser child reached clean");
+    expect(result.stdout.toString()).toContain("browser child reached clean claude");
+    expect(result.stdout.toString()).toContain("browser child reached clean codex");
     expect(result.stdout.toString()).not.toContain("checkout preload executed");
     expect(result.success).toBe(true);
   });

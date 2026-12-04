@@ -126,7 +126,7 @@ try {
   sourceGit("-c", "user.name=Workstream verification", "-c", "user.email=fixture@example.invalid",
     "commit", "-m", "Exact package fixture from " + sha);
   const fixtureSha = sourceGit("rev-parse", "HEAD").toString().trim();
-  let selected = "";
+  const installedScripts = new Map<string, string>();
 
   for (const host of ["claude", "codex"]) {
     const installed = join(temp, host);
@@ -134,16 +134,18 @@ try {
       "--fixture", installed, ...args]);
     launch("install", host, source, fixtureSha, runtime);
     launch("exec", "--help");
-    selected = join(installed, "versions", fixtureSha, "scripts/workstream");
+    installedScripts.set(host, join(installed, "versions", fixtureSha, "scripts/workstream"));
   }
   verifyTypes();
   for (const script of new Bun.Glob(tests + "/**/*.mjs").scanSync(repo)) run([node, "--check", join(repo, script)]);
-  run(["/bin/bash", "-n", join(selected, "launch.sh")]);
-  run(bunChild("build", join(selected, "cli.ts"), "--target=bun", "--outfile", join(temp, "cli-bundle.js")));
-  run(bunChild("build", join(selected, "dashboard.ts"), "--target=browser", "--outfile", join(temp, "dashboard-bundle.js")));
   run(bunChild("test", tests));
-  run(bunChild(join(repo, tests, "browser-smoke.mjs"), playwright, captures, "--hub"),
-    { env: { ...process.env, WORKSTREAM_INSTALLED_SCRIPTS: selected } });
+  for (const [catalog, selected] of installedScripts) {
+    run(["/bin/bash", "-n", join(selected, "launch.sh")]);
+    run(bunChild("build", join(selected, "cli.ts"), "--target=bun", "--outfile", join(temp, catalog + "-cli-bundle.js")));
+    run(bunChild("build", join(selected, "dashboard.ts"), "--target=browser", "--outfile", join(temp, catalog + "-dashboard-bundle.js")));
+    run(bunChild(join(repo, tests, "browser-smoke.mjs"), playwright, join(captures!, catalog), "--hub"),
+      { env: { ...process.env, WORKSTREAM_INSTALLED_SCRIPTS: selected } });
+  }
   console.log("Verified private Mac dashboard package from " + sha);
 } finally {
   chmodSync(temp, 0o700);
