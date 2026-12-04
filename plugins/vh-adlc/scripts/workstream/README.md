@@ -12,9 +12,11 @@ sessions that are still in the queue, including finished sessions awaiting
 close-out. A report can set `archived: true` on a session. The Markdown adapter
 also recognizes archived states recorded in the Mac ledger.
 
-With a repository configured, work-item and commit references link to GitHub.
-Status icons show the open, closed, draft or merged state recorded in the
-report. A typed report can carry repository-wide reference facts in
+When the report names the same repository as the configured store,
+work-item numbers and commit hashes can link to GitHub. Status icons show
+the open, closed, draft or merged state recorded in that bound report.
+An older report without a repository binding can still link full URLs
+in the configured repository with neutral state. A typed report can carry repository-wide reference facts in
 `references` and a session's primary work item in `reference`. Unverified
 states are labelled as unrecorded.
 
@@ -326,7 +328,8 @@ and capture directory outside the checkout.
 
 ```sh
 qa=$(mktemp -d "${TMPDIR:-/private/tmp}/vh-workstream-qa.XXXXXX")
-npm --prefix "$qa" install --no-save typescript @types/node bun-types playwright-core@1.65.1
+npm --prefix "$qa" install --save-exact typescript@7.0.2 @types/node@26.6.11 bun-types@1.4.5 playwright-core@1.65.1
+unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX
 export WORKSTREAM_VERIFY_TSC="$qa/node_modules/typescript/bin/tsc"
 export WORKSTREAM_VERIFY_TYPES="$qa/node_modules/@types"
 export WORKSTREAM_VERIFY_BUN_DECLARATION="$qa/node_modules/bun-types/index.d.ts"
@@ -337,8 +340,11 @@ node "$qa/node_modules/playwright-core/cli.js" install --no-shell chromium firef
 
 The aggregate verifier snapshots the checked-in candidate through both
 marketplace catalogs, checks TypeScript and the launcher, builds the browser
-and CLI bundles, and runs local tests and browser journeys. Record the
-candidate source commit and the synthetic marketplace commit separately.
+and CLI bundles, and runs local tests and browser journeys. Save the
+generated dependency lockfile with the verification record and use
+`npm --prefix "$qa" ci` when repeating that dependency set. Record the Bun
+and TypeScript versions, candidate source commit and synthetic marketplace
+commit separately.
 The harness stops its hubs and browsers, removes their disposable roots
 and keeps the captures in `$qa`. Preserve selected captures, then remove
 that disposable dependency directory. The fixture uses disposable
@@ -359,7 +365,10 @@ contrast, overflow, empty states and reduced motion where applicable.
 Stay in the same disposable verification account and protected exact-candidate
 checkout. Use the same verified `runtime` and dependencies. Keep the synthetic
 aggregate result separate. This rehearsal extracts its browser driver from
-the genuine Git commit and records each catalog separately.
+the genuine Git commit and records each catalog separately. Use both pinned
+Playwright browser builds with no executable overrides and no skipped
+engine. Record each engine's executable and captures under its catalog.
+Keep any overridden run separate from the installed proof.
 
 ```sh
 (
@@ -558,16 +567,20 @@ deferred.
 
 ## Open a chat or send a reply
 
-Set `--claude-chat` to the exact URL of a Claude cloud session you verified
-in your account. Set `--chat-label` to the exact destination recorded in the
-ledger. For a local Claude Remote Control session, configure its URL with
+For credentialed sends, use an installed version that supports the protected
+legacy reader. Do not start that reader from a development checkout. Use the
+verified physical Claude executable and selected protected profile directory.
+Set `--claude-chat` to the exact cloud session URL you verified in that
+profile. Set `--chat-label` to the exact destination recorded in the ledger.
+For a local Claude Remote Control session, configure its URL with
 `--chat-link NAME=URL` and use **Open chat**. The Claude CLI documents
 `--cloud` follow-ups for cloud sessions.
 [Claude cloud-session follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli)
 
 ```sh
-bun plugins/vh-adlc/scripts/workstream/cli.ts serve \
+"$dashboard" exec serve \
   --workstream mac-workstream --github 'michielvha/vh-adlc#179' --markdown-ledger \
+  --claude-executable "$claude_executable" --claude-profile "$claude_profile" \
   --claude-chat 'https://claude.ai/code/SESSION_ID' --chat-label 'macbook-vh-adlc' \
   --chat-link 'feature worker=https://claude.ai/code/WORKER_SESSION_ID'
 ```
@@ -593,7 +606,9 @@ declared reply is malformed or a choice has multiple distinct replies. When the
 question cannot send, use **Open chat** or its recorded answer channel.
 If **Send reply** is available, review the question, choice, exact text
 and destination before choosing **Send now**. The dashboard checks that
-confirmation against a fresh ledger read before sending through Claude Code.
+confirmation against a revalidated GitHub response at submission. An ordinary
+poll or cached view cannot authorize sending. Failed revalidation leaves
+the reply unsent.
 If the format, choice or destination has changed, refresh and confirm
 the current reply. A reader configured only with `--chat-link` opens chats
 and has no send endpoint. A queue receipt means Claude accepted the message.
@@ -601,8 +616,11 @@ Subsequent approvals and work happen in that chat. [Claude Code CLI follow-ups](
 
 If the ledger changed, refresh the dashboard and review the current choice. If
 delivery is uncertain, check the chat before replying again. The reader keeps
-local reservations for attempted sends across restarts and releases them only
-after a confirmed rejection. Receipts contain no message text.
+local reservations for attempted sends across restarts and ledger formats.
+A reservation can also hold a newer question that reuses the same ID and
+destination. Check the original chat and answer a genuinely new decision
+there. The reader releases that reservation only after a confirmed rejection.
+Receipts contain no message text.
 
 ## Local verification
 
