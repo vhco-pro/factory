@@ -123,13 +123,19 @@ function recordingSender(sent: string[], label = "Worker", url = "https://claude
 
 const quotedReplyProse = 'Please reply in "Worker" when ready. Read PR #41: it has the checklist.';
 const unquotedReplyProse = "Please reply in the Worker chat tomorrow. Read PR #41: it has the checklist.";
+const timedReplyProse = 'Please reply in "Worker" at 10:30 UTC. Read PR #41: it has the checklist.';
+const linkedReplyProse = "Please reply in the Worker chat using [PR #41: checklist](https://github.com/example/project/pull/41#check:guide) tomorrow. Read PR #41: it has the checklist.";
+const linkedReplyDetail = "Please reply in the Worker chat using PR #41: checklist tomorrow. Read PR #41: it has the checklist.";
 
 test.each([
   ['Reply in "": "park".', quotedReplyProse],
   ["Reply in Worker queue: wait now.", unquotedReplyProse],
   ["**Reply in Worker queue:** wait now.", quotedReplyProse],
   ["**Reply in Worker queue**: wait now.", unquotedReplyProse],
-])("the legacy reader blocks only the question with a malformed declaration: %s", async (declaration, siblingProse) => {
+  ["Reply in Worker queue: wait now. Read PR #42: check this first.", timedReplyProse],
+  ["Reply in Worker queue: wait now. Read PR #42: check this first.", linkedReplyProse, linkedReplyDetail],
+])("the legacy reader blocks a malformed declaration (%s) and keeps sibling prose (%s)",
+async (declaration, siblingProse, siblingDetail = siblingProse) => {
   const malformed = [
     "## Sub-sessions",
     "| Feature | State | Next step |",
@@ -183,7 +189,7 @@ test.each([
   expect(blocked.options[1].reply).toBeUndefined();
   expect(replyProblems).toEqual({ [blocked.id]: "malformed" });
   expect(currentToken).toBeUndefined();
-  expect(valid.options[0].detail).toContain(siblingProse);
+  expect(valid.options[0].detail).toContain(siblingDetail);
   expect((await submit(valid.id, snapshot.revision, replyApprovals[valid.id].tokens[0])).status).toBe(202);
   expect(sent).toEqual(["check  it"]);
 });

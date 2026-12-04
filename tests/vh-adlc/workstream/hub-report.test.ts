@@ -548,18 +548,24 @@ test.each([
   "Please reply in the Worker chat tomorrow. Read PR #41: it has the checklist.",
   'Please reply in "Worker" when ready! Read PR #41: it has the checklist.',
   "Please reply in the Worker chat tomorrow; read PR #41: it has the checklist.",
+  'Please reply in "Worker" at 10:30 UTC. Read PR #41: it has the checklist.',
+  "Please reply in the Worker chat at 08:05. Read PR #41: it has the checklist.",
+  'Please reply in "Worker" using [the checklist](https://github.com/example/work/pull/41) tomorrow. Read PR #41: it has the checklist.',
+  "Please reply in the Worker chat using [PR #41: checklist](https://github.com/example/work/pull/41#check:guide) tomorrow. Read PR #41: it has the checklist.",
 ])("both Markdown preparers preserve ordinary instructions before later prose: %s", (prose) => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".',
     '**Which next step?** Review the checklist.\n  A: ' + prose + ' Reply in "Worker": "check  it".');
   const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status",
     "--ledger-url", ledgerUrl, "--observed-at", observedAt];
   const plain = prepared(body, ["--markdown", ...args]);
-  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [] },
+  const reference = { kind: "pull-request", number: 41, state: "open" };
+  const observed = prepared({ repository: "https://github.com/example/work", markdown: body, references: [reference] },
     ["--markdown-observations", ...args]);
   const questions = [plain, observed].map(({ questions }) =>
     questions.find(({ title }: { title: string }) => title === "Which next step?"));
   const expected = { channel: "Worker", options: [{ detail: prose, reply: "check  it" }] };
   expect(questions).toMatchObject([expected, expected]);
+  expect(observed.references).toContainEqual(reference);
 });
 
 test("other independent same-line fields do not reserve earlier reply prose", () => {
