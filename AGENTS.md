@@ -31,4 +31,5 @@ Feature documents: docs/specs/
   `golangci-lint run` (v2.15.0), and `go mod tidy -diff`.
 - The vh-adlc plugin checker: `bun test tests/vh-adlc --parallel --timeout 60000`, with `go` on
   PATH and network access to GitHub. CI runs the same command.
+- The Mac workstream dashboard: follow [local setup, seed, verification and cleanup](plugins/vh-adlc/scripts/workstream/README.md#verify-the-installed-private-dashboard).
 - The github-app-registration plugin: `bun test --cwd plugins/github-app-registration/skills/github-app-registration/scripts`.

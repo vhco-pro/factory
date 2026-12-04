@@ -100,6 +100,7 @@ See the [marketplace guide](docs/reference/marketplace.md) for availability and 
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout and local checks.
 Run `bun test tests/vh-adlc --parallel --timeout 60000` for the full plugin suite.
+For the Mac dashboard, see [local setup and verification](plugins/vh-adlc/scripts/workstream/README.md#verify-the-installed-private-dashboard).
 Report bugs and suggest improvements in [GitHub Issues](https://github.com/michielvha/vh-adlc/issues).
 
 Maintained by [VH & Co](https://vhco.pro).

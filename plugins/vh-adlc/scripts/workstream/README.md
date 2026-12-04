@@ -23,8 +23,11 @@ states are labelled as unrecorded.
 Run the hub, publisher, and browser in your trusted Mac account. Run checkout
 processes in a different, non-admin account while the trusted installation,
 state, keys, or sockets exist. The launcher checks its input paths and the
-owner-only dashboard settings. Make a separate clone of the upstream marketplace
-in an owner-only directory outside the checkout used by the orchestrator.
+owner-only dashboard settings. Make a standalone clone of the upstream
+marketplace under the trusted account's real home. Use a physical mode-`0700`
+directory outside the dashboard settings and the orchestrator's checkout.
+Use the clone's own `.git` directory and objects. Linked worktrees, Git
+alternates and a clone in a temporary directory are refused.
 Both catalogs are delivered on `refs/heads/main` of `michielvha/vh-adlc`.
 Verify the upstream and select an approved exact commit before installation.
 Use the absolute physical path of a verified Bun executable. The launcher
@@ -79,7 +82,9 @@ exact hostname per launch. Use the printed hostname with its port.
 Choose a name unused even when compared without letter case. On
 case-insensitive volumes a case-only variant can point to an existing store.
 The setup below stops before creating issuer files if the selected directory
-already exists. Use the original store name for normal restart or rollback.
+already exists. If first setup was interrupted, choose a different unused
+name and repeat it there. Leave the incomplete directory and existing stores
+alone. Use the original store name for normal restart or rollback.
 
 ```sh
 store_name=mac-dashboard
@@ -224,7 +229,15 @@ selected bundle before publishing. The copy command never replaces it.
 
 The default grant accepts observations up to two hours old. Review the
 binding and full report in the terminal, then enter `yes` to publish those
-bytes. On an uncertain result, look up the IDs from the `attempt` record.
+bytes. The [publication contract](../../../../docs/specs/workstream-gui.md#preparation-and-publishing)
+defines four plain terminal outcomes.
+
+- `SKIP Publish cancelled` means confirmation ended before submission.
+- `OK Publish committed` prints the committed revision.
+- `FAIL Publish refused` gives a safe reason to correct before another attempt.
+- `> Publish uncertain` means the request may have committed. Look up the
+  receipt using the original store, grant and event IDs from the `attempt`
+  record before deciding whether to retry.
 
 ```sh
 "$dashboard" exec hub receipt --workspace local --workstream mac \
@@ -280,8 +293,9 @@ question IDs with the uncertain request. An expired report refuses with
 `expired_report`. A replacement can give a newer status for a reused
 question ID, or a conflict if it arrives during lookup. Return to the
 current dashboard after either case and confirm a pairing only for an
-eligible current question. An unavailable or newer status leaves the earlier
-operation unresolved.
+eligible current question. Status shows the presently effective pairing.
+Even with matching IDs and destination, another operation may have created
+the current pairing. Status carries no receipt for the earlier request.
 
 ### Verify the installed private dashboard
 
@@ -315,6 +329,91 @@ that no fixture connects to a real Claude session. Review the populated,
 empty, stale, recovered, and restarted captures in both browser sizes.
 Use 320 × 568 and 844 × 390 to check long choices, reply text and available
 actions in both engines. Check keyboard reachability and horizontal clipping.
+
+#### Verify both exact catalog installs
+
+Run from the clean candidate checkout with the dependencies above. Set
+`runtime` to the verified physical Bun path from installation. Save the
+current synthetic fixture result separately. Use these commands for the
+genuine Git commit and keep the catalog outputs separate.
+
+```sh
+(
+  set -eu
+  umask 077
+  run=$(mktemp -d "$HOME/.vh-workstream-catalog.XXXXXX")
+  git clone --no-local --no-checkout "$PWD" "$run/marketplace"
+  chmod 700 "$run/marketplace"
+  git -C "$run/marketplace" cat-file -e "$candidate^{commit}"
+  package=plugins/vh-adlc/scripts/workstream
+  git -C "$run/marketplace" show "$candidate:$package/launch.sh" > "$run/launcher.sh"
+  "$runtime" -e '
+    console.log(JSON.stringify({
+      schemaVersion: 1, workspaceId: "local", workstreamId: "mac",
+      source: "Mac workstream", observedAt: new Date().toISOString(),
+      historyCoverage: "unknown", sessions: [], deliveries: [], decisions: [],
+      questions: [{
+        id: "fixture-question", sessionId: null, title: "Ship the fixture?",
+        reason: "Confirm the local dashboard can display a new report.",
+        target: null, channel: null,
+        options: [{ id: "wait", label: "Wait", detail: "Read the report first." }],
+      }],
+    }));
+  ' > "$qa/seed.json"
+  for catalog in claude codex; do
+    root="$run/$catalog"
+    captures="$qa/captures/$candidate/$catalog"
+    mkdir -p "$captures"
+    /bin/bash -p "$run/launcher.sh" --fixture "$root" install "$catalog" "$run/marketplace" "$candidate" "$runtime"
+    test "$(cat "$root/current")" = "$candidate"
+    /bin/bash -p "$root/launch.sh" --fixture "$root" exec --help
+    /bin/bash -p "$root/launch.sh" --fixture "$root" exec hub prepare < "$qa/seed.json" > "$captures/prepared.jsonl"
+    selected="$root/versions/$candidate/scripts/workstream"
+    "$runtime" build "$selected/cli.ts" --target=bun --outfile "$captures/cli-bundle.js"
+    "$runtime" build "$selected/dashboard.ts" --target=browser --outfile "$captures/dashboard-bundle.js"
+    WORKSTREAM_INSTALLED_SCRIPTS="$selected" "$runtime" tests/vh-adlc/workstream/browser-smoke.mjs \
+      "$qa/node_modules/playwright-core/index.mjs" "$captures" --hub
+  done
+  printf '%s\n' "Disposable installation root: $run"
+)
+```
+
+Keep the output digest, genuine source SHA and capture paths for each catalog.
+The browser fixture signs in over trusted HTTPS using a disposable profile.
+After it exits, remove only the printed disposable installation root when
+the captures are retained. The candidate code is loaded from the sealed
+install. The browser test driver comes from the candidate checkout.
+
+For the before captures, resolve `git merge-base "$candidate" origin/main`
+and check out that exact commit in a separate disposable source. If that
+commit has the same private screen, use its selected payload with the same
+synthetic browser fixture, browser build, viewport, zoom and theme. Use
+only the compatible capture steps when the base lacks a new assertion.
+Record any screen or state absent at either commit in the capture index.
+At head, capture each new or changed state. Keep the matching base and
+candidate SHA and the fixture, browser and catalog beside the images.
+
+#### Open a seeded private dashboard
+
+Use a disposable Mac owner account and the ordinary installed launcher.
+Follow [the store and issuer setup](#configure-trusted-https-and-start-the-hub)
+for a new store with workspace `local`, workstream `mac` and source
+`Mac workstream`. The catalog check creates `$qa/seed.json` and a prepared
+report for each catalog. Prepare the input again if its observation is
+too old for the current grant. Start the hub in one terminal and open its
+printed HTTPS URL. In a second terminal, activate the grant and confirm
+the prepared synthetic report at the ordinary publisher prompt.
+
+```sh
+"$dashboard" exec hub activate --workspace local --workstream mac
+"$dashboard" exec hub publish --workspace local --workstream mac < "$qa/captures/$candidate/codex/prepared.jsonl"
+```
+
+The dashboard is ready when it shows Fresh and the question “Ship the fixture?”.
+Use [the aggregate checks](#verify-the-installed-private-dashboard) for the
+browser assertions. Stop the hub with Ctrl-C, close its browser, then remove
+the disposable profile's issuer trust and discard the owned disposable
+environment when finished.
 
 Record the separate Mac rehearsals after obtaining the required access.
 
@@ -411,8 +510,12 @@ deferred.
 
 ## Open a chat or send a reply
 
-Start Claude Code signed in, then add the exact Remote Control chat link and its name
-to the dashboard command.
+Set `--claude-chat` to the exact URL of a Claude cloud session you verified
+in your account. Set `--chat-label` to the exact destination recorded in the
+ledger. For a local Claude Remote Control session, configure its URL with
+`--chat-link NAME=URL` and use **Open chat**. The Claude CLI documents
+`--cloud` follow-ups for cloud sessions.
+[Claude cloud-session follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli)
 
 ```sh
 bun plugins/vh-adlc/scripts/workstream/cli.ts serve \
@@ -429,10 +532,12 @@ exact chat name from the ledger.
 The private dashboard's reviewed behavior is described in the
 [workstream spec](../../../../docs/specs/workstream-gui.md). For the older
 ledger reader, **Send reply** requires exact, distinct reply text and the
-same recorded destination for every reply in the question. That destination
-must match the chat configured by `--claude-chat` and `--chat-label`.
-The spec's question-wide check also blocks sending when any declared reply
-is malformed, including one embedded after ordinary choice text. When the
+same recorded destination for every reply in the question. A valid managed
+structured snapshot takes precedence over Markdown prose. For a structured
+question using the generic `Orchestrator chat` label, explicitly supply
+`--chat-label 'Orchestrator chat'` and the verified cloud URL with
+`--claude-chat`. The question-wide Markdown check blocks sending when any
+declared reply is malformed or a choice has multiple distinct replies. When the
 question cannot send, use **Open chat** or its recorded answer channel.
 If **Send reply** is available, review the chat and exact text before choosing
 **Send now**. The dashboard checks the current ledger again before sending
