@@ -550,6 +550,8 @@ test.each([
   "Please reply in the Worker chat tomorrow; read PR #41: it has the checklist.",
   'Please reply in "Worker" at 10:30 UTC. Read PR #41: it has the checklist.',
   "Please reply in the Worker chat at 08:05. Read PR #41: it has the checklist.",
+  'Please reply in "Worker" at 2026-11-30T12:15:00+02:00. Read PR #41: it has the checklist.',
+  'Please reply in "Worker" at https://example.invalid:8443/chat. Read PR #41: it has the checklist.',
   'Please reply in "Worker" using [the checklist](https://github.com/example/work/pull/41) tomorrow. Read PR #41: it has the checklist.',
   "Please reply in the Worker chat using [PR #41: checklist](https://github.com/example/work/pull/41#check:guide) tomorrow. Read PR #41: it has the checklist.",
 ])("both Markdown preparers preserve ordinary instructions before later prose: %s", (prose) => {
