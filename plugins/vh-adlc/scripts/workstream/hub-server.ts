@@ -179,8 +179,9 @@ async function browserAssets(scope: string, repository: string | undefined) {
 }
 
 function browserHandler(store: HubStore, scope: string, access: HubAccess, secret: string, url: () => URL,
-  assets: Awaited<ReturnType<typeof browserAssets>>) {
+  assets: Awaited<ReturnType<typeof browserAssets>>, certificateExpired: () => boolean) {
   return (request: Request): Response => {
+    if (certificateExpired()) return response({ schemaVersion: 1, reason: "certificate_expired" }, 503);
     const site = request.headers.get("sec-fetch-site");
     const origin = request.headers.get("origin");
     if (request.headers.get("host") !== url().host || (origin && origin !== url().origin) ||
@@ -243,7 +244,7 @@ export async function startHub(options: HubOptions) {
     const wasSocket = checkHubEntry(socket, "socket", true);
     const hostname = randomBytes(16).toString("hex") + ".workstream.localhost";
     issuerLock = lockDashboardIssuer(options.stateDir, "shared");
-    const tls = issueDashboardLeaf(options.stateDir, hostname);
+    const { tls, certificateExpired } = issueDashboardLeaf(options.stateDir, hostname);
     const assets = await browserAssets(scope, options.repository);
     const browserSecret = randomBytes(24).toString("base64url");
     const adminSecret = randomBytes(24).toString("base64url");
@@ -258,7 +259,7 @@ export async function startHub(options: HubOptions) {
     checkHubEntry(socket, "socket");
     let url: URL;
     browser = Bun.serve({ hostname: "127.0.0.1", port: 0, tls,
-      fetch: browserHandler(store, scope, { ...binding, role: "browser" }, browserSecret, () => url, assets) });
+      fetch: browserHandler(store, scope, { ...binding, role: "browser" }, browserSecret, () => url, assets, certificateExpired) });
     url = new URL(`https://${hostname}:${browser.port}/`);
     return { url, socket, browserSecret, adminSecret, close };
   } catch (error) {

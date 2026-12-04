@@ -111,6 +111,7 @@ function confirmation(view: DashboardView, ask: Question, reply: string): Confir
 export async function startReader(source: WorkstreamSource, transport?: {
   hostname: string;
   tls: Bun.TLSOptions;
+  certificateExpired: () => boolean;
 }) {
   if (!identifier.test(source.workspaceId) || !identifier.test(source.workstreamId)) {
     throw new Error("Invalid workspace or workstream ID");
@@ -257,6 +258,9 @@ export async function startReader(source: WorkstreamSource, transport?: {
     if (matches?.length === 1) return matches[0];
   }
 
+  const certificateExpired = transport?.certificateExpired ?? (() => false);
+  const expiredResponse = () => response("This dashboard certificate has expired. Restart the dashboard and use its new address.", "text/plain", 503);
+
   async function queueReply(request: Request, replies: ReplyDelivery) {
     const type = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     if (type !== "application/json") return response("Expected JSON", "text/plain", 415);
@@ -272,9 +276,12 @@ export async function startReader(source: WorkstreamSource, transport?: {
     const { askId, revision, option, approvalToken } = input;
     const { readLedgerForReply } = source;
     if (!readLedgerForReply || !replies.withHold) return response(changedLedger, "text/plain", 409);
+    if (certificateExpired()) return expiredResponse();
     const refuse = (message: string, status = 409) => ({ refused: response(message, "text/plain", status) });
     const result = await replies.withHold(async () => {
+      if (certificateExpired()) return { refused: expiredResponse() };
       const latest = await readAndCache(readLedgerForReply);
+      if (certificateExpired()) return { refused: expiredResponse() };
       const snapshot = latest.snapshot;
       if (latest.state !== "current" || !snapshot) return refuse(changedLedger);
       const ask = snapshot.asks?.find(({ id, status }) => id === askId && (status === undefined || status === "open"));
@@ -305,6 +312,7 @@ export async function startReader(source: WorkstreamSource, transport?: {
     development: false,
     maxRequestBodySize: 4096,
     async fetch(request, running) {
+      if (certificateExpired()) return expiredResponse();
       const host = `${transport?.hostname ?? "127.0.0.1"}:${running.port}`;
       const expectedOrigin = `${transport ? "https" : "http"}://${host}`;
       const origin = request.headers.get("origin");
@@ -330,9 +338,12 @@ export async function startReader(source: WorkstreamSource, transport?: {
         case "/": return response(html, "text/html; charset=utf-8");
         case "/dashboard.css": return response(css, "text/css; charset=utf-8");
         case "/dashboard.js": return response(js, "text/javascript; charset=utf-8");
-        case "/api/snapshot":
+        case "/api/snapshot": {
           if (!authorizedStream(viewer, url.searchParams, source)) return response("Workstream unavailable", "text/plain", 404);
-          return response(JSON.stringify(await approvalView(await checkLedger())), "application/json; charset=utf-8");
+          const view = await approvalView(await checkLedger());
+          if (certificateExpired()) return expiredResponse();
+          return response(JSON.stringify(view), "application/json; charset=utf-8");
+        }
         default: return response("Not found", "text/plain", 404);
       }
     },

@@ -3,6 +3,7 @@ import { createHash, createPrivateKey, randomBytes, randomUUID, X509Certificate 
 import { chmodSync, closeSync, constants, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync,
   rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { advanceEffectiveClock, macContinuousClock } from "./hub-clock";
 import { checkHubDirectory, checkHubEntry } from "./hub-transfer";
 
 function acquireLock(path: string, mode: "shared" | "exclusive", busyMessage: string, requireRollbackJournal = false) {
@@ -118,7 +119,16 @@ subjectAltName=DNS:${hostname}
         !(leafStart >= issuerStart && leafStart <= checkedAt && leafEnd > checkedAt && leafEnd <= expiresAt)) {
       throw new Error("The per-run certificate did not verify");
     }
-    return { key, cert };
+    const continuousClock = macContinuousClock();
+    let effective = { wallMs: checkedAt, continuousMs: continuousClock().continuousMs };
+    return {
+      tls: { key, cert },
+      certificateExpired() {
+        // Existing and resumed TLS sessions can outlive the certificate.
+        effective = advanceEffectiveClock(effective, { wallMs: Date.now(), continuousMs: continuousClock().continuousMs });
+        return effective.wallMs >= leafEnd;
+      },
+    };
   } finally { rmSync(stage, { recursive: true, force: true }); }
 }
 

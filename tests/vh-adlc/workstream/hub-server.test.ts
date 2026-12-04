@@ -198,6 +198,24 @@ keyUsage=critical,keyCertSign,cRLSign
       expect(leaf.checkHost(hub.url.hostname, { subject: "never", wildcards: false })).toBe(hub.url.hostname);
       expect(leaf.verify(issuer.publicKey)).toBe(true);
       expect(leaf.validTo).toBe(issuer.validTo);
+      const actualTime = Date.now;
+      const cutoff = Date.parse(leaf.validTo);
+      const authorization = "Basic " + btoa("owner:" + hub.browserSecret);
+      try {
+        // Keep the handshake clock unchanged so application admission is tested independently.
+        Date.now = () => cutoff - 1;
+        expect((await request(hub.url, f.cert, scope + "/view", { authorization })).status).toBe(200);
+        Date.now = () => cutoff;
+        const expired = await request(hub.url, f.cert, scope + "/view", { authorization });
+        expect(expired.status).toBe(503);
+        expect(expired.output.split("\r\n\r\n")[1]).toBe('{"schemaVersion":1,"reason":"certificate_expired"}');
+        Date.now = () => cutoff - 1;
+        expect((await request(hub.url, f.cert, "/", { authorization })).status).toBe(503);
+        const meta = await fetch("http://workstream-admin.localhost" + scope + "/meta", {
+          unix: hub.socket, headers: { Authorization: "Bearer " + hub.adminSecret },
+        });
+        expect(meta.status).toBe(200);
+      } finally { Date.now = actualTime; }
     } finally { hub.close(); }
   } finally { f.remove(); }
 });

@@ -86,8 +86,8 @@ export async function openProtectedLegacyReader(settingsDir: string, home: strin
     instance = acquireLegacyReader(settingsDir);
     issuer = lockDashboardIssuer(stateDir);
     const hostname = randomBytes(16).toString("hex") + ".workstream.localhost";
-    const tls = issueDashboardLeaf(stateDir, hostname);
-    const active = await startReader(protectedLegacySource(options, home), { hostname, tls });
+    const transport = issueDashboardLeaf(stateDir, hostname);
+    const active = await startReader(protectedLegacySource(options, home), { hostname, ...transport });
     let closing: Promise<void> | undefined;
     return { ...active, url: new URL(`https://${hostname}:${active.server.port}/`), close: () => closing ??= (async () => {
       try { await active.server.stop(false); }

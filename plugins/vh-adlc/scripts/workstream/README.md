@@ -149,7 +149,10 @@ On the exact printed HTTPS origin, open the normally trusted
 site's certificate details in your browser and read the site certificate's
 expiry. Use `/usr/bin/openssl x509 -in "$settings/issuer.pem" -noout -enddate`
 to compare the issuer's expiry. Restart before the earlier date. If the
-issuer expires first, renew and verify it before restarting.
+issuer expires first, renew and verify it before restarting. After the
+leaf cutoff, an existing or resumed browser session also loses access to
+reports, chat links and sends. The owner socket remains independent of
+HTTPS certificate expiry.
 [Chromium local trust](https://chromium.googlesource.com/chromium/src/+/main/net/data/ssl/chrome_root_store/faq.md)
 [Firefox certificate authority setup](https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox)
 
@@ -531,9 +534,13 @@ Run the browser driver's `--hub-tls-cutoff` mode with the same pinned
 browsers and an empty capture directory. It creates a short-lived issuer
 and uses disposable trust in each engine. Compare each browser's served
 leaf expiry with the issuer, then check that a new browser process refuses
-the same origin after expiry without receiving an HTTP response. The
-owner socket checks the current report and pairing independently of TLS.
-Keep the resulting `tls-cutoff.json` with the exact source SHA.
+the same origin after expiry without receiving an HTTP response. An
+already-open page in each engine reconnects after cutoff. It must keep the
+last report and read time, show Stale and disable native chat links. If TLS
+resumes, the expired origin returns a certificate-expired response without
+a report or redirect. The owner socket checks the current report and pairing
+independently of TLS. Keep
+`tls-cutoff.json` and the stale page captures with the exact source SHA.
 
 In both protected legacy modes,
 verify that the replacement server on a retired port responds at its own

@@ -154,6 +154,17 @@ printf '%s\\n' '{"ok":true,"session_id":"cse_Fixture"}'
     expect(seen.at(-1)).toMatchObject({ auth: `Bearer ${token}`, control: "no-cache, no-store", cache: "no-store" });
     expect(seen.at(-1)?.url.searchParams.has("_vh_reply")).toBe(true);
     expect(readFileSync(obsoleteFile, "utf8")).toBe("sentinel, not a database");
+    const callsBeforeExpiry = seen.length;
+    const actualTime = Date.now;
+    const expiredTime = actualTime() + 2 * 24 * 60 * 60_000;
+    try {
+      Date.now = () => expiredTime;
+      const stale = await visit("/api/snapshot");
+      expect(stale).toEqual({ status: 503, body: "This dashboard certificate has expired. Restart the dashboard and use its new address." });
+      expect((await visit("/api/replies", ["-H", `Origin: ${active.url.origin}`, ...submit])).status).toBe(503);
+      expect(seen).toHaveLength(callsBeforeExpiry);
+      expect(readFileSync(recorded, "utf8")).toBe("1115 include-harness");
+    } finally { Date.now = actualTime; }
     await active.close();
     active = undefined;
     const afterShutdown = lockLegacySelection(settings, "exclusive");
