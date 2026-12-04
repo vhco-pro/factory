@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { prepareHubReport, ReportFieldError, validateSnapshot } from "../../../plugins/vh-adlc/scripts/workstream/ledger";
 import { decisionChoices } from "../../../plugins/vh-adlc/scripts/workstream/decision-choices";
-import { readMarkdownLedger } from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
+import { readMarkdownLedger, readMarkdownLedgerView } from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
 import { bunChild } from "./fixtures/runtime";
 
 const cli = fileURLToPath(new URL("../../../plugins/vh-adlc/scripts/workstream/cli.ts", import.meta.url));
@@ -2385,6 +2385,51 @@ test.each([
     expect(standard.deliveries).toMatchObject([{ id: "pr-46", recordedAt: day + "T00:00:00.000Z", source: correctionAnchor(anchor) }]);
     expect(standard.references).toContainEqual({ kind: "pull-request", number: 46, state: "merged" });
   }
+});
+
+const fenceCases = [
+  ["backtick text suffix", "```text", ["```still-inside-the-fence"], "```"],
+  ["tilde text suffix", "~~~text", ["~~~ still inside"], "~~~ \t"],
+  ["shorter and different markers", "````text", ["```", "~~~~~"], "````` \t"],
+] as const;
+
+for (const [name, opener, literalMarkers, closer] of fenceCases) {
+  test.each(["questions", "sessions"] as const)(`fenced Markdown keeps the next question and archived row after ${name} in %s`, (location) => {
+    const repository = "https://github.com/example/work";
+    const block = [opener, ...literalMarkers,
+      '- **Hidden example.** Reply in "": "never send".', '| Hidden row | local | local | local | archived | hidden |', closer, ""].join("\n");
+    const body = markdown.replace('- **Cookie wait (#163).** Narrow: reduce scope. Others: replace, park. Recommendation: narrow. Reply: "cookie: narrow".\n', "")
+      .replace("| #239 Worker | codex exec | done | inspect history |",
+      "| #239 Worker | codex exec | done, archived | inspect history |")
+      .replace(location === "questions" ? "## Open decisions\n" : "## Sub-sessions\n",
+        (heading) => heading + "\n" + block);
+    const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status",
+      "--ledger-url", ledgerUrl, "--observed-at", observedAt];
+    const standard = prepared(body, ["--markdown", ...args]);
+    const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+    for (const report of [standard, observed]) {
+      expect(report.sessions.map(({ name }: { name: string }) => name)).toEqual(["#163 Cookie wait", "#239 Worker"]);
+      expect(report.sessions[1]).toMatchObject({ archived: true, state: "done" });
+      expect(report.questions.map(({ title }: { title: string }) => title)).toEqual([
+        "Cookie wait (#163).", "Which next step?",
+      ]);
+      expect(report.questions[1].options).toMatchObject([{ reply: "continue" }]);
+    }
+    const legacy = readMarkdownLedgerView({ title: "Mac workstream", body, updatedAt: observedAt }, "mac", ledgerUrl);
+    expect(legacy.replyProblems).toEqual({});
+    expect(legacy.snapshot.asks?.map(({ title }) => title)).toEqual(["Cookie wait (#163).", "Which next step?"]);
+    expect(legacy.snapshot.asks?.[1].options).toMatchObject([{ reply: "continue" }]);
+    expect(legacy.snapshot.sessions.map(({ name }) => name)).toEqual(["#163 Cookie wait", "#239 Worker"]);
+    expect(legacy.snapshot.sessions[1]).toMatchObject({ state: "done", activity: "done, archived" });
+  });
+}
+
+test("choice parsing ignores malformed reply examples inside a fence before an exact reply", () => {
+  const result = decisionChoices([
+    "~~~example", "~~~ not a close", 'B: Hidden. Reply in "": "never send".', "~~~~ \t", "",
+    'A: Real choice. Reply in "Worker": "keep  now".',
+  ].join("\n"));
+  expect(result).toEqual({ context: "", choices: [{ label: "A", detail: "Real choice.", replyChannel: "Worker", reply: "keep  now" }] });
 });
 
 test("links inside code and negated draft creation do not establish forge facts", () => {
