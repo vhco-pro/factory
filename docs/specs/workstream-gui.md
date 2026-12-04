@@ -1799,6 +1799,7 @@ None.
 | 2026-12-04 | R-100 | spec | `5aa5fa5d8df6c284d8cc4a171b900e52a61edf16` | gpt-6.2-sol | procedural | 1 blocking, 6 should-fix, 0 nit |
 | 2026-12-04 | R-101 | spec | `b12fe062599cda74b47b0bea1eeb17553d54a102` | gpt-6.2-sol | procedural | 1 blocking, 6 should-fix, 1 nit |
 | 2026-12-04 | R-102 | spec | `24d1573ba6c3e6237ae3a6d703bd28edf18e183f` | gpt-6.2-sol | procedural | 0 blocking, 8 should-fix, 0 nit |
+| 2026-12-04 | R-103 | spec | `e557e94867967bbcedd6a48d7ca696368a5b3e44` | gpt-6.2-sol | procedural | 0 blocking, 6 should-fix, 0 nit |
 
 ### R-1
 
@@ -9056,6 +9057,50 @@ SEVERITY: should-fix
 WHERE: Context > Owner summary > native actions. Design > Preparation and publishing > legacy navigation. Design > Dashboard and native links > glossary and Claude conversation check. Acceptance Criteria > AC-03. Test Plan > AC-03. Tasks > T90, T100 and T106. Workstream README > Private Mac dashboard, Pair a question and Open a chat or send a reply.
 EVIDENCE: The private hub explicitly tells the owner to check the active Claude conversation. The older reader accepts a local Remote Control URL through `--chat-link`, but `workstream/README.md:965-989` tells the reader to answer in the session that **Open chat** opens without the same check. Claude documents that a Remote Control connection can stay open after `/resume` and route new messages to the newly active conversation. That behavior follows the connection regardless of which reader opened it. [Claude Remote Control conversation switching](https://code.claude.com/docs/en/remote-control#what-connected-devices-see)
 PROPOSAL: Carry the active-conversation instruction into the legacy Remote Control navigation flow and its guide. Verify that owners see it before replying and can still use the recorded answer channel if they cannot confirm the active conversation.
+
+### R-103
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > launcher upgrade and rollback. Design > Runtime, trust and installation > version selection and protected reader shutdown. Design > Browser and owner API > rollback. Test Plan > AC-05 and AC-08. Tasks > T98, T103 and T95. Workstream README > Install from a selected marketplace commit.
+EVIDENCE: The revised guide puts the `select` command at `workstream/README.md:83-84` and the shutdown prerequisite at lines 95-98. That prerequisite applies to all version switches, while AC-05 explicitly exercises an upgrade with the preceding hub still serving. The revised rollback proof in AC-08 starts after the reader stops. The design keeps launches bound to their selected payload but leaves undefined what happens when a protected reader launch overlaps rollback.
+PROPOSAL: Put the shutdown and send-settlement steps before the rollback command and distinguish rollback from a live upgrade. Define the outcome of an overlapping protected launch and verify that the older selection cannot become active while a protected sender can still begin accepting confirmations.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > dedicated issuer. Design > Browser and owner API > issuer setup, renewal and restoration. Design > Preparation and publishing > protected legacy HTTPS. Test Plan > AC-05 and installed dashboard verification > issuer trust. Tasks > T109, T110 and T95. Workstream README > Configure trusted HTTPS and start the hub, Renew the issuer for an existing store and Verify the installed private dashboard.
+EVIDENCE: The revised issuer requirements at `docs/specs/workstream-gui.md:315-320` constrain the DNS name form. The added browser proof uses an in-namespace DNS name and `fixture.other.localhost`. An issuer can pass both checks while its trust remains unrestricted for IP address identities, which are a separate name form. [RFC 5280, Name Constraints](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.2.1.10)
+PROPOSAL: Define the intended trust scope for IP address identities and verify it through each supported browser trust setup before approving the issuer for ordinary account use.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > earlier send reservations. Design > Runtime, trust and installation > protected legacy upgrade. Design > Preparation and publishing > prior locator binding and uncertain delivery. Test Plan > AC-03, AC-05 and AC-08. Tasks > T90, T98, T99, T103 and T95. Workstream README > Install from a selected marketplace commit and Open a chat or send a reply.
+EVIDENCE: The revised design at `docs/specs/workstream-gui.md:838-842` treats a generic provider failure after invocation as uncertain. The preceding sender treats a matching `ok: false` as rejected and deletes its marker at `replies.ts:49-55,79-84`. The upgrade proof starts with surviving markers. Even with every prior locator spelling supplied, an empty marker directory cannot establish the outcome of an attempt whose marker the previous sender removed.
+PROPOSAL: Specify how the owner establishes continuity for a previously used scope with no surviving marker, and keep unresolved scopes on native navigation. Add an upgrade check for that case alongside the existing surviving-marker checks.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > uncertain send recovery. Design > Preparation and publishing > uncertain delivery and native fallback. Test Plan > AC-03 and AC-08. Tasks > T90, T98 and T99. Workstream README > Open a chat or send a reply.
+EVIDENCE: `docs/specs/workstream-gui.md:832-842,856-860` retains the hold because delivery may still be unresolved and describes native chat as the route for a genuinely new decision. The guide at `workstream/README.md:1065-1069` tells the owner to check and answer in native chat while delivery is uncertain. A message that has yet to appear can still arrive after the owner repeats it.
+PROPOSAL: Tell the owner to use native chat to inspect the earlier attempt and reconcile its outcome before repeating the same reply. Keep the guidance for independently verified new decisions.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > native actions. Design > Preparation and publishing > legacy navigation. Design > Dashboard and native links > Open chat glossary entry. Acceptance Criteria > AC-03. Test Plan > AC-03. Tasks > T90 and T99. Workstream README > Open a chat or send a reply.
+EVIDENCE: The revised design at `docs/specs/workstream-gui.md:908-915` requires the conversation check beside a legacy Remote Control link. The guide supplies only `--chat-link NAME=URL`, and `cli.ts:178-182` and `replies.ts:15-29` retain only a label and canonical URL. The Mac ledger records a Remote Control connection using the same `claude.ai/code/session_…` URL form documented for cloud sessions. AC-03 tests one known Remote Control fixture without specifying how an ordinary configured link receives the warning. [Mac workstream ledger](https://github.com/michielvha/vh-adlc/issues/179), [Claude cloud-session follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli)
+PROPOSAL: Show the conversation check for legacy Claude navigation whenever the connection type is unknown. Verify it through the ordinary `--chat-link` route using a URL whose shape alone cannot distinguish the two session types.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > exact legacy send confirmation. Design > Preparation and publishing > approval token and confirmation view. Acceptance Criteria > AC-03. Test Plan > AC-03. Tasks > T90 and T99. Workstream README > Open a chat or send a reply.
+EVIDENCE: `docs/specs/workstream-gui.md:763-773` binds the token to the configured label and exact destination URL, but says only that the dialog displays the destination. The existing dialog at `dashboard.ts:363-367` displays the label and puts the URL in the link target. The AC-03 sender assertions can pass with that presentation even if two running readers share a label and point to different chats.
+PROPOSAL: Require the confirmation to display the verified destination URL or an unambiguous session identifier alongside the label. Verify the visible destination and the recording sender's destination in a fixture with the same label on two different chats.
 
 ## Sources
 
