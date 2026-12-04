@@ -1486,6 +1486,7 @@ None.
 | 2026-12-04 | R-91 | spec | `33b21b55768f019163a848f984a6ce22d92eb99a` | gpt-6.2-sol | procedural | 3 blocking, 7 should-fix, 1 nit |
 | 2026-12-04 | R-92 | spec | `affa2d561c0b5cbb84c5300d2cb0faf3c2029cc0` | gpt-6.2-sol | procedural | 2 blocking, 6 should-fix, 1 nit |
 | 2026-12-04 | R-93 | spec | `bbbb5ad53a27f69886dfce60113c3edd9e0a7063` | gpt-6.2-sol | procedural | 1 blocking, 8 should-fix, 1 nit |
+| 2026-12-04 | R-94 | spec | `908153077856abac20f451b1043e80c20eef210d` | gpt-6.2-sol | procedural | 2 blocking, 7 should-fix, 1 nit |
 
 ### R-1
 
@@ -8242,6 +8243,78 @@ SEVERITY: nit
 WHERE: Design > Preparation and publishing > fresh send authorization, Sources.
 EVIDENCE: The revision cites RFC 9111 at `docs/specs/workstream-gui.md:677`, but the page is missing from Sources. [RFC 9111 request cache directives](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.1).
 PROPOSAL: List RFC 9111 in Sources and name the request cache directives it supports.
+
+### R-94
+
+FINDING: F-01
+KIND: factual
+SEVERITY: blocking
+WHERE: Context > Owner summary > protected legacy reader, Scope > older ledger reader, Design > Runtime, trust and installation > version selection and rollback, Design > Preparation and publishing > protected legacy launcher, AC-03, AC-05 and AC-08, Test Plan > AC-03, AC-05, AC-08 and installed dashboard verification, Tasks > T17, T95 and T98, workstream README > Install from a selected marketplace commit and Open a chat or send a reply.
+EVIDENCE: The guide runs the protected sender through `~/.vh-adlc-dashboard/launch.sh`. On update, `launch.sh:235-240` leaves that entry point in place and switches only `current`. The preceding entry point rejects `exec serve` at `launch.sh:258` before it reaches the selected payload. The current design permits T98 to change only the launcher inside the new payload. A clean installation can pass the sender rehearsal while an upgrade leaves valid sends unavailable.
+PROPOSAL: Specify how an existing installation reaches the verified launcher for the selected revision, including interrupted updates and rollback. Install the preceding version in a disposable account, upgrade it in the same root, then exercise the documented command through the persistent entry point with the recording sender.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: blocking
+WHERE: Frontmatter > status description, Context > Owner summary > legacy sends, Scope > older ledger reader, Design > Preparation and publishing > reply validation and confirmation dialog, AC-03, Test Plan > AC-03 and Focused dashboard regressions, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: The browser confirmation must show the exact reply, but the design leaves invisible and direction-changing Unicode controls undefined. The required structured validator excludes ASCII controls at `ledger.ts:56-60` and accepts Unicode format controls. The current dialog inserts the reply as text at `dashboard.ts:364-367`, which does not make those controls visible. A token bound to the exact bytes can still authorize a message whose visible meaning differs from the text sent.
+PROPOSAL: Define how the dialog exposes invisible and direction-changing characters in the question, choice, reply and destination. Refuse sending when the confirmation cannot represent them unambiguously, and verify that both the browser and endpoint enforce that rule.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > legacy reservations, Design > Preparation and publishing > duplicate-attempt reservations, AC-03, Test Plan > AC-03, Tasks > T90 and T98, workstream README > Read the live Mac workstream and Open a chat or send a reply.
+EVIDENCE: The design preserves the existing reservation key for the same ledger, destination and question. `github.ts:5-14,28-31` preserves the configured repository spelling in the ledger URL while comparing the returned repository without regard to case. `cli.ts:175-177` passes that URL into the byte-sensitive key at `replies.ts:61-68`. A read-only Bun check produced different keys for case variants of the same issue with identical destination and question. Re-entering the ledger locator with different capitalization after an uncertain send can bypass the prior reservation.
+PROPOSAL: Make case aliases share reservation identity while continuing to honor reservations written under the preceding spelling. Verify that restarting with only the locator's case changed makes zero sender calls for a previously queued or uncertain reply.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > final candidate evidence, Scope > local verification, AC-01, AC-02, AC-03, AC-05, AC-06, AC-08 and AC-09, Test Plan > installed dashboard verification, Tasks > T95 through T98.
+EVIDENCE: The revised task list puts T98 before T95. T95 still precedes T96 and T97 at `docs/specs/workstream-gui.md:1365-1371`. Those tasks change tests run by the aggregate verifier, and T97 also changes the operator guide used for the manual rehearsal. Completing T95 in the listed order leaves its final-candidate evidence on a commit before those changes.
+PROPOSAL: Run the final aggregate and affected manual rehearsals after the remaining changes to the verifier inputs and operator guide. Record the resulting candidate SHA.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Scope > local verification, Design > Runtime, trust and installation > catalog rehearsals, AC-05, Test Plan > AC-05 and installed dashboard verification, Tasks > T16, T17 and T95, workstream README > Verify the installed private dashboard and Verify both exact catalog installs.
+EVIDENCE: The revised README clears three browser overrides at lines 333 and 379. Both commands still inherit `WORKSTREAM_FIXTURE_CA_DIR`. `fixtures/private-hub.mjs:39-47,56-59` uses that directory's issuer and skips installing fixture trust into the disposable browser profile. With an already trusted issuer, the rehearsal can pass through account trust while reporting the documented fixture-only trust procedure.
+PROPOSAL: Clear the external issuer override at both proof entry points or make either rehearsal refuse it. Include a check that shows which issuer and trust path each browser actually used.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > disposable first start, Scope > local verification, AC-02 and AC-05, Test Plan > AC-05 and installed dashboard verification, Tasks > T17 and T95, workstream README > Verify both exact catalog installs and Open a seeded private dashboard.
+EVIDENCE: The revised first-start commands create a fresh observation, but they invoke `$dashboard` without installing or verifying that launcher in this procedure. The preceding catalog loop installs only under disposable `"$run/$catalog"` fixture roots. A reader starting at the verification link in `AGENTS.md` can therefore reach first start with no ordinary launcher or with a previously selected revision.
+PROPOSAL: Link the first-start procedure explicitly to an ordinary install of the selected candidate inside the disposable account. Set `$dashboard` there and verify that it selects the exact candidate before starting the hub.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Preparation and publishing > ambiguous choices and standalone replies, AC-03, Test Plan > AC-03 and Focused dashboard regressions, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: `docs/specs/workstream-gui.md:579-589` requires an ambiguous choice to remain without an exact reply and allows the first standalone reply to fill a recommended choice that has no exact reply. An ambiguous recommended choice satisfies both descriptions. The proof covers ambiguity and standalone fallback separately, so it can pass while a standalone reply is displayed under the wrong choice.
+PROPOSAL: Limit standalone fallback to recommended choices with no reply declaration of their own. Verify in both Markdown modes and the legacy reader that an ambiguous recommended choice keeps no exact reply and the standalone reply remains separate.
+
+FINDING: F-08
+KIND: factual
+SEVERITY: should-fix
+WHERE: Context > Owner summary > legacy revalidation, Design > Preparation and publishing > legacy source selection and stale confirmations, AC-03, Test Plan > AC-03, Tasks > T90, workstream README > Open a chat or send a reply.
+EVIDENCE: The guide tells the owner to refresh and reconfirm after the ledger changes. The Markdown adapter derives its revision from `updatedAt` at `markdown-ledger.ts:842-849`. `reader.ts:114-123` keeps the previous view stale when a changed snapshot has the same revision and format. The proof covers reused revisions across formats and leaves two distinct Markdown bodies with the same timestamp untested. Refreshing alone cannot recover that view under the existing rule.
+PROPOSAL: Specify how the reader recovers from a fresh, changed Markdown body with the same timestamp while preserving the structured ledger's revision guard. Test old-token refusal and the documented recovery with two bodies that share a timestamp.
+
+FINDING: F-09
+KIND: factual
+SEVERITY: should-fix
+WHERE: AC-01 and AC-03, Test Plan > installed dashboard verification and fixed-commit visual evidence, Tasks > T17 and T95, workstream README > Verify both exact catalog installs > before captures.
+EVIDENCE: The revised procedure permits independently generated observation times in the paired captures. `fixtures/private-hub.mjs:124-134` writes the observation time into the fixture's `observedAt` and session `checkedAt`, and `fixtures/hub-browser.mjs:33-38` generates another observation for the Markdown report. These are report inputs, including a timestamp the dashboard displays. The pinned `conventions/frontend-testing.md:190-198` requires the same fixture data for before and after images. Listing the changed inputs leaves the visual comparison dependent on more than the code change.
+PROPOSAL: Use the same report observation and session check times under a controlled clock for paired captures. Record the common report and clock settings alongside the images.
+
+FINDING: F-10
+KIND: factual
+SEVERITY: nit
+WHERE: Context > Background, Sources > Mac dashboard milestone.
+EVIDENCE: The milestone issue describes manual lookup as a fallback and a possible cause of delay. It does not record the specific Cookie wait incident. The linked ledger fixture establishes the choices and exact reply. [Mac dashboard milestone](https://github.com/michielvha/vh-adlc/issues/259).
+PROPOSAL: Attribute the specific incident to the owner's report and describe the milestone link as the source for the general fallback and its effect on the next revision.
 
 ## Sources
 
