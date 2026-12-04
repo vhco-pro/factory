@@ -144,8 +144,9 @@ printed HTTPS URL and sign in as `owner` with that
 run's browser password. Keep the administrator secret for the owner terminal.
 It goes into the hidden prompt for each owner command. Stop the hub with
 Ctrl-C. The prior report and receipts survive restart. Activate a new grant
-with the current CLI and current hub, then publish a report to enable chat
-links again. After ordinary Mac sleep, the same running hub restores eligible
+with the current CLI and current hub, publish a report and
+[pair each current question again](#pair-a-question) to enable its link.
+After ordinary Mac sleep, the same running hub restores eligible
 links on the next successful refresh. If a report expires before wake, the
 dashboard keeps its questions and answer channels visible. Continue the chat
 in its native app.
@@ -340,9 +341,10 @@ node "$qa/node_modules/playwright-core/cli.js" install --no-shell chromium firef
 
 The aggregate verifier snapshots the checked-in candidate through both
 marketplace catalogs, checks TypeScript and the launcher, builds the browser
-and CLI bundles, and runs local tests and browser journeys. Save the
-generated dependency lockfile with the verification record and use
-`npm --prefix "$qa" ci` when repeating that dependency set. Record the Bun
+and CLI bundles, and runs local tests and browser journeys. Save both
+generated files, `package.json` and `package-lock.json`, with the verification
+record. To repeat in a fresh dependency directory, copy both files there and
+run `npm --prefix "$qa" ci` before installing the pinned browser builds. Record the Bun
 and TypeScript versions, candidate source commit and synthetic marketplace
 commit separately.
 The harness stops its hubs and browsers, removes their disposable roots
@@ -374,6 +376,7 @@ Keep any overridden run separate from the installed proof.
 (
   set -eu
   umask 077
+  unset WORKSTREAM_CHROMIUM WORKSTREAM_FIREFOX WORKSTREAM_SKIP_FIREFOX
   run=$(mktemp -d "$HOME/.vh-workstream-catalog.XXXXXX")
   printf '%s\n' "Disposable installation root: $run"
   /usr/bin/stat -f 'UID=%u device=%d inode=%i' "$run"
@@ -411,6 +414,16 @@ Keep any overridden run separate from the installed proof.
     "$runtime" build "$selected/dashboard.ts" --target=browser --outfile "$captures/dashboard-bundle.js"
     WORKSTREAM_INSTALLED_SCRIPTS="$selected" "$runtime" "$run/driver/tests/vh-adlc/workstream/browser-smoke.mjs" \
       "$qa/node_modules/playwright-core/index.mjs" "$captures" --hub
+    for engine in chromium firefox; do
+      test -s "$captures/$engine-populated.png"
+      executable=$("$runtime" -e '
+        const { pathToFileURL } = await import("node:url");
+        const playwright = await import(pathToFileURL(process.argv[1]).href);
+        process.stdout.write(playwright[process.argv[2]].executablePath());
+      ' "$qa/node_modules/playwright-core/index.mjs" "$engine")
+      test -x "$executable"
+      printf '%s\t%s\t%s\n' "$engine" "$executable" "$captures/$engine-populated.png"
+    done > "$captures/browsers.tsv"
   done
 )
 ```
@@ -444,8 +457,10 @@ disposable verification environment after retaining captures.
 For the before captures, resolve `git merge-base "$candidate" origin/main`
 and check out that exact commit in a separate disposable source. If that
 commit has the same private screen, use its selected payload with the same
-synthetic browser fixture, browser build, viewport, zoom and theme. Use
-only the compatible capture steps when the base lacks a new assertion.
+synthetic browser fixture, browser build, viewport, zoom and theme. Match
+the report content and UI state. Record any observation or read timestamps
+generated independently by the two runs, along with the common fixture.
+Use only the compatible capture steps when the base lacks a new assertion.
 Record any screen or state absent at either commit in the capture index.
 At head, capture each new or changed state. Keep the matching base and
 candidate SHA and the fixture, browser and catalog beside the images.
@@ -455,15 +470,24 @@ candidate SHA and the fixture, browser and catalog beside the images.
 Use a disposable Mac owner account and the ordinary installed launcher.
 Follow [the store and issuer setup](#configure-trusted-https-and-start-the-hub)
 for a new store with workspace `local`, workstream `mac` and source
-`Mac workstream`. The catalog check creates `$qa/seed.json` and a prepared
-report for each catalog. Prepare the input again if its observation is
-too old for the current grant. Start the hub in one terminal and open its
-printed HTTPS URL. In a second terminal, activate the grant and confirm
-the prepared synthetic report at the ordinary publisher prompt.
+`Mac workstream`. The catalog check creates the synthetic `$qa/seed.json`.
+Start the hub in one terminal and open its printed HTTPS URL. In a second
+terminal, activate the grant, set a fresh observation time and prepare a new
+private record immediately before publication.
 
 ```sh
-"$dashboard" exec hub activate --workspace local --workstream mac
-"$dashboard" exec hub publish --workspace local --workstream mac < "$qa/captures/$candidate/codex/prepared.jsonl"
+(
+  set -eu
+  umask 077
+  "$dashboard" exec hub activate --workspace local --workstream mac
+  fresh_report=$(mktemp "$qa/first-start.XXXXXX")
+  "$runtime" -e '
+    const seed = await Bun.file(process.argv[1]).json();
+    seed.observedAt = new Date().toISOString();
+    console.log(JSON.stringify(seed));
+  ' "$qa/seed.json" | "$dashboard" exec hub prepare > "$fresh_report"
+  "$dashboard" exec hub publish --workspace local --workstream mac < "$fresh_report"
+)
 ```
 
 The dashboard is ready when it shows Fresh and the question “Ship the fixture?”.
@@ -552,9 +576,11 @@ exact reply text. The page shows the issue's update time and the last GitHub che
 separately. While the page is open, the reader checks GitHub at most once every
 90 seconds. A failed check keeps the last valid data and marks it stale.
 
-The public Mac ledger works without a GitHub token. For a private issue, set
-`VH_ADLC_WORKSTREAM_TOKEN` to a fine-grained token with **Issues: read** for its
-repository. Keep that token in the reader process.
+The public Mac ledger works without a GitHub token. For a private issue in the read-only checkout reader, set
+`VH_ADLC_WORKSTREAM_TOKEN` to a fine-grained **Issues: read** token for its
+repository. For the protected send reader, pass `--github-token-file` with
+the absolute path to the owner-only file containing that token. Keep the
+file outside the checkout and pass only its path on the command line.
 
 For a ledger that already contains a structured snapshot, pass its configured ID
 with `--workstream`. The reader gives a structured snapshot precedence over the
@@ -572,6 +598,8 @@ legacy reader. Do not start that reader from a development checkout. Use the
 verified physical Claude executable and selected protected profile directory.
 Set `--claude-chat` to the exact cloud session URL you verified in that
 profile. Set `--chat-label` to the exact destination recorded in the ledger.
+For a private ledger, add `--github-token-file "$github_token_file"` using
+the protected read-token file.
 For a local Claude Remote Control session, configure its URL with
 `--chat-link NAME=URL` and use **Open chat**. The Claude CLI documents
 `--cloud` follow-ups for cloud sessions.
@@ -616,8 +644,12 @@ Subsequent approvals and work happen in that chat. [Claude Code CLI follow-ups](
 
 If the ledger changed, refresh the dashboard and review the current choice. If
 delivery is uncertain, check the chat before replying again. The reader keeps
-local reservations for attempted sends across restarts and ledger formats.
-A reservation can also hold a newer question that reuses the same ID and
+local reservations for attempted sends across restarts, ledger formats and
+the move to the protected launcher. The launcher keeps the owner's existing
+`Library/Application Support/vh-adlc/workstream-replies` directory under the
+account's real home even though its process uses a different `HOME`. If the
+preceding setup used a separate home for reservations, check prior sends in
+the native chat before enabling the protected sender. A reservation can also hold a newer question that reuses the same ID and
 destination. Check the original chat and answer a genuinely new decision
 there. The reader releases that reservation only after a confirmed rejection.
 Receipts contain no message text.
