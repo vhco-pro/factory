@@ -151,14 +151,30 @@ function parsePreparation(raw: string, path: string): Preparation {
   return Object.fromEntries(entries) as Preparation;
 }
 
-export function readPreparation(path: string): Preparation | undefined {
+function checkPreparationParent(path: string, directory: number, ownerUid: number, harnessUid: number) {
+  const opened = fstatSync(directory);
+  fromDirectory(dirname(path), [ownerUid], (checked) => {
+    const parent = fstatSync(checked);
+    if (opened.dev !== parent.dev || opened.ino !== parent.ino ||
+        ![0, ownerUid].includes(parent.uid) || (parent.mode & 0o022) !== 0) {
+      throw new Error("Preparation record has an unsafe parent");
+    }
+    inspectAcl(checked, [ownerUid, harnessUid], directoryRights);
+  }, [ownerUid, harnessUid]);
+}
+
+export function readPreparation(path: string, previous?: Preparation): Preparation | undefined {
   parts(path);
   // Inspect the opened config before trusting the UIDs it declares, then recheck its
   // ancestry using only the verified owner's authority. The fd remains fixed.
   const current = process.getuid!();
   return fromDirectory(dirname(path), undefined, (directory) => {
     const fd = openAt(directory, basename(path), fileFlags, true);
-    if (fd === undefined) return undefined;
+    if (fd === undefined) {
+      checkPreparationParent(path, directory, previous?.ownerUid ?? fstatSync(directory).uid,
+        previous?.harnessUid ?? current);
+      return undefined;
+    }
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o077) !== 0) throw new Error("Unsafe preparation record");
@@ -171,15 +187,7 @@ export function readPreparation(path: string): Preparation | undefined {
           Object.keys(record).some((key) => !preparationKeys.includes(key))) throw new Error("Invalid preparation record");
       parts(record.exchangeRoot);
       inspectPrivate(fd, "file", record.ownerUid, record.harnessUid);
-      const opened = fstatSync(directory);
-      fromDirectory(dirname(path), [record.ownerUid], (checked) => {
-        const parent = fstatSync(checked);
-        if (opened.dev !== parent.dev || opened.ino !== parent.ino ||
-            ![0, record.ownerUid].includes(parent.uid) || (parent.mode & 0o022) !== 0) {
-          throw new Error("Preparation record has an unsafe parent");
-        }
-        inspectAcl(checked, [record.ownerUid, record.harnessUid], directoryRights);
-      }, [record.ownerUid, record.harnessUid]);
+      checkPreparationParent(path, directory, record.ownerUid, record.harnessUid);
       return record;
     } finally { closeSync(fd); }
   });
@@ -204,8 +212,12 @@ function inExchange<T>(settings: Preparation, use: (fd: number) => T) {
   });
 }
 
-function samePreparation(a: Preparation, b: Preparation | undefined) {
-  return b?.enabled && a.ownerUid === b.ownerUid && a.harnessUid === b.harnessUid &&
+export class PreparationRefusal extends Error {
+  constructor(readonly reason: "disabled" | "conflict") { super(reason); }
+}
+
+function samePreparation(a: Preparation, b: Preparation) {
+  return a.ownerUid === b.ownerUid && a.harnessUid === b.harnessUid &&
     a.workspaceId === b.workspaceId && a.workstreamId === b.workstreamId &&
     a.source === b.source && a.exchangeRoot === b.exchangeRoot;
 }
@@ -238,7 +250,9 @@ export function finalizeReport(settings: Preparation, prepared: string, reload: 
       grantReader(checksum, settings, "file");
       grantReader(staged, settings, "directory");
       inExchange(settings, (root) => verifyBundle(root, basename(staged), settings));
-      if (!samePreparation(settings, reload())) return;
+      const latest = reload();
+      if (!latest?.enabled) throw new PreparationRefusal("disabled");
+      if (!samePreparation(settings, latest)) throw new PreparationRefusal("conflict");
       renameSync(staged, complete);
       return { complete, digest };
     } finally {

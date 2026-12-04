@@ -1676,6 +1676,7 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
       Evidence: The focused preparation suite reproduced 13 expected failures: final disable, removal and binding changes returned success, or invalid configuration did not identify `config`. Twelve controls passed, including the initial disabled skip.
 
 - [ ] T91 `plugins/vh-adlc/scripts/workstream/{cli,hub-transfer}.ts`, `tests/vh-adlc/workstream/hub-prepare.test.ts` - Implement initial skip and final authorization refusals. Verify zero initially disabled orchestration calls, then test absent, disabled, changed and unsafe selections through the CLI for exact results and owned staging cleanup. Distinguish an independently validated binding change from an account rotation that denies the current harness. Verify both orchestration stop triggers and continued preparation when Codex cannot compare versions (R-88 F-04 and F-05, AC-02, AC-04, AC-05, AC-09).
+      Evidence: All 25 preparation tests passed after distinguishing initial skip from final disable, invalid configuration and binding conflict. The fixtures verified exact refusal records, no requested success output on refusal, and preserved completed bundles and other invocations' staging. Separate session and account coverage remains open.
 
 - [ ] T108 `tests/vh-adlc/workstream/fixtures/hub-browser.mjs` - Record failing rendered cases for queue summary fallback and exact Source state binding before changing the view (AC-01, AC-09).
 

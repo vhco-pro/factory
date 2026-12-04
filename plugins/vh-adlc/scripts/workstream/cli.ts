@@ -4,7 +4,7 @@ import { demoId, demoLedger } from "./demo";
 import { githubSource } from "./github";
 import { isOwnerCommand, runOwner } from "./hub-publisher";
 import { defaultSettingsDir, namedStoreDir, requireInstalledDashboard, startHub } from "./hub-server";
-import { copyReport, finalizeReport, readPreparation } from "./hub-transfer";
+import { copyReport, finalizeReport, PreparationRefusal, readPreparation, type Preparation } from "./hub-transfer";
 import { ReportFieldError, initializeLedger, maxHubReportBytes, prepareHubReport, publishLedger, readSnapshot } from "./ledger";
 import { prepareMarkdownReport, prepareObservedMarkdownReport } from "./markdown-ledger";
 import { startReader, type WorkstreamSource } from "./reader";
@@ -40,6 +40,16 @@ async function reportInput() {
   return parts.join("");
 }
 
+function readBundlePreparation(path: string, previous?: Preparation) {
+  try {
+    const settings = readPreparation(path, previous);
+    if (settings && settings.harnessUid !== process.getuid!()) throw new Error("Preparation is unauthorized");
+    return settings;
+  } catch {
+    throw new ReportFieldError("config", "Invalid preparation record or caller");
+  }
+}
+
 async function prepare(args: string[]) {
   try {
     const { values } = parseArgs({
@@ -54,7 +64,7 @@ async function prepare(args: string[]) {
       throw new Error("Bundle preparation requires the opt-in record");
     }
     const skip = () => console.log(JSON.stringify({ schemaVersion: 1, command: "prepare", status: "skipped", reason: "disabled" }));
-    const settings = values.config && readPreparation(values.config);
+    const settings = values.config && readBundlePreparation(values.config);
     if (values.config && (!settings || !settings.enabled)) return skip();
     const input = await reportInput();
     const { workspace, workstream, source, "ledger-url": ledgerUrl, "observed-at": observedAt } = values;
@@ -75,15 +85,19 @@ async function prepare(args: string[]) {
     if (Buffer.byteLength(prepared) > maxHubReportBytes) throw new Error("Prepared report exceeds 1 MiB");
     if (settings && values.config) {
       const path = values.config;
-      const bundle = finalizeReport(settings, prepared, () => readPreparation(path));
-      if (!bundle) return skip();
+      const bundle = finalizeReport(settings, prepared, () => readBundlePreparation(path, settings));
       if (values.requested) console.error(`Report: ${bundle.complete}\nSHA-256: ${bundle.digest}`);
     }
     process.stdout.write(prepared);
   } catch (error) {
-    console.error("Could not prepare the workstream report. Check the report fields, format and size.");
-    console.log(JSON.stringify({ schemaVersion: 1, command: "prepare", status: "refused", reason: "invalid_report",
-      ...(error instanceof ReportFieldError ? { field: error.field } : {}) }));
+    const reason = error instanceof PreparationRefusal ? error.reason : "invalid_report";
+    const field = error instanceof ReportFieldError ? error.field : undefined;
+    if (reason === "disabled") console.error("Workstream preparation was disabled before finalization.");
+    else if (reason === "conflict") console.error("Workstream preparation settings changed before finalization.");
+    else if (field === "config") console.error("Could not verify the selected workstream preparation settings.");
+    else console.error("Could not prepare the workstream report. Check the report fields, format and size.");
+    console.log(JSON.stringify({ schemaVersion: 1, command: "prepare", status: "refused", reason,
+      ...(field ? { field } : {}) }));
     process.exitCode = 2;
   }
 }
