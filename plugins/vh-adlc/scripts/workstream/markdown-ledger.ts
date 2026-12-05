@@ -271,9 +271,9 @@ const rehearsalQualifier = new RegExp(
     String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)`, "i");
 const nonFactualQualifier = new RegExp(rehearsalQualifier.source + "|" + uncertaintyQualifier.source, "i");
 const linkCondition = String.raw`(?:only )?${conditionalWords}\b`;
-const linkLabelNote = new RegExp(nonFactualQualifier.source +
-  String.raw`|\(\s*(?:${annotationPart}*?${annotationSeparator}\s*)?${linkCondition}`, "i");
-const completionLinkQualifier = { note: linkLabelNote, suffix: new RegExp("^" + linkCondition, "i") };
+const linkAnnotationOpening = String.raw`\(\s*(?:${annotationPart}*?${annotationSeparator}\s*)?`;
+const linkLabelNote = new RegExp(nonFactualQualifier.source + "|" + linkAnnotationOpening + linkCondition, "i");
+const completionLinkQualifier = linkQualifier(linkLabelNote, linkCondition);
 const correctionPrefix = String.raw`Correction(?: to \d{4}-\d{2}-\d{2})?:\s*`;
 const datedCorrection = /^Correction to (\d{4}-\d{2}-\d{2}):/i;
 const unconfirmedMerge = new RegExp(String.raw`\b(?:${correctionPrefix}|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
@@ -308,6 +308,7 @@ const noteEvidenceBoundary = new RegExp(String.raw`${evidenceLinkList}|${parenth
 const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, "i");
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
 const linkedSubjectPrefix = new RegExp(String.raw`^(${itemIdentifier})(?: *${annotationSeparator} *| +)`, "i");
+const negatedLinkQualifier = /\b(?:not|no|never)(?: (?:just|only))? *$/i;
 const foreignForgeItem = "[foreign GitHub item]";
 const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`;
 const noteSubjects = new RegExp(String.raw`^(?:for |on |about |regarding )?(${identifiedItem}(?:${listSeparator}${identifiedItem})*)`, "i");
@@ -356,11 +357,11 @@ const nextStateClaim = new RegExp(parenthetical + String.raw`|(?<boundary>,\s*(?
   questionVerb + ")?" + stateItem + ")", "gi");
 const statePrerequisite = new RegExp(String.raw`\b(?:after|before|` + conditionalWords + String.raw`)\b`, "i");
 const localStateQualifier = String.raw`\b(?:locally|(?:in|for|during) (?:an? |the )?local (?:run|test|check))\b`;
-const stateLinkQualifier = {
-  note: new RegExp(linkLabelNote.source +
-    String.raw`|\(\s*(?:${localStateQualifier}(?=\s*(?:${annotationSeparator}|\)))|${statePrerequisite.source})`, "i"),
-  suffix: new RegExp(String.raw`^(?:${linkCondition}|${localStateQualifier}|${statePrerequisite.source})`, "i"),
-};
+const completedLinkTiming = String.raw`after ${completedChecks}(?=[.!?;]?\s*(?:\)|$))`;
+const pendingLinkTiming = String.raw`(?!${completedLinkTiming})${statePrerequisite.source}`;
+const stateLinkQualifier = linkQualifier(new RegExp(linkLabelNote.source + "|" + linkAnnotationOpening +
+  String.raw`(?:${localStateQualifier}(?=\s*(?:${annotationSeparator}|\)))|${pendingLinkTiming})`, "i"),
+  String.raw`(?:${linkCondition}|${localStateQualifier}|${pendingLinkTiming})`);
 const completedStateTiming = new RegExp(String.raw`(\b(?:open|closed|merged|draft)|${stateNumber}) after ` + completedChecks +
   String.raw`(?=[.!?;]?$)`, "i");
 const nonForgeState = new RegExp(nonFactualQualifier.source + "|" + localStateQualifier, "i");
@@ -427,7 +428,14 @@ function stateClauses(sentence: string) {
 
 type AssertionLink = { label: string; href: string; uncertain?: AssertionTarget };
 type AssertionLinks = ReadonlyMap<string, AssertionLink>;
-type LinkQualifier = { note: RegExp; suffix: RegExp };
+type LinkQualifier = { note: RegExp; suffix: RegExp; boundary: RegExp };
+
+function linkQualifier(note: RegExp, suffix: string): LinkQualifier {
+  return {
+    note, suffix: new RegExp("^" + suffix, "i"),
+    boundary: new RegExp(annotationSeparator + String.raw`|(?<direct> +)(?=${suffix})`, "gi"),
+  };
+}
 const pullSubjectLabel = new RegExp("^" + completionIdentifier + "$", "i");
 
 function tokenizeAssertions(markdown: string, repository: string, qualifier = completionLinkQualifier) {
@@ -565,8 +573,14 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
 function linkLabelUncertainty(label: string, target: AssertionTarget, qualifier: LinkQualifier) {
   const display = plain(label.replace(codeSpan, "[code]").replace(quotedNote, "[quote]"), Infinity);
   const subject = linkedSubjectPrefix.exec(display);
-  if (subject && qualifier.suffix.test(display.slice(subject[0].length)) &&
-    includesTarget(assertionTargets(subject[1]), target.number, target.kind)) return target;
+  if (subject && includesTarget(assertionTargets(subject[1]), target.number, target.kind)) {
+    const description = withoutNotes(display.slice(subject[0].length)).trim();
+    if (qualifier.suffix.test(description)) return target;
+    for (const boundary of description.matchAll(qualifier.boundary)) {
+      if (boundary.groups?.direct && negatedLinkQualifier.test(description.slice(0, boundary.index))) continue;
+      if (qualifier.suffix.test(description.slice(boundary.index + boundary[0].length).trimStart())) return target;
+    }
+  }
   if (!qualifier.note.test(display)) return;
   const name = (target.kind === "issue" ? "issue #" : "PR #") + target.number;
   const { text, uncertain } = scopeUncertaintyNotes(name + " " + display, undefined, [], undefined, qualifier.note);

@@ -2790,6 +2790,9 @@ test.each(["locally", "in a local check", "after approval"])("Markdown State kee
 
 test.each([
   ["explicit approval condition", "PR #43 if approved", false],
+  ["approval condition after a description", "PR #43 release candidate if approved", false],
+  ["comma-delimited condition after a description", "PR #43 release candidate, if approved", false],
+  ["dash-delimited condition after a description", "PR #43 release candidate — only if approved", false],
   ["comma before an approval condition", "PR #43, if approved", false],
   ["dash and an exclusive approval condition", "PR #43 — only if approved", false],
   ["parenthetical condition after a description", "PR #43 (release candidate, only if approved)", false],
@@ -2826,6 +2829,12 @@ test.each([
 
 test.each([
   ["PR #43 (locally, smoke test)", "unknown"],
+  ["PR #43 (release candidate, locally)", "unknown"],
+  ["PR #43 release candidate — locally", "unknown"],
+  ["PR #43 release candidate locally", "unknown"],
+  ["PR #43 release candidate, not locally", "open"],
+  ['PR #43 release candidate "if approved"', "open"],
+  ["PR #43 (release candidate, not locally)", "open"],
   ["PR #43 locally after smoke tests", "unknown"],
   ['PR #43 (the notes said "locally, smoke test")', "open"],
   ["PR #43 (not locally, checked on GitHub)", "open"],
@@ -2838,6 +2847,30 @@ test.each([
     expect(result.references).toEqual(expect.arrayContaining([
       { kind: "pull-request", number: 41, state: "open" }, { ...checkedReference, state: expected },
     ]));
+  }
+  expect(checked.references).toContainEqual(checkedReference);
+});
+
+test.each([
+  ["after the tests passed", "open"],
+  ["after the tests pass", "unknown"],
+  ["release candidate after the tests passed", "open"],
+  ["release candidate after the tests pass", "unknown"],
+  ["release candidate, after CI passed and smoke tests succeeded", "open"],
+  ["release candidate, after CI passed and smoke tests are pending", "unknown"],
+  ["(release candidate, after the tests passed)", "open"],
+  ["(release candidate, after the tests pass)", "unknown"],
+  ["only after the tests passed", "unknown"],
+])("Markdown linked State distinguishes completed from pending checks for %s", (description, expected) => {
+  const link = `[PR #43 ${description}](${descriptiveCompletionSource})`;
+  const body = markdown.replace("working | wait", `PR #41 and ${link} are open. | wait`);
+  const checkedReference = { kind: "pull-request", number: 43, state: "closed" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed]) {
+    expect(result.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 41, state: "open" }, { ...checkedReference, state: expected },
+    ]));
+    expect(result.deliveries.some(({ id }: { id: string }) => id === "pr-43")).toBe(false);
   }
   expect(checked.references).toContainEqual(checkedReference);
 });
