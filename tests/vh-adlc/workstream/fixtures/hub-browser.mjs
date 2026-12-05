@@ -116,6 +116,32 @@ export async function assertQueueSummaryAndSource(page, call) {
   assert.deepEqual(unknownStatuses, [unknown, unknown]);
 }
 
+export async function assertApostropheLinks(page, call) {
+  const path = repository + "/blob/main/owner's-notes.md";
+  const fragment = repository + "/pull/163#owner's-proof:ready";
+  const examples = [
+    [`Read the owner's notes at ${path}.`, path],
+    [`Read ${fragment}.`, fragment],
+    [`Read '${fragment}'.`, fragment],
+    [`Read "${fragment}".`, fragment],
+    [`Read ‘${fragment}’.`, fragment],
+    [`Read “${fragment}”.`, fragment],
+  ];
+  await publish(call, 120_000, {
+    questions: [{ id: "cookie", sessionId: null, title: "Check quoted evidence links",
+      reason: "Link destinations must preserve apostrophes.",
+      options: examples.map(([detail], index) => ({ id: "example-" + index, label: "Evidence", detail })) }],
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByRole("heading", { name: "Check quoted evidence links", exact: true }).waitFor();
+  const choices = page.locator('[data-hub-question="cookie"] .choice-summary p');
+  const destinations = await choices.evaluateAll((items) => items.map((item) => [
+    item.textContent,
+    [...item.querySelectorAll("a")].map((link) => [link.getAttribute("href"), link.textContent]),
+  ]));
+  assert.deepEqual(destinations, examples.map(([detail, href]) => [detail, [[href, href]]]));
+}
+
 export async function hubBrowserJourney({ chromium, firefox }, captures) {
   await mkdir(captures, { recursive: true });
   const trust = {};
@@ -227,6 +253,8 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.equal(await checklist.getAttribute("href"), repository + "/pull/163#proof(a)#check:guide");
       const bareChecklist = page.locator('[data-hub-question="cookie"] a[href$="#direct(b)"]');
       assert.equal(await bareChecklist.getAttribute("href"), repository + "/pull/163#direct(b)");
+      const badge = page.locator('[data-hub-question="cookie"]').getByRole("link", { name: /Draft pull request.*CI passed/ });
+      assert.equal(await badge.getAttribute("href"), repository + "/pull/163#ci-proof");
       assert.match(await page.locator('[data-hub-question="cookie"]').innerText(),
         /Narrow keeps the longer wait documented while leaving the test in place/);
       assert.equal(await page.locator('[data-hub-question="cookie"] .choice-row').nth(1).locator("code").innerText(), "cookie:  park");
@@ -507,6 +535,7 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       assert.equal(await foreignTarget.locator("a").count(), 0);
 
       await assertQueueSummaryAndSource(page, call);
+      await assertApostropheLinks(page, call);
 
       const expiring = await publish(call, 4_000);
       await refresh();

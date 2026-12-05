@@ -191,7 +191,7 @@ export async function publish(call, age = 120_000, overrides = {}) {
       { id: "cookie", sessionId: "worker", title: "Cookie wait", reason: "Choose how to proceed",
         target: "PR #163", targetRevision: "9d51f135", channel: "Orchestrator chat",
         recommendation: "Narrow keeps the longer wait documented while leaving the test in place.",
-        options: [{ id: "narrow", label: "Narrow", detail: `Document 35 seconds using [the checklist](${repository}/pull/163#proof(a)#check:guide) or ${repository}/pull/163#direct(b).`,
+        options: [{ id: "narrow", label: "Narrow", detail: `Document 35 seconds using [the checklist](${repository}/pull/163#proof(a)#check:guide) or ${repository}/pull/163#direct(b). [![CI passed](https://img.shields.io/badge/ci-pass-green)](${repository}/pull/163#ci-proof).`,
           authorization: "Update docs", recommended: true, reply: "cookie: narrow" },
           { id: "park", label: "Park", detail: "Keep the issue open", reply: "cookie:  park" }] },
       { id: "unknown", sessionId: null, title: "Unassigned question", reason: '<img src="https://example.invalid/bad">', options: [] },
