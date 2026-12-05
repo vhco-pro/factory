@@ -322,14 +322,17 @@ const pendingVerificationPredicate = String.raw`(?:${verificationCopula} )?${ver
 const pendingVerification = String.raw`${verificationSubject} ${pendingVerificationPredicate}`;
 const linkVerificationNeed = String.raw`(?:needs?|requires?)`;
 const linkVerificationRequirement = String.raw`(?:awaits?|${linkVerificationNeed})`;
-const verificationRequirementAtStart = new RegExp("^" + linkVerificationRequirement + String.raw`\b`, "i");
+const verificationRequirementAtStart = new RegExp(String.raw`^(?:${linkVerificationRequirement}|have to)\b`, "i");
 const verificationParticiple = String.raw`(?:checked|verified|confirmed|validated)`;
 const verificationResult = String.raw`(?:independently )?${verificationParticiple}`;
 const unfinishedVerificationHelper = String.raw`(?:not (?:yet )?|never |(?:has|have|had)n['’]t (?:yet )?)`;
-const verificationInfinitive = String.raw`to (?:be ${verificationResult}|receive ${verificationSubject})`;
+const verificationAction = String.raw`(?:be ${verificationResult}|receive ${verificationSubject})`;
+const verificationInfinitive = String.raw`to ${verificationAction}`;
+const verificationObligation = String.raw`(?:must ${verificationTime}${verificationAction}|` +
+  String.raw`(?:has|have|${verificationCopula} ${verificationTime}required) ${verificationInfinitive})`;
 const unfinishedLinkVerification = String.raw`(?:${unfinishedVerificationHelper}(?:been ${verificationResult}|received ${verificationSubject})|` +
   String.raw`(?:yet|${linkVerificationNeed}) ${verificationInfinitive}|not (?:yet )?independently ${verificationParticiple}|` +
-  String.raw`(?:missing|lacks?) independent ${verificationTopic}|${linkVerificationRequirement} ${verificationSubject})`;
+  String.raw`(?:missing|lacks?) independent ${verificationTopic}|${linkVerificationRequirement} ${verificationSubject}|${verificationObligation})`;
 const linkedUncertaintyWords = String.raw`(?:${uncertainty}|${pendingVerification}|${unfinishedLinkVerification})`;
 const verificationAddress = String.raw`${verificationSubject} ${linkTargetConnector}`;
 const verificationListTail = String.raw`(?: ${pendingVerificationPredicate}|, ${verificationCopula} ${verificationStatus})`;
