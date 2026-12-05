@@ -625,7 +625,10 @@ function privateDashboard(config: BrowserConfig) {
           <h3>${forgeText(question.title)}</h3>
           <p>${forgeText(question.reason)} ${evidence(question.source)}</p>
         </div>
-        <a class="ask-chat-link" data-native-chat hidden>Open chat</a>
+        <div class="hub-chat-action">
+          <a class="ask-chat-link" data-native-chat hidden>Open chat</a>
+          <p class="native-guidance" id="native-guidance-${text(question.id)}" data-native-guidance hidden>Check the active conversation in the Claude terminal before replying.</p>
+        </div>
       </div>
       <dl class="question-facts">
         <div><dt>Target</dt><dd>${forgeText(question.target ?? "Not recorded", "target")}</dd></div>
@@ -646,7 +649,7 @@ function privateDashboard(config: BrowserConfig) {
               ? "Reply in " + text(option.replyChannel ?? question.channel ?? "") : "Answer channel not recorded"}</span>` : ""}
             <code>${text(option.reply)}</code></div>` : ""}
         </li>`).join("")}</ul>` : ""}
-      <p class="native-guidance" id="native-guidance-${text(question.id)}" data-native-guidance>Find the original question in native chat.</p>
+      <p class="native-guidance" data-native-fallback>Find the original question in native chat.</p>
     </article>`;
     }).join("") : '<p class="empty">No unanswered questions.</p>';
     updateLinks();
@@ -658,6 +661,7 @@ function privateDashboard(config: BrowserConfig) {
     for (const card of questions.querySelectorAll<HTMLElement>("[data-hub-question]")) {
       const link = card.querySelector<HTMLAnchorElement>("[data-native-chat]")!;
       const guidance = card.querySelector<HTMLElement>("[data-native-guidance]")!;
+      const fallback = card.querySelector<HTMLElement>("[data-native-fallback]")!;
       const questionId = card.dataset.hubQuestion!;
       const pairing = pairings.get(questionId);
       const isClaude = pairing?.provider === "claude";
@@ -671,18 +675,17 @@ function privateDashboard(config: BrowserConfig) {
         link.href = config.scope + "/open?" + selectors;
         link.removeAttribute("aria-disabled");
         link.removeAttribute("tabindex");
+        fallback.hidden = true;
         guidance.hidden = !isClaude;
-        if (isClaude) {
-          guidance.textContent = "Check the active conversation in the Claude terminal before replying.";
-          link.setAttribute("aria-describedby", guidance.id);
-        } else link.removeAttribute("aria-describedby");
+        if (isClaude) link.setAttribute("aria-describedby", guidance.id);
+        else link.removeAttribute("aria-describedby");
       } else {
         link.removeAttribute("aria-describedby");
         link.removeAttribute("href");
         link.setAttribute("aria-disabled", "true");
         link.tabIndex = -1;
-        guidance.textContent = "Find the original question in native chat.";
-        guidance.hidden = false;
+        fallback.hidden = false;
+        guidance.hidden = true;
       }
     }
   }

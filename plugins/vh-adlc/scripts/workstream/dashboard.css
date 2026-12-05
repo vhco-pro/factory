@@ -466,5 +466,11 @@ h3 { font-size: 1.0625rem; font-weight: 680; line-height: 1.34; text-wrap: prett
   background: transparent;
   color: var(--muted);
 }
-.hub-question .native-guidance { margin-top: .6rem; }
+.hub-question > .native-guidance { margin-top: .6rem; }
+.hub-chat-action { display: grid; }
+.hub-chat-action:has(.ask-chat-link[hidden]) { display: none; }
+.hub-chat-action .native-guidance { margin-top: .35rem; text-align: end; }
+@media (max-width: 39rem) {
+  .hub-chat-action .native-guidance { text-align: start; }
+}
 .history-coverage { color: var(--muted); font-size: .84rem; overflow-wrap: anywhere; }

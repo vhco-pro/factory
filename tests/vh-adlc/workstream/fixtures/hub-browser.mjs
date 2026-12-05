@@ -142,6 +142,31 @@ export async function assertApostropheLinks(page, call) {
   assert.deepEqual(destinations, examples.map(([detail, href]) => [detail, [[href, href]]]));
 }
 
+export async function assertClaudeHandoffGuidance(page, claudeLink, codexLink) {
+  const instruction = "Check the active conversation in the Claude terminal before replying.";
+  const guidance = page.getByText(instruction, { exact: true }).filter({ visible: true });
+  assert.equal(await guidance.count(), 1);
+  assert.equal(await claudeLink.evaluate(link => document.getElementById(link.getAttribute("aria-describedby"))?.textContent),
+    instruction);
+  assert.equal(await codexLink.getAttribute("aria-describedby"), null);
+
+  await claudeLink.focus();
+  const placement = await claudeLink.evaluate(link => {
+    link.scrollIntoView({ block: "center" });
+    const action = link.getBoundingClientRect();
+    const guidance = document.getElementById(link.getAttribute("aria-describedby")).getBoundingClientRect();
+    const inViewport = box => box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+    return {
+      together: inViewport(action) && inViewport(guidance),
+      gap: guidance.top - action.bottom,
+      line: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    };
+  });
+  assert.ok(placement.together && placement.gap >= 0 && placement.gap <= placement.line,
+    `Claude action and instruction must be visible together (${placement.gap.toFixed(1)}px apart)`);
+  return placement;
+}
+
 export async function hubBrowserJourney({ chromium, firefox }, captures) {
   await mkdir(captures, { recursive: true });
   const trust = {};
@@ -270,12 +295,8 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       await links.nth(1).waitFor();
       const claudeLink = page.getByRole("link", { name: "Open Claude connection", exact: true });
       const codexLink = page.getByRole("link", { name: "Open chat", exact: true });
-      const instruction = "Check the active conversation in the Claude terminal before replying.";
-      const guidance = page.getByText(instruction, { exact: true });
-      assert.ok(await guidance.isVisible());
-      assert.equal(await claudeLink.evaluate(link => document.getElementById(link.getAttribute("aria-describedby"))?.textContent),
-        instruction);
-      assert.equal(await codexLink.getAttribute("aria-describedby"), null);
+      await assertClaudeHandoffGuidance(page, claudeLink, codexLink);
+      await snapshot("claude-handoff");
       const originalDestinations = await destinations();
       await page.evaluate(() => {
         window.resumeSignals = 0;
@@ -286,6 +307,9 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       await page.route(viewRoute, route => route.abort("internetdisconnected"));
       await status("Stale").waitFor({ timeout: 22_000 });
       assert.equal(await links.count(), 0);
+      assert.equal(await page.getByText("Find the original question in native chat.", { exact: true }).filter({ visible: true }).count(), 2);
+      assert.equal(await page.getByText("Check the active conversation in the Claude terminal before replying.", { exact: true })
+        .filter({ visible: true }).count(), 0);
       await page.unroute(viewRoute);
       await status("Fresh").waitFor({ timeout: 22_000 });
       assert.deepEqual(await destinations(), originalDestinations);
