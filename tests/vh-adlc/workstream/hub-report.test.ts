@@ -2755,7 +2755,12 @@ test.each([
   ["a delivery condition belongs to a different PR", " (PR #45 was delivered only if approved)", false],
   ["a State condition names the claim after a different check", " (PR #45 is still unverified, and {item} is open only if approved)", true],
   ["a merge condition names the claim after a different check", " (PR #45 is still unverified, and {item} was merged only if approved)", true],
+  ["a State condition names the claim after a colon", " (PR #45 is still unverified: {item} is open only if approved)", true],
+  ["a merge condition names the claim after a colon", " (PR #45 is still unverified: {item} was merged only if approved)", true],
+  ["a condition after a colon still belongs to another item", " (PR #45 is still unverified: PR #43 was merged only if approved)", false],
   ["a rehearsal names the claim after a different check", " (PR #45 is still unverified, and {item} was opened in rehearsal)", true],
+  ["a named claim was just a rehearsal after a verified sibling", " (PR #45 has been verified, and {item} was just a rehearsal)", true],
+  ["a rehearsal after a colon still belongs to another item", " (PR #45 has been verified: PR #43 was just a rehearsal)", false],
   ["a condition follows a separately named rehearsal", " (PR #45 was opened in rehearsal, and {item} was delivered only if approved)", true],
   ["both a named rehearsal and a condition belong to other items", " (PR #45 was opened in rehearsal, and PR #43 is open only if approved)", false],
 ] satisfies [string, string, boolean][])("Markdown preserves fallback and history with %s", (_name, note, provisional) => {

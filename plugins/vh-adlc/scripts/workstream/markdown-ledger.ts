@@ -273,7 +273,6 @@ const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check
 const unverifiedPerfect = String.raw`(?:(?:has|have|had) (?:not|never)|(?:has|have|had)n['’]t) ` +
   String.raw`(?:yet )?been (?:independently )?(?:checked|verified|confirmed|validated|substantiated)`;
 const unverifiedPredicate = String.raw`(?:(?:is|are|was|were|remains?) (?:(?:still|currently|now) )?${uncertainty}|${unverifiedPerfect})`;
-const namedUnverifiedPredicate = new RegExp(String.raw`^${unverifiedPredicate}\b`, "i");
 const referentialUncertainty = String.raw`(?:this|that|the) ${reportNoun} ${unverifiedPredicate}`;
 const uncertaintyNote = String.raw`(?:(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?|` +
   String.raw`${referentialUncertainty})${uncertaintyContext}` +
@@ -539,16 +538,17 @@ const statePredicateValue = String.raw`(?:(?:has been|have been|had been|is|are|
 const statePredicate = "(" + stateSubjectList + ") " + statePredicateValue;
 const namedStateOrCompletion = String.raw`(?:${statePredicateValue}|${passiveCompletionVerb})`;
 const namedConditionalPhrase = String.raw`${namedStateOrCompletion} ${linkCondition}`;
-const namedConditionalPredicate = new RegExp("^" + namedConditionalPhrase, "i");
-const namedRehearsalPhrase = String.raw`(?:${namedStateOrCompletion}|(?:is|was|were)(?: opened)?) ` +
-  String.raw`(?:(?:only|just) )?(?:(?:in|for|during) ${exampleContext}|${exampleContext} only)\b`;
+const namedRehearsalPhrase = String.raw`(?:(?:${namedStateOrCompletion}|(?:was|were) opened) (?:(?:only|just) )?(?:in|for|during) |` +
+  String.raw`(?:is|was|were) (?:(?:only|just) )?(?:(?:in|for|during) )?)${exampleContext}(?: only)?\b`;
+const namedQualificationPhrase = String.raw`(?:${unverifiedPredicate}\b|${namedConditionalPhrase}|${namedRehearsalPhrase})`;
+const namedQualificationPredicate = new RegExp("^" + namedQualificationPhrase, "i");
 const namedNoteSubject = String.raw`${linkItemQuantity}${addressedReportItem}(?:${linkListSeparator}${addressedReportItem})*`;
-const namedVerificationPhrase = String.raw`(?:${unverifiedPredicate}|(?:has|have|had) been (?:independently )?(?:checked|verified|confirmed|validated))\b`;
-const namedNoteClause = String.raw`${namedNoteSubject} (?:${namedVerificationPhrase}|${namedConditionalPhrase}|${namedRehearsalPhrase})`;
+const confirmedVerificationPhrase = String.raw`(?:has|have|had) been (?:independently )?(?:checked|verified|confirmed|validated)\b`;
+const namedNoteClause = String.raw`${namedNoteSubject} (?:${namedQualificationPhrase}|${confirmedVerificationPhrase})`;
 const noteContrast = String.raw`(?:but|while|yet|whereas|although)`;
-const noteConnector = String.raw`(?:,?\s+${noteContrast}\s+|(?<listJoin>,?\s+and\s+|,\s*)|[\u2013\u2014]\s*| - )`;
+const noteConnector = String.raw`(?:,?\s+${noteContrast}\s+|(?<listJoin>,?\s+and\s+|,\s*)|[\u2013\u2014]\s*| - |(?<colon>:\s*))`;
 const qualificationNoteBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$)|` +
-  String.raw`${noteConnector}(?=(?<named>${namedNoteClause})|${referentialUncertainty}\b|` +
+  String.raw`${noteConnector}(?=(?<named>${namedNoteClause})|(?<referential>${referentialUncertainty}\b)|` +
   String.raw`${evidenceLinkList}(?=$|[.,!?;](?=\s|$))|(?<citationWithContext>${evidenceLinkList})))`, "gi");
 const noteLeadingConnector = new RegExp(String.raw`^(?:and|${noteContrast})\s+`, "i");
 const statePredicateAtStart = new RegExp("^" + statePredicate, "i");
@@ -1049,6 +1049,7 @@ function qualificationNoteParts(contents: string, project: (text: string) => str
   let start = 0;
   for (const token of contents.matchAll(qualificationNoteBoundary)) {
     if (!token.groups?.boundary) continue;
+    if (token.groups.colon && !token.groups.named && !token.groups.referential) continue;
     const citation = token.groups.citationWithContext;
     if (citation && !labelledNoteEvidence.test(citation) &&
         !(links && [...assertionLinksIn(citation, links)].some(({ label }) => sourceLabel.test(label) || citationEvent(label)))) continue;
@@ -1081,8 +1082,7 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
       const description = referenceText(part).replace(noteLeadingConnector, "");
       const subject = noteSubjects.exec(description);
       const predicate = subject ? description.slice(subject[0].length).trimStart() : "";
-      const named = subject && (namedUnverifiedPredicate.test(predicate) ||
-        rehearsalQualifier.test(predicate) || namedConditionalPredicate.test(predicate));
+      const named = subject && namedQualificationPredicate.test(predicate);
       const generic = !named && standaloneUncertaintyNote.test(description);
       const targets = named ? assertionTargets(subject[1]) : [];
       if ((!named && !generic) || (!subjects.length && targets.length)) return [part.trim()];
