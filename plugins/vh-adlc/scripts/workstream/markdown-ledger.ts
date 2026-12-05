@@ -427,7 +427,7 @@ const verificationRequest = new RegExp(String.raw`^${questionVerb}${questionActo
 const questionModifiers = String.raw`(?:(?:actually|all|already|been|both|currently|ever|never|not|now|really|still|yet) +)*`;
 const questionTimeSuffix = String.raw`(?: +(?:already|now|still|yet))?`;
 const questionEnd = String.raw`(?=$|\?)`;
-const questionAlternative = String.raw`(?:,\s*| +)or +`;
+const questionConjunction = String.raw`(?:,\s*| +)(?:and|or) +`;
 const statusNames = String.raw`(?:open|closed|draft|merged|delivered)`;
 const completionActions = String.raw`(?:merg(?:e|ed)|deliver(?:ed)?)`;
 const questionStateVerb = String.raw`(?:has|have|had|is|are|was|were|stays?|remains?)`;
@@ -438,11 +438,11 @@ const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionItems}
 const invertedStatusQuestion = new RegExp(String.raw`^(?:has|have|had|is|are|was|were) +` +
   String.raw`(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
 const possibleCompletion = String.raw`${questionModifiers}${completionActions}`;
-const questionChoiceSeparator = new RegExp(reportLiteral + String.raw`|(?<boundary>,\s*(?:or +)?| +or +)`, "gi");
+const questionChoiceSeparator = new RegExp(reportLiteral + String.raw`|(?<boundary>${questionConjunction}|,\s*)`, "gi");
 const questionActionOpening = String.raw`(?:${questionActor} +)?(?!${questionItems})` +
   String.raw`(?:${possibleCompletion}\b|[a-z][^!?;(),]*? +${questionItems})`;
 const completionQuestionAlternatives = new RegExp(reportLiteral +
-  String.raw`|(?<boundary>${questionAlternative}|,\s*(?=${questionActionOpening}))`, "gi");
+  String.raw`|(?<boundary>${questionConjunction}|,\s*(?=${questionActionOpening}))`, "gi");
 const directCompletionQuestion = new RegExp(String.raw`^(?:did|do|does) +${questionActor} +`, "i");
 const questionActorOpening = new RegExp(String.raw`^${questionActor} +`, "i");
 const questionActionWithItems = new RegExp(String.raw`^(?<action>[a-z][^!?;()]*?) +` +
@@ -453,11 +453,11 @@ const completionQuestionChoice = new RegExp(String.raw`^${questionModifiers}(?<p
 const reportQuestion = String.raw`(?:${invertedQuestion}|${invertedVerificationQuestion}(?=$|\?)|` +
   String.raw`${ellipticalItemQuestion}|${subjectItemQuestion})`;
 const reportQuestionAlternatives = new RegExp(reportLiteral +
-  String.raw`|(?<boundary>${questionAlternative}(?=${reportQuestion}))`, "gi");
+  String.raw`|(?<boundary>${questionConjunction}(?=${reportQuestion}))`, "gi");
 const addressedQuestionOpening = String.raw`(?:${questionItems} +(?:${questionStateVerb} +)?${possibleStatus}\b|` +
   String.raw`${questionActor} +${possibleCompletion}\b)`;
 const addressedQuestionAlternatives = new RegExp(reportLiteral +
-  String.raw`|(?<boundary>${questionAlternative}(?=${addressedQuestionOpening}))`, "gi");
+  String.raw`|(?<boundary>${questionConjunction}(?=${addressedQuestionOpening}))`, "gi");
 const reportQuestionOpening = new RegExp("^" + reportQuestion, "i");
 const reportQuestionJoin = new RegExp(reportLiteral +
   String.raw`|(?<boundary>${contrastiveQuestionJoin}(?=${declarativeVerificationQuestion}(?=$|\?))|` +

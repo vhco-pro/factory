@@ -2248,29 +2248,35 @@ test.each([
   expect(receipts).toEqual([expected, expected]);
 });
 
-test("Markdown Reports bind comma-separated actions to their own items and outcomes", () => {
+test.each([
+  ["comma-separated", "did the owner review PR #45, merge PR #44, or deliver PR #46?", 46],
+  ["shared action subject", "did the owner review PR #45 and merge PR #44?", 48],
+  ["repeated action subject", "did the owner review PR #45 and did the owner merge PR #44?", 48],
+] satisfies [string, string, number][])("Markdown Reports bind coordinated question actions to their own items for %s", (_name, question, siblingNumber) => {
   const subject = groupedVerificationLink(44, "questioned");
-  const sibling = groupedVerificationLink(46, "confirmed");
+  const sibling = groupedVerificationLink(siblingNumber, "confirmed");
   const body = markdownWithPendingReports(
     `- 2026-11-24: The owner merged ${sibling}.`,
-    `- 2026-11-25: The owner merged ${subject}, but did the owner review PR #45, merge PR #44, or deliver PR #46?`,
-  ).replace("working | wait", "working | inspect PR #44 and PR #46");
+    `- 2026-11-25: The owner merged ${subject}, but ${question}`,
+  ).replace("working | wait", `working | inspect PR #44 and PR #${siblingNumber}`);
   const receipts = preparedInBothMarkdownModes(body).map((result) => ({
     delivery: result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)]),
-    states: [44, 46].map((expected) => result.references?.find(({ number }) => number === expected)?.state),
+    states: [44, siblingNumber].map((expected) => result.references?.find(({ number }) => number === expected)?.state),
   }));
   const expected: typeof receipts[number] = {
-    delivery: [["pr-46", groupedVerificationSource(46, "confirmed"), "2026-11-24"]],
+    delivery: [[`pr-${siblingNumber}`, groupedVerificationSource(siblingNumber, "confirmed"), "2026-11-24"]],
     states: ["unknown", "merged"],
   };
   expect(receipts).toEqual([expected, expected]);
 });
 
 test.each([
-  ["omitted", ""],
-  ["repeated", "is "],
-])("Markdown scopes both State alternatives with the %s second copula and keeps a checked observation", (_name, copula) => {
-  const activity = `PR #44 is open and PR #46 is closed, but is PR #44 open or ${copula}PR #46 closed?`;
+  ["alternative with omitted copula", "or", ""],
+  ["alternative with repeated copula", "or", "is "],
+  ["conjunction with shared copula", "and", ""],
+  ["conjunction with repeated copula", "and", "is "],
+])("Markdown scopes both State predicates and keeps a checked observation for %s", (_name, conjunction, copula) => {
+  const activity = `PR #44 is open and PR #46 is closed, but is PR #44 open ${conjunction} ${copula}PR #46 closed?`;
   const body = markdown.replace("working | wait", `${activity} | wait`);
   const reports = preparedInBothMarkdownModes(body);
   const observed = { kind: "pull-request", number: 46, state: "merged" } as const;
