@@ -2822,6 +2822,13 @@ test.each([
   ["dash and an exclusive approval condition", "PR #43 — only if approved", false],
   ["parenthetical condition after a description", "PR #43 (release candidate, only if approved)", false],
   ["parenthetical condition without a separator", "PR #43 (release candidate only if approved)", false],
+  ["verification explicitly lacks independence", "PR #43 (PR #43 is not independently verified)", false],
+  ["verification is pending for the linked PR", "PR #43 (verification is pending for PR #43)", false],
+  ["owner verification is still pending for the linked PR", "PR #43 (owner verification is still pending for PR #43)", false],
+  ["no pending verification for the linked PR", "PR #43 (no pending owner verification for PR #43)", true],
+  ["no unverified report for the linked PR", "PR #43 (no unverified report for PR #43)", true],
+  ["no pending verification without a named PR", "PR #43 (no pending owner verification)", true],
+  ["positive prerequisite after a negated addressed qualifier", "PR #43 (no pending owner verification for PR #43; verification is pending for PR #43)", false],
   ["parenthetical unless clause without a separator", "PR #43 (release candidate unless permission changes)", false],
   ["positive rehearsal phrase", "PR #43 (in a rehearsal)", false],
   ["negated rehearsal phrase", "PR #43 (not in a rehearsal)", true],
@@ -2957,6 +2964,42 @@ test("Markdown State does not apply a generic link label's conflicting item qual
       { kind: "pull-request", number: 41, state: "open" }, { kind: "pull-request", number: 43, state: "open" },
     ]));
   }
+});
+
+test.each([
+  ["comma between independently addressed qualifiers", "pending owner verification for PR #41, pending owner verification for PR #43", false],
+  ["conjunction between independently addressed qualifiers", "pending owner verification for PR #41 and pending owner verification for PR #43", false],
+  ["comma and conjunction between different verification terms", "awaiting owner approval about PR #41, and pending owner verification for PR #43", false],
+  ["independent qualifiers address only other items", "pending owner verification for PR #41, pending owner verification for PR #44", true],
+  ["one qualifier addresses a shared list with the linked item", "pending owner verification for PR #41, PR #42 and PR #43", false],
+  ["one qualifier addresses a shared list without the linked item", "pending owner verification for PR #41 and PR #42", true],
+  ["the differently addressed second qualifier is quoted", 'pending owner verification for PR #41, "pending owner verification for PR #43"', true],
+])("Markdown linked uncertainty preserves independently addressed clauses and lists for %s", (_name, text, confirmed) => {
+  const link = `[PR #43 (${text})](${descriptiveCompletionSource})`;
+  const siblingSource = descriptiveCompletionRepo + "/pull/41#sibling_(41):proof";
+  const precedingSource = descriptiveCompletionRepo + "/pull/41#a-sibling_(41):proof";
+  const sibling = `[PR #41](${siblingSource})`;
+  const checkedReference = { kind: "pull-request", number: 43, state: "closed" };
+  const state = prepareLinkedAssertion(markdown.replace("working | wait", `PR #41 and ${link} are open. | wait`), [checkedReference]);
+  const delivery = prepareLinkedAssertion(markdown.replace("PR #20 merged.", `The owner merged ${sibling} and ${link}.`), [checkedReference]);
+  const correction = prepareLinkedAssertion(markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-27: The owner merged ${sibling} and [PR #43](${descriptiveCompletionSource}).`,
+    `- 2026-11-27: The owner merged [PR #41](${precedingSource}).`,
+    `- 2026-11-29: Correction to 2026-11-27: ${sibling} and ${link} were never merged.`,
+    "", "## Owner decisions",
+  ].join("\n")), [checkedReference]);
+  for (const result of [state.plain, state.observed]) {
+    expect(result.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 41, state: "open" }, { ...checkedReference, state: confirmed ? "open" : "unknown" },
+    ]));
+  }
+  for (const [phase, record, expectedSiblingSource] of [[delivery, confirmed, siblingSource], [correction, !confirmed, precedingSource]] as const) {
+    for (const result of [phase.plain, phase.observed, phase.checked]) {
+      expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-41")?.source).toBe(expectedSiblingSource);
+      expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-43")?.source).toBe(record ? descriptiveCompletionSource : undefined);
+    }
+  }
+  for (const phase of [state, delivery, correction]) expect(phase.checked.references).toContainEqual(checkedReference);
 });
 
 test("balanced linked evidence preserves correction and comparison scope in both Markdown inputs", () => {

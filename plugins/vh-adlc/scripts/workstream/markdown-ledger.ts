@@ -245,8 +245,9 @@ const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|simula
 const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last (?:night|week|month)|this (?:morning|week|month))[’']s) )?(?:(?:local|staging|test|sandbox|QA) )?` + exampleEvent;
 const reviewRole = String.raw`(?:owner|orchestrator|maintainer|reviewer)`;
 const verifyingRole = String.raw`(?:(?:the )?${reviewRole}(?:[’']s)? )?`;
+const verificationTopic = String.raw`(?:approval|confirmation|review|verification|validation)`;
 const provisionalQualifier = String.raw`(?:(?:pending|awaiting|subject to) ` + verifyingRole +
-  String.raw`(?:approval|confirmation|review|verification|validation)|` +
+  verificationTopic + "|" +
   String.raw`reported,?(?: but)? not (?:yet )?(?:independently )?(?:checked|confirmed|verified|validated))`;
 const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|` +
   provisionalQualifier + ")";
@@ -308,16 +309,22 @@ const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, 
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
 const linkItemList = String.raw`${itemIdentifier}(?:${listSeparator}${itemIdentifier})*`;
 const linkTargetPreposition = String.raw`(?:for|on|about|regarding)`;
-const scopedLinkUncertainty = String.raw`${uncertainty}(?: ${reportNoun})? ${linkTargetPreposition} (?<items>${linkItemList})`;
+const pendingVerification = String.raw`${verifyingRole}${verificationTopic} (?:is )?(?:still )?pending`;
+const missingIndependentVerification = String.raw`not (?:yet )?independently (?:checked|verified|confirmed|validated)`;
+const linkedUncertaintyWords = String.raw`(?:${uncertainty}|${pendingVerification}|${missingIndependentVerification})`;
+const scopedLinkUncertainty = String.raw`${linkedUncertaintyWords}(?: ${reportNoun})? ${linkTargetPreposition} (?<items>${linkItemList})`;
 const linkUncertaintyForItem = new RegExp(String.raw`\b${scopedLinkUncertainty}`, "i");
-const linkUncertaintyPredicate = new RegExp(String.raw`^(?:is|are|was|were|remains?) (?:(?:still|currently|now) )?(?=${uncertainty}\b)`, "i");
+const linkUncertaintyPredicate = new RegExp(
+  String.raw`^(?:is|are|was|were|remains?) (?:(?:still|currently|now) )?(?=${linkedUncertaintyWords}\b)`, "i");
 const sharedLinkSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemList}$`, "i");
 const namedLinkOpening = String.raw`(?:(?:and|but) )?${itemIdentifier}`;
 const namedLinkPredicate = String.raw`(?:is|are|was|were|has|have|had|can|could|will|would|must|may|might|should|needs?|requires?|stays?|remains?)\b`;
-const linkSubjectBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>(?:[.;]\s*(?=${namedLinkOpening}|${scopedLinkUncertainty})|` +
-  String.raw`${annotationSeparator}\s*(?:(?:and|but) )?(?=${itemIdentifier} (?:${namedLinkPredicate}|${linkCondition}))|` +
+const addressedLinkBoundary = String.raw`(?:${annotationSeparator}\s*(?:(?:and|but) )?| +(?:and|but) +)`;
+const linkSubjectBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>(?:${addressedLinkBoundary}(?=${scopedLinkUncertainty})|` +
+  String.raw`[.;]\s*(?=${namedLinkOpening})|${annotationSeparator}\s*(?:(?:and|but) )?(?=${itemIdentifier} (?:${namedLinkPredicate}|${linkCondition}))|` +
   String.raw` +(?:and|but) +(?=${itemIdentifier} ${namedLinkPredicate})))`, "gi");
-const inlineLinkUncertainty = new RegExp(plainUncertainty, "i");
+const inlineLinkUncertainty = new RegExp(
+  plainUncertainty + String.raw`|\b(?:${pendingVerification}|${missingIndependentVerification})\b`, "gi");
 const linkedRehearsalQualifier = new RegExp(rehearsalQualifier.source, "gi");
 const negatedLinkQualifier = /\b(?:not|no|never)(?: (?:just|only))? *$/i;
 const optionalNotesInstruction = /\b(?:see|consult|refer to) (?:the )?notes?,? if (?:needed|necessary|you need (?:more|further) details?)\b/gi;
@@ -595,16 +602,16 @@ function completedChecksInLabel(clause: string) {
     (!continuedChecks || checkNotesReference.test(rest.slice(continuedChecks[0].length).trimStart()));
 }
 
-function linkRehearsalOnset(text: string) {
-  for (const match of text.matchAll(linkedRehearsalQualifier)) {
+function firstPositiveLinkQualifier(text: string, pattern: RegExp) {
+  for (const match of text.matchAll(pattern)) {
     if (!negatedLinkQualifier.test(text.slice(0, match.index))) return match.index;
   }
 }
 
 function linkQualifierOnset(text: string, qualifier: LinkQualifier) {
   const description = text.replace(optionalNotesInstruction, (instruction) => " ".repeat(instruction.length));
-  const firstUncertainty = Math.min(inlineLinkUncertainty.exec(description)?.index ?? Infinity,
-    linkRehearsalOnset(description) ?? Infinity);
+  const firstUncertainty = Math.min(firstPositiveLinkQualifier(description, inlineLinkUncertainty) ?? Infinity,
+    firstPositiveLinkQualifier(description, linkedRehearsalQualifier) ?? Infinity);
   const inline = Number.isFinite(firstUncertainty) ? firstUncertainty : undefined;
   let localTimingEnds = 0;
   for (const boundary of description.matchAll(qualifier.boundary)) {
@@ -630,7 +637,7 @@ function linkClauses(text: string) {
   for (const { text: part, precedingBoundary } of splitAssertions(text, linkSubjectBoundary)) {
     const previous = clauses.at(-1);
     if (previous !== undefined && /^(?:,\s*(?:and\s+)?|\s+and\s+)$/i.test(precedingBoundary) &&
-      sharedLinkSubjects.test(withoutNotes(previous).trim())) {
+      sharedLinkSubjects.test(withoutNotes(previous).trim()) && linkUncertaintyForItem.exec(part.trimStart())?.index !== 0) {
       clauses[clauses.length - 1] = previous + " and " + part;
     } else clauses.push(part);
   }
@@ -645,16 +652,18 @@ function linkClauseScope(text: string, target: AssertionTarget, qualifier: LinkQ
   const predicatePrefix = (named || hasNamedSubject) && linkUncertaintyPredicate.exec(predicate);
   const predicateOnset = predicatePrefix ? description.length - predicate.length + predicatePrefix[0].length : undefined;
   const addressed = linkUncertaintyForItem.exec(description);
-  const scoped = addressed && (addressed.index === 0 || addressed.index === inline || addressed.index === predicateOnset) ? addressed : undefined;
+  const negated = addressed && negatedLinkQualifier.test(description.slice(0, addressed.index));
+  const scoped = addressed && (negated || addressed.index === 0 || addressed.index === inline ||
+    addressed.index === predicateOnset) ? addressed : undefined;
   const end = description.length;
-  const onset = Math.min(inline ?? end, predicateOnset ?? end, scoped?.index ?? end);
+  const onset = Math.min(inline ?? end, predicateOnset ?? end, (!negated && scoped ? scoped.index : end));
   // References in a prerequisite describe dependencies. An uncertainty phrase may explicitly address another item.
-  const competing = assertionTargets(description.slice(0, onset)).some(({ number, kind }) =>
+  const competing = assertionTargets(description.slice(0, Math.min(onset, scoped?.index ?? end))).some(({ number, kind }) =>
     number !== target.number || kind !== undefined && kind !== target.kind);
   const addressedLabel = scoped?.index === onset ? scoped.groups?.items : undefined;
   const addressedItems = addressedLabel ? assertionTargets(addressedLabel) : undefined;
   const qualifies = onset < end && (!addressedItems || includesTarget(addressedItems, target.number, target.kind));
-  return { matches: !competing, qualifies, hasAddress: addressedItems !== undefined };
+  return { matches: !competing, qualifies, hasAddress: addressedItems !== undefined || Boolean(scoped && negated) };
 }
 
 function qualifyingLinkAnnotation(text: string, target: AssertionTarget, qualifier: LinkQualifier): boolean {
@@ -669,7 +678,8 @@ function qualifyingLinkAnnotation(text: string, target: AssertionTarget, qualifi
       const scope = linkClauseScope(body, target, qualifier, named !== null);
       const annotation = `(${withoutNotes(body).trim()})`;
       if (scope.matches && (scope.qualifies ||
-        !scope.hasAddress && (uncertaintyQualifier.test(annotation) || linkRehearsalOnset(annotation) !== undefined) ||
+        !scope.hasAddress && (uncertaintyQualifier.test(annotation) ||
+          firstPositiveLinkQualifier(annotation, linkedRehearsalQualifier) !== undefined) ||
         qualifyingLinkAnnotation(body, target, qualifier))) return true;
     }
   }
