@@ -2068,6 +2068,12 @@ const ownershipQuestionTarget = "[issue #45](https://github.com/example/work/iss
 const confirmationQuestionTarget = "[PR #44](https://github.com/example/work/pull/44#verification)";
 const askForConfirmation = (target: string, predicate: string) => `but can you confirm ${target} ${predicate}?`;
 
+function askAboutAlternatives(target: string, predicate: string) {
+  if (predicate === "is open") return `but is ${target} open or is ${target} closed?`;
+  if (predicate === "was merged") return `but did the owner merge or deliver ${target}?`;
+  return `but did the owner never merge ${target}, or not?`;
+}
+
 test.each([
   ["indefinite ownership subject", () => "and does anyone own issue #45?", true],
   ["modal subject-WH ownership", () => `and who can take ${ownershipQuestionTarget}?`, true],
@@ -2095,6 +2101,15 @@ test.each([
     if (predicate === "is open") return "but can you confirm PR #44 is open or not?";
     if (predicate === "was merged") return "but did the owner merge PR #44 or not?";
     return "but do we know whether the owner never merged PR #44 or not?";
+  }, false],
+  ["full clauses, coordinated actions, and punctuated or-not question the same item",
+    (predicate: string) => askAboutAlternatives("PR #44", predicate), false],
+  ["the same alternatives can ask about a foreign PR with the same number",
+    (predicate: string) => askAboutAlternatives(verificationOtherRepo, predicate), true],
+  ["alternatives can sit inside a confirmation request", (predicate: string) => {
+    if (predicate === "is open") return "but do we know whether PR #44 is open or PR #44 is closed?";
+    if (predicate === "was merged") return "but can you confirm whether the owner merged or delivered PR #44?";
+    return "but can you confirm whether the owner never merged PR #44 or the owner delivered PR #44?";
   }, false],
 ] satisfies [string, (predicate: string) => string, boolean][])(
   "Markdown distinguishes an independent item question from confirmation of the same claim for %s", (_name, question, factual) => {
@@ -2136,6 +2151,8 @@ test.each([
 test.each([
   ["either the preceding open state or a closed state", "open", "is PR #44 open or closed?", "unknown"],
   ["either an open state or the preceding closed state", "closed", "is PR #44 open or closed?", "unknown"],
+  ["a repeated full clause names the preceding closed state", "closed",
+    "is PR #44 open or is PR #44 closed?", "unknown"],
   ["one of three named states", "closed", "is PR #44 open, draft, or closed?", "unknown"],
   ["reviewer assignment is a separate fact", "closed", "can you confirm PR #44 has a reviewer?", "closed"],
 ] satisfies [string, "open" | "closed", string, "unknown" | "closed"][])(
@@ -2148,6 +2165,19 @@ test.each([
     }
   },
 );
+
+test("Markdown Reports keep an active merge unconfirmed before coordinated alternative actions", () => {
+  const subject = groupedVerificationLink(44, "questioned");
+  const sibling = groupedVerificationLink(46, "confirmed");
+  const delivery = markdownWithPendingReports(
+    `- 2026-11-24: The owner merged ${sibling}.`,
+    `- 2026-11-25: The owner merged ${subject}, ${askAboutAlternatives("PR #44", "was merged")}`,
+  );
+  for (const result of preparedInBothMarkdownModes(delivery)) {
+    expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)]))
+      .toEqual([["pr-46", groupedVerificationSource(46, "confirmed"), "2026-11-24"]]);
+  }
+});
 
 test("Markdown preserves a confirmed sibling and observed State beside a question about a grouped claim", () => {
   const activity = "PR #44 and PR #46 are open, but can you confirm PR #44 is open?";

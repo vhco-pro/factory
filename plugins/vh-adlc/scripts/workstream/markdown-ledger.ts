@@ -427,22 +427,31 @@ const verificationRequest = new RegExp(String.raw`^${questionVerb}${questionActo
 const questionModifiers = String.raw`(?:(?:actually|all|already|been|both|currently|ever|never|not|now|really|still|yet) +)*`;
 const questionTimeSuffix = String.raw`(?: +(?:already|now|still|yet))?`;
 const questionEnd = String.raw`(?=$|\?)`;
+const questionAlternative = String.raw`(?:,\s*| +)or +`;
 const statusNames = String.raw`(?:open|closed|draft|merged|delivered)`;
 const completionActions = String.raw`(?:merg(?:e|ed)|deliver(?:ed)?)`;
+const questionStateVerb = String.raw`(?:has|have|had|is|are|was|were|stays?|remains?)`;
 const possibleStatus = String.raw`${questionModifiers}${statusNames}${questionTimeSuffix}`;
 const statusQuestionPredicate = String.raw`(?<predicates>${possibleStatus}(?:(?:, *(?:or )?| +or +)` +
   String.raw`(?:${possibleStatus}|not))*)${questionEnd}`;
 const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionItems}) +` +
-  String.raw`(?:(?:has|have|had|is|are|was|were|stays?|remains?) +)?${statusQuestionPredicate}`, "i");
+  String.raw`(?:${questionStateVerb} +)?${statusQuestionPredicate}`, "i");
 const invertedStatusQuestion = new RegExp(String.raw`^(?:has|have|had|is|are|was|were) +` +
   String.raw`(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
-const questionedCompletion = String.raw`${questionModifiers}(?<predicates>${completionActions}) +` +
-  String.raw`(?<items>${questionItems})${questionTimeSuffix}(?: +or +not)?${questionEnd}`;
+const possibleCompletion = String.raw`${questionModifiers}${completionActions}`;
+const questionedCompletion = String.raw`(?<predicates>${possibleCompletion}(?:${questionAlternative}${possibleCompletion})*) +` +
+  String.raw`(?<items>${questionItems})${questionTimeSuffix}(?:${questionAlternative}not)?${questionEnd}`;
 const addressedCompletionQuestion = new RegExp(String.raw`^(?:${questionActor} +)?${questionedCompletion}`, "i");
 const invertedCompletionQuestion = new RegExp(String.raw`^(?:did|do|does) +${questionActor} +${questionedCompletion}`, "i");
 const questionPredicateName = new RegExp(String.raw`\b(?:${statusNames}|${completionActions})\b`, "gi");
 const reportQuestion = String.raw`(?:${invertedQuestion}|${invertedVerificationQuestion}(?=$|\?)|` +
   String.raw`${ellipticalItemQuestion}|${subjectItemQuestion})`;
+const reportQuestionAlternatives = new RegExp(reportLiteral +
+  String.raw`|(?<boundary>${questionAlternative}(?=${reportQuestion}))`, "gi");
+const addressedQuestionOpening = String.raw`(?:${questionItems} +(?:${questionStateVerb} +)?${possibleStatus}\b|` +
+  String.raw`${questionActor} +${possibleCompletion}\b)`;
+const addressedQuestionAlternatives = new RegExp(reportLiteral +
+  String.raw`|(?<boundary>${questionAlternative}(?=${addressedQuestionOpening}))`, "gi");
 const reportQuestionOpening = new RegExp("^" + reportQuestion, "i");
 const reportQuestionJoin = new RegExp(reportLiteral +
   String.raw`|(?<boundary>${contrastiveQuestionJoin}(?=${declarativeVerificationQuestion}(?=$|\?))|` +
@@ -681,19 +690,28 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
   return unbound && !named.length ? undefined : [...inherited, ...uncertain, ...named];
 }
 
+function questionedPropositions(question: string) {
+  const request = verificationRequest.exec(question);
+  if (!request) {
+    const proposition = (invertedStatusQuestion.exec(question) ?? invertedCompletionQuestion.exec(question))?.groups;
+    return proposition ? [proposition] : [];
+  }
+  const content = question.slice(request[0].length);
+  return splitAssertions(content, addressedQuestionAlternatives).flatMap(({ text }) => {
+    const proposition = (addressedStatusQuestion.exec(text) ?? addressedCompletionQuestion.exec(text))?.groups;
+    return proposition ? [proposition] : [];
+  });
+}
+
 function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks) {
   const [{ text }, ...questions] = splitAssertions(markdown, reportQuestionJoin);
   if (!questions.length || reportQuestionOpening.test(completionText(text, links))) return;
-  // Match a question to the state or outcome it challenges, even when another fact mentions the same item.
-  const uncertain = questions.flatMap(({ text: question }) => {
-    const request = verificationRequest.exec(question);
-    const proposition = request ? question.slice(request[0].length) : question;
-    const claim = (request
-      ? addressedStatusQuestion.exec(proposition) ?? addressedCompletionQuestion.exec(proposition)
-      : invertedStatusQuestion.exec(proposition) ?? invertedCompletionQuestion.exec(proposition))?.groups;
-    if (!claim) return [];
-    const targets = assertionTargets(projectedReportVerification(claim.items, repository, links));
-    return [...claim.predicates.toLowerCase().matchAll(questionPredicateName)].flatMap(([verb]) => {
+  // Match questions by item and predicate so each alternative qualifies its own claim.
+  const propositions = questions.flatMap((part) => splitAssertions(part.text, reportQuestionAlternatives))
+    .flatMap((alternative) => questionedPropositions(alternative.text));
+  const uncertain = propositions.flatMap(({ items, predicates }) => {
+    const targets = assertionTargets(projectedReportVerification(items, repository, links));
+    return [...predicates.toLowerCase().matchAll(questionPredicateName)].flatMap(([verb]) => {
       const predicate = verb === "merge" ? "merged" : verb === "deliver" ? "delivered" : verb;
       return targets.map((target) => ({ ...target, predicate }));
     });
