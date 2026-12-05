@@ -353,7 +353,9 @@ const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
 const stateSentenceBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>[.!?;]) +`, "g");
 const nextStateClaim = new RegExp(parenthetical + String.raw`|(?<boundary>,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` +
   questionVerb + ")?" + stateItem + ")", "gi");
-const statePrerequisite = new RegExp(String.raw`\b(?:after|before|` + conditionalWords + String.raw`)\b`, "i");
+const stateTiming = String.raw`(?:after|before)\b`;
+const statePrerequisite = new RegExp(String.raw`\b(?:${stateTiming}|${conditionalWords}\b)`, "i");
+const linkTimingAtStart = new RegExp("^" + stateTiming, "i");
 const localStateQualifier = String.raw`\b(?:locally|(?:in|for|during) (?:an? |the )?local (?:run|test|check))\b`;
 const localStateAtStart = new RegExp("^" + localStateQualifier, "i");
 const completedLinkTiming = new RegExp("^after " + completedChecks, "i");
@@ -570,23 +572,24 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
 function completedChecksInLabel(clause: string) {
   const completed = completedLinkTiming.exec(clause);
   if (!completed) return false;
-  const rest = clause.slice(completed[0].length).trimStart();
+  const tail = clause.slice(completed[0].length);
+  const rest = tail.trimStart();
+  const separator = linkClauseSeparator.exec(tail);
   // A comma can continue the checks list, while a separate note leaves the result intact.
-  return !rest || /^[.!?]$/.test(rest) || linkClauseSeparator.exec(rest)?.index === 0 && !continuedLinkChecks.test(rest);
+  return !rest || /^[.!?]$/.test(rest) ||
+    separator !== null && !tail.slice(0, separator.index).trim() && !continuedLinkChecks.test(rest);
 }
 
 function linkTextQualifies(text: string, qualifier: LinkQualifier) {
   const description = withoutNotes(text).trim();
-  let resumeAt = 0;
+  let localTimingEnds = 0;
   for (const boundary of description.matchAll(qualifier.boundary)) {
     const start = boundary.index + boundary[0].length;
-    if (start < resumeAt) continue;
     const clause = description.slice(start).trimStart();
-    if (!qualifier.suffix.test(clause)) continue;
+    if (!qualifier.suffix.test(clause) || start < localTimingEnds && linkTimingAtStart.test(clause)) continue;
     if (boundary.groups?.direct && localStateAtStart.test(clause) && negatedLinkQualifier.test(description.slice(0, boundary.index))) {
       const separator = linkClauseSeparator.exec(clause);
-      if (!separator) return false;
-      resumeAt = start + separator.index;
+      localTimingEnds = separator ? start + separator.index : description.length;
       continue;
     }
     if (!qualifier.distinguishCompletedChecks || !completedChecksInLabel(clause)) return true;
