@@ -2064,6 +2064,88 @@ test.each([
   }
 });
 
+const ownershipQuestionTarget = "[issue #45](https://github.com/example/work/issues/45#discussion)";
+const confirmationQuestionTarget = "[PR #44](https://github.com/example/work/pull/44#verification)";
+const askForConfirmation = (target: string, predicate: string) => `but can you confirm ${target} ${predicate}?`;
+
+test.each([
+  ["indefinite ownership subject", () => "and does anyone own issue #45?", true],
+  ["modal subject-WH ownership", () => `and who can take ${ownershipQuestionTarget}?`, true],
+  ["ownership of the same PR is a separate relation", () => "and who owns PR #44?", true],
+  ["confirmation of the same proposition", (predicate: string) => askForConfirmation("PR #44", predicate), false],
+  ["confirmation with a validated link to the same PR", (predicate: string) => askForConfirmation(confirmationQuestionTarget, predicate), false],
+  ["confirmation about a different PR", (predicate: string) => askForConfirmation("PR #45", predicate), true],
+  ["confirmation about the same number in another repository",
+    (predicate: string) => askForConfirmation(verificationOtherRepo, predicate), true],
+] satisfies [string, (predicate: string) => string, boolean][])(
+  "Markdown distinguishes an independent item question from confirmation of the same claim for %s", (_name, question, factual) => {
+    const activity = `PR #44 is open, ${question("is open")}`;
+    const state = preparedInBothMarkdownModes(markdown.replace("working | wait", `${activity} | wait`));
+    const subject = groupedVerificationLink(44, "z");
+    const sibling = groupedVerificationLink(46, "separate");
+    const delivery = preparedInBothMarkdownModes(markdownWithPendingReports(
+      `- 2026-11-24: ${sibling} was merged.`,
+      `- 2026-11-25: ${subject} was merged, ${question("was merged")}`,
+    ));
+    const correction = preparedInBothMarkdownModes(markdownWithPendingReports(
+      `- 2026-11-25: ${groupedVerificationLink(44, "a")} was merged.`,
+      `- 2026-11-25: ${subject} was merged.`,
+      `- 2026-11-28: Correction to 2026-11-25: ${subject} was never merged, ${question("was never merged")}`,
+    ));
+    const deliveryRows = (result: typeof delivery[number]) =>
+      result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)]);
+    const expectedDelivery = [
+      ...(factual ? [["pr-44", groupedVerificationSource(44, "z"), "2026-11-25"]] : []),
+      ["pr-46", groupedVerificationSource(46, "separate"), "2026-11-24"],
+    ];
+    const expectedState = { kind: "pull-request", number: 44, state: factual ? "open" : "unknown" };
+    const expectedCorrection = [["pr-44", groupedVerificationSource(44, factual ? "a" : "z"), "2026-11-25"]];
+    expect({
+      state: state.map((result) => result.references?.find(({ number }) => number === 44)),
+      activity: state.map((result) => result.sessions[0].activity),
+      delivery: delivery.map(deliveryRows),
+      correction: correction.map(deliveryRows),
+    }).toEqual({
+      state: [expectedState, expectedState],
+      activity: [activity, activity],
+      delivery: [expectedDelivery, expectedDelivery],
+      correction: [expectedCorrection, expectedCorrection],
+    });
+  },
+);
+
+test("Markdown preserves a confirmed sibling and observed State beside a question about a grouped claim", () => {
+  const activity = "PR #44 and PR #46 are open, but can you confirm PR #44 is open?";
+  const state = markdown.replace("working | wait", `${activity} | wait`);
+  const subject = groupedVerificationLink(44, "grouped");
+  const sibling = groupedVerificationLink(46, "grouped");
+  const delivery = markdownWithPendingReports(
+    `- 2026-11-25: The owner merged ${subject} and ${sibling}, but can you confirm PR #44 was merged?`,
+  );
+  const fallbackStates = [
+    { kind: "pull-request", number: 44, state: "unknown" },
+    { kind: "pull-request", number: 46, state: "open" },
+  ] as const;
+  const observedState = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: state, references: [observedState],
+  }, reportOptions);
+  expect({
+    state: preparedInBothMarkdownModes(state).map(({ references }) =>
+      references?.filter(({ number }) => number === 44 || number === 46)),
+    delivery: preparedInBothMarkdownModes(delivery).map(({ deliveries }) =>
+      deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)])),
+    checked: checked.references?.filter(({ number }) => number === 44 || number === 46),
+  }).toEqual({
+    state: [[...fallbackStates], [...fallbackStates]],
+    delivery: [
+      [["pr-46", groupedVerificationSource(46, "grouped"), "2026-11-25"]],
+      [["pr-46", groupedVerificationSource(46, "grouped"), "2026-11-25"]],
+    ],
+    checked: [observedState, fallbackStates[1]],
+  });
+});
+
 const stateSubject = "[PR #51](https://github.com/example/work/pull/51#state)";
 const stateSource = "[Source](https://github.com/example/work/pull/51#inline_(51):exact)";
 const pendingBeforeSource = `${filedReportNotes}, and independent verification of PR #51 is pending ${stateSource}.`;

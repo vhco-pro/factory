@@ -415,12 +415,15 @@ const questionItem = String.raw`(?:${completionIdentifier}|${assertionLink}|issu
 const questionItems = questionItem + String.raw`(?:(?:, and |, | and )${questionItem})*`;
 const questionItemEnd = String.raw`(?=$|\?|\s)`;
 const namedQuestionSubject = String.raw`(?:${questionItems}|(?:the )?${reviewRole})`;
-const pronounQuestionSubject = String.raw`(?:I|you|he|she|we|they)`;
-const pronounQuestionPredicate = String.raw`(?:not +)?(?!not\b)[a-z0-9][^!?;(),]*? +${questionItems}${questionItemEnd}`;
+const questionActor = String.raw`(?:I|you|he|she|we|they|anyone|anybody|someone|somebody|(?:the )?${reviewRole})`;
+const questionPredicateWithItem = String.raw`(?:not +)?(?!not\b)[a-z0-9][^!?;(),]*? +${questionItems}${questionItemEnd}`;
 const invertedQuestion = String.raw`(?:(?:when|why|how|where) )?${questionVerb}` +
-  String.raw`(?:${namedQuestionSubject} +\S|${pronounQuestionSubject} +${pronounQuestionPredicate})`;
+  String.raw`(?:${namedQuestionSubject} +\S|${questionActor} +${questionPredicateWithItem})`;
 const ellipticalItemQuestion = String.raw`(?:what|how) about ${questionItems}${questionItemEnd}`;
-const subjectItemQuestion = String.raw`(?:who|what) [a-z][a-z-]* +${questionItems}${questionItemEnd}`;
+const subjectItemQuestion = String.raw`(?:who|what) ${questionPredicateWithItem}`;
+const questionVerificationRequest = new RegExp(String.raw`^${questionVerb}${questionActor} +` +
+  String.raw`(?:(?:please|independently) +)*(?:check|confirm|validate|verify) +(?:(?:if|that|whether) +)?` +
+  String.raw`(?<items>${questionItems})${questionItemEnd}`, "i");
 const reportQuestion = String.raw`(?:${invertedQuestion}|${invertedVerificationQuestion}(?=$|\?)|` +
   String.raw`${ellipticalItemQuestion}|${subjectItemQuestion})`;
 const reportQuestionOpening = new RegExp("^" + reportQuestion, "i");
@@ -660,9 +663,15 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
   return unbound && !named.length ? undefined : [...inherited, ...uncertain, ...named];
 }
 
-function affirmativeBeforeReportQuestion(markdown: string, links: AssertionLinks) {
-  const [assertion, question] = splitAssertions(markdown, reportQuestionJoin).map(({ text }) => text);
-  if (question !== undefined && !reportQuestionOpening.test(completionText(assertion, links))) return assertion;
+function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks) {
+  const [{ text }, ...questions] = splitAssertions(markdown, reportQuestionJoin);
+  if (!questions.length || reportQuestionOpening.test(completionText(text, links))) return;
+  // An addressed request to verify a claim qualifies its item. Other questions leave the preceding facts intact.
+  const uncertain = questions.flatMap((question) => {
+    const items = questionVerificationRequest.exec(question.text)?.groups?.items;
+    return items ? assertionTargets(projectedReportVerification(items, repository, links)) : [];
+  });
+  return { text, uncertain };
 }
 
 function exactReportCorrection(clause: string) {
@@ -670,8 +679,8 @@ function exactReportCorrection(clause: string) {
     [groupedRetraction, retractedMerge].some((pattern) => pattern.exec(clause)?.[0] === clause);
 }
 
-function completionBeforeQuestion(markdown: string, links: AssertionLinks) {
-  const assertion = affirmativeBeforeReportQuestion(markdown, links);
+function completionBeforeQuestion(markdown: string, repository: string, links: AssertionLinks) {
+  const assertion = scopeTerminalQuestion(markdown, repository, links)?.text;
   if (assertion === undefined) return;
   const subjectText = (part: string) => completionText(part, links);
   const last = subjectText(conjoinedClauses(assertion, nextCompletion, completionSubjectsOnly, subjectText).at(-1)!.text);
@@ -885,7 +894,7 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
       const clause = completionText(text, links);
       const source = links.get(raw.trim());
       if (boundary === "?") {
-        const assertion = completionBeforeQuestion(raw, links);
+        const assertion = completionBeforeQuestion(raw, repository, links);
         if (assertion !== undefined) clauses.push({ raw: assertion, inheritedUncertainty: [], statementUncertainty });
         canAttachSource = false;
       } else if (canAttachSource && source && /^(?:source|evidence)$/i.test(source.label) && /^https:\/\//i.test(source.href)) {
@@ -907,8 +916,10 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     for (const [statementIndex, { text: statement }] of statements.entries()) {
       // Keep check metadata separate from the ordinary clause and evidence parsing.
       const finalBoundary = statements[statementIndex + 1]?.precedingBoundary;
-      const affirmative = finalBoundary === "?" ? affirmativeBeforeReportQuestion(statement, links) : statement;
-      const uncertainty = affirmative === undefined ? [] : reportStatementUncertainty(affirmative, repository, links);
+      const question = finalBoundary === "?" ? scopeTerminalQuestion(statement, repository, links) : undefined;
+      const affirmative = finalBoundary === "?" ? question?.text : statement;
+      const uncertainty = affirmative === undefined ? [] :
+        [...(question?.uncertain ?? []), ...reportStatementUncertainty(affirmative, repository, links)];
       let start = 0;
       const punctuation = [...statement.matchAll(reportPunctuation)];
       for (const [index, match] of punctuation.entries()) {
@@ -1261,8 +1272,10 @@ function observedReferences(repository: string, lines: string[], activities: str
     return splitAssertions(plain(text, Infinity), stateSentenceBoundary, true).flatMap(({ text: sentence }) => {
       // Read named checks while their original Source links are still identifiable.
       const question = sentence.endsWith("?");
-      const affirmative = question ? affirmativeBeforeReportQuestion(sentence, links) : sentence.replace(/[.!;]$/, "");
-      const uncertainty = affirmative === undefined ? [] : reportStatementUncertainty(affirmative, repository, links);
+      const scope = question ? scopeTerminalQuestion(sentence, repository, links) : undefined;
+      const affirmative = question ? scope?.text : sentence.replace(/[.!;]$/, "");
+      const uncertainty = affirmative === undefined ? [] :
+        [...(scope?.uncertain ?? []), ...reportStatementUncertainty(affirmative, repository, links)];
       // Keep qualifier tokens only beside their reference, then inspect the parsed subjects.
       const stateText = question ? affirmative ?? sentence : sentence;
       const projected = plain(renderAssertionLinks(stateText, links, (_label, href, token) =>
