@@ -369,12 +369,17 @@ const optionalNotesInstruction = /\b(?:see|consult|refer to) (?:the )?notes?,? i
 const foreignForgeItem = "[foreign GitHub item]";
 const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`;
 const noteSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemQuantity}(${identifiedItem}(?:${linkListSeparator}${identifiedItem})*)`, "i");
-const reportPunctuation = new RegExp(reportLiteral + "|" +
-  String.raw`(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 const reportVerificationAddress = String.raw`${verificationSubject} (?:of|${linkTargetConnector})`;
-const reportVerificationJoin = new RegExp(reportLiteral + String.raw`|(?<boundary>,? +and )(?=${reportVerificationAddress} )`, "gi");
-const addressedReportItems = String.raw`${linkItemQuantity}${identifiedItem}(?:${addressedItemSeparator}${identifiedItem})*`;
-const addressedReportVerification = new RegExp(String.raw`^${reportVerificationAddress} (?<items>${addressedReportItems})${verificationListTail}\.?$`, "i");
+const reportContrastBoundary = String.raw`,\s+(?:but|while)\s+`;
+const reportVerificationJoin = new RegExp(reportLiteral +
+  String.raw`|(?<boundary>(?:,? +and |${reportContrastBoundary}))(?=${reportVerificationAddress} )`, "gi");
+const addressedReportItem = String.raw`(?:${identifiedItem}|${assertionLink})`;
+const addressedReportItems = String.raw`${linkItemQuantity}${addressedReportItem}(?:${addressedItemSeparator}${addressedReportItem})*`;
+const addressedReportClause = String.raw`${reportVerificationAddress} (?<items>${addressedReportItems})${verificationListTail}`;
+const addressedReportVerification = new RegExp(String.raw`^${addressedReportClause}\.?$`, "i");
+const reportPunctuation = new RegExp(reportLiteral +
+  String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${addressedReportClause})(?=$|[.;](?=\s|$)))|` +
+  String.raw`(?<boundary>[.!?;](?=\s|$)|${reportContrastBoundary})`, "gi");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
 const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should|can) +`;
@@ -811,8 +816,14 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
       correctionContext = correctionUncertainty(clause, [...uncertain, ...verification.uncertain], correctionContext);
     };
     for (const match of assertions.matchAll(reportPunctuation)) {
-      const boundary = match.groups?.boundary;
+      const boundary = match.groups?.boundary ?? match.groups?.contrast;
       if (!boundary) continue;
+      const verification = match.groups?.verification;
+      if (verification) {
+        // Keep the boundary when the check's link cannot be resolved as a forge target.
+        const candidate = assertions.slice(start, match.index + boundary.length + verification.length);
+        if (scopeReportVerification(candidate, repository, links).text !== candidate) continue;
+      }
       addClause(assertions.slice(start, match.index), boundary);
       start = match.index + boundary.length;
     }

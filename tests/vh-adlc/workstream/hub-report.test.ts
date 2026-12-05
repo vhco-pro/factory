@@ -2363,6 +2363,51 @@ test.each([
   expect(checked.references).toContainEqual(checkedReference);
 });
 
+test.each([
+  ["same-item check after but", ", but independent verification of PR #44 is pending", "unknown", false, false],
+  ["same-item check after while", ", while owner confirmation of PR #44 is pending", "unknown", false, false],
+  ["same linked item's check after while", `, while independent verification of ${groupedVerificationLink(44, "check")} is pending`, "unknown", false, false],
+  ["other item's check after but", ", but independent verification of PR #45 is pending", "open", true, true],
+  ["other item's check after while", ", while owner confirmation of PR #45 is pending", "open", true, true],
+  ["generic prose after but", ", but the ledger still needs editing", "open", true, true],
+  ["unvalidated contrast target preserves generic splitting", ", but independent verification of [the setup](https://example.invalid/no-forge-target) is pending", "open", true, true],
+  ["foreign same-number contrast target leaves the local item factual", ", while independent verification of [PR #44](https://github.com/example/other/pull/44#foreign) is pending", "open", true, true],
+  ["generic prose after while", ", while the owner updated the release notes", "open", true, true],
+  ["conditional side check keeps the existing boundary", ", but independent verification of PR #45 is pending if approved", "unknown", true, true],
+])("Markdown verification scope respects adversative conjunctions for %s", (_name, tail, state, merged, retracted) => {
+  const selected = groupedVerificationLink(44, "z");
+  const sibling = groupedVerificationLink(46);
+  const withReports = (rows: string[]) => markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    ["## Reports", ...rows, "", "## Owner decisions"].join("\n"));
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
+  const activity = `PR #44 is open${tail}.`;
+  const stateReport = prepareLinkedAssertion(markdown.replace("working | wait", `${activity} | wait`), [checkedReference]);
+  const delivery = prepareLinkedAssertion(withReports([
+    `- 2026-11-25: The owner merged ${sibling}.`,
+    `- 2026-11-27: The owner merged ${selected}${tail}.`,
+  ]));
+  const correction = prepareLinkedAssertion(withReports([
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "a")} and ${sibling}.`,
+    `- 2026-11-25: The owner merged ${selected}.`,
+    `- 2026-11-28: Correction to 2026-11-25: ${selected} was never merged${tail}.`,
+  ]));
+  for (const result of [stateReport.plain, stateReport.observed]) {
+    expect(result.references).toContainEqual({ ...checkedReference, state });
+    expect(result.sessions[0].activity).toBe(activity);
+  }
+  expect(stateReport.checked.references).toContainEqual(checkedReference);
+  for (const result of [delivery.plain, delivery.observed]) {
+    expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-44")?.source)
+      .toBe(merged ? groupedVerificationSource(44, "z") : undefined);
+    expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-46")?.source).toBe(groupedVerificationSource(46));
+  }
+  for (const result of [correction.plain, correction.observed]) {
+    expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-44")?.source)
+      .toBe(groupedVerificationSource(44, retracted ? "a" : "z"));
+    expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-46")?.source).toBe(groupedVerificationSource(46));
+  }
+});
+
 test("provisional Markdown completions keep reported text and leave independent facts intact", () => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",
