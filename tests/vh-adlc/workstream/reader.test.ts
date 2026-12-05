@@ -128,14 +128,14 @@ const linkedReplyProse = "Please reply in the Worker chat using [PR #41: checkli
 const linkedReplyDetail = "Please reply in the Worker chat using PR #41: checklist tomorrow. Read PR #41: it has the checklist.";
 
 test.each([
-  ['Reply in "": "park".', quotedReplyProse],
-  ["Reply in Worker queue: wait now.", unquotedReplyProse],
-  ["**Reply in Worker queue:** wait now.", quotedReplyProse],
-  ["**Reply in Worker queue**: wait now.", unquotedReplyProse],
-  ["Reply in Worker queue: wait now. Read PR #42: check this first.", timedReplyProse],
+  ['Reply in "": "park".', quotedReplyProse, undefined],
+  ["Reply in Worker queue: wait now.", unquotedReplyProse, undefined],
+  ["**Reply in Worker queue:** wait now.", quotedReplyProse, undefined],
+  ["**Reply in Worker queue**: wait now.", unquotedReplyProse, undefined],
+  ["Reply in Worker queue: wait now. Read PR #42: check this first.", timedReplyProse, undefined],
   ["Reply in Worker queue: wait now. Read PR #42: check this first.", linkedReplyProse, linkedReplyDetail],
-])("the legacy reader blocks a malformed declaration (%s) and keeps sibling prose (%s)",
-async (declaration, siblingProse, siblingDetail = siblingProse) => {
+] as const)("the legacy reader blocks a malformed declaration (%s) and keeps sibling prose (%s)",
+async (declaration, siblingProse, siblingDetail) => {
   const malformed = [
     "## Sub-sessions",
     "| Feature | State | Next step |",
@@ -189,7 +189,7 @@ async (declaration, siblingProse, siblingDetail = siblingProse) => {
   expect(blocked.options[1].reply).toBeUndefined();
   expect(replyProblems).toEqual({ [blocked.id]: "malformed" });
   expect(currentToken).toBeUndefined();
-  expect(valid.options[0].detail).toContain(siblingDetail);
+  expect(valid.options[0].detail).toContain(siblingDetail ?? siblingProse);
   expect((await submit(valid.id, snapshot.revision, replyApprovals[valid.id].tokens[0])).status).toBe(202);
   expect(sent).toEqual(["check  it"]);
 });
