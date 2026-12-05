@@ -2311,6 +2311,29 @@ test.each([
   expect(checked.references).toContainEqual(checkedReference);
 });
 
+test.each([
+  ["the delivery itself is still being verified", "PR #44", "z"],
+  ["a correction names unrelated pending work", "PR #45", "a"],
+  ["a correction names the same number in another repository",
+    "[PR #44](https://github.com/example/other/pull/44#foreign)", "a"],
+])("Markdown scopes a dated delivery correction when %s", (_name, pending, selected) => {
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-25: The owner delivered ${groupedVerificationLink(44, "a")}.`,
+    `- 2026-11-25: The owner delivered ${groupedVerificationLink(44, "z")}.`,
+    `- 2026-11-28: Correction to 2026-11-25: ${groupedVerificationLink(44, "z")} was never delivered, and independent verification of ${pending} is pending.`,
+    "", "## Owner decisions",
+  ].join("\n"));
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed, checked]) {
+    expect(result.deliveries).toMatchObject([{
+      id: "pr-44", title: "PR #44 delivered", source: groupedVerificationSource(44, selected),
+      recordedAt: "2026-11-25T00:00:00.000Z", recordedPrecision: "day",
+    }]);
+  }
+  expect(checked.references).toContainEqual(checkedReference);
+});
+
 test("provisional Markdown completions keep reported text and leave independent facts intact", () => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",
