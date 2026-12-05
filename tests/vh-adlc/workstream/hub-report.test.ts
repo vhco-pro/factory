@@ -2613,6 +2613,8 @@ const descriptiveCompletionSource = descriptiveCompletionRepo + "/pull/43#event_
 test.each([
   ["active subject", `The owner merged [PR #43: CI proof](${descriptiveCompletionSource}).`, true],
   ["passive subject", `[PR #43: CI proof](${descriptiveCompletionSource}) was merged.`, true],
+  ["bold active subject", `The owner merged **[PR #43: CI proof](${descriptiveCompletionSource})**.`, true],
+  ["bold passive subject", `**[PR #43: CI proof](${descriptiveCompletionSource})** was merged.`, true],
   ["subject in a group", `The owner merged PR #41 and [PR #43: CI proof](${descriptiveCompletionSource}).`, true],
   ["descriptive subject after a completed check", `After CI passed, the owner merged [PR #43: CI proof](${descriptiveCompletionSource}).`, true],
   ["different linked PR", `The owner merged [PR #43: CI proof](${descriptiveCompletionRepo}/pull/42#checked).`, false],
@@ -2632,6 +2634,79 @@ test.each([
   expect(plain.references).toContainEqual({ kind: "pull-request", number: 43, state: merged ? "merged" : "unknown" });
   expect(observed.deliveries).toEqual(plain.deliveries);
   expect(observed.references).toEqual(plain.references);
+});
+
+const linkedUnchecked = `[PR #43 (reported, not checked)](${descriptiveCompletionSource})`;
+const linkedPending = `[PR #43: release proof pending owner verification](${descriptiveCompletionSource})`;
+const linkedConfirmed = `[PR #43 (not unverified)](${descriptiveCompletionSource})`;
+
+function prepareLinkedAssertion(body: string, references: unknown[] = []) {
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  return {
+    plain: prepared(body, ["--markdown", ...args]),
+    observed: prepared({ repository: descriptiveCompletionRepo, markdown: body, references: [] }, ["--markdown-observations", ...args]),
+    checked: prepared({ repository: descriptiveCompletionRepo, markdown: body, references }, ["--markdown-observations", ...args]),
+  };
+}
+
+test.each([
+  ["sole active subject", `The owner merged ${linkedUnchecked}.`, false, false],
+  ["sole passive subject", `${linkedUnchecked} was merged.`, false, false],
+  ["first subject in an active group", `The owner merged ${linkedUnchecked} and PR #41.`, false, true],
+  ["last subject in a passive group", `PR #41 and ${linkedUnchecked} were merged.`, false, true],
+  ["plain pending qualifier", `The owner merged ${linkedPending}.`, false, false],
+  ["negated uncertainty", `The owner merged ${linkedConfirmed}.`, true, false],
+])("Markdown completion keeps linked-label qualifications local for %s", (_name, text, merged, sibling) => {
+  const body = markdown.replace("PR #20 merged.", text).replace("working | wait", "working | Inspect PR #43 and PR #41");
+  const checkedReference = { kind: "pull-request", number: 43, state: "closed" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed]) {
+    expect(result.references).toContainEqual({ ...checkedReference, state: merged ? "merged" : "unknown" });
+    expect(result.deliveries.some(({ id }: { id: string }) => id === "pr-41")).toBe(sibling);
+    expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-43")?.source)
+      .toBe(merged ? descriptiveCompletionSource : undefined);
+  }
+  expect(checked.references).toContainEqual(checkedReference);
+  expect(checked.deliveries).toEqual(plain.deliveries);
+});
+
+test.each([
+  ["unchecked correction", `Correction to 2026-11-27: ${linkedUnchecked} was never merged.`, true, true],
+  ["unchecked correction with a confirmed subject in the same list",
+    `Correction to 2026-11-27: PR #41 and ${linkedUnchecked} were never merged.`, true, false],
+  ["checked correction", `Correction to 2026-11-27: ${linkedConfirmed} was never merged.`, false, true],
+])("Markdown linked correction retains only confirmed facts for %s", (_name, correction, remains, otherRemains) => {
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-27: The owner merged PR #41 and [PR #43](${descriptiveCompletionSource}).`,
+    `- 2026-11-29: ${correction}`,
+    "", "## Owner decisions",
+  ].join("\n")).replace("working | wait", "working | Inspect PR #43 and PR #41");
+  const { plain, observed } = prepareLinkedAssertion(body);
+  for (const result of [plain, observed]) {
+    expect(result.deliveries.some(({ id }: { id: string }) => id === "pr-41")).toBe(otherRemains);
+    expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-43")?.source)
+      .toBe(remains ? descriptiveCompletionSource : undefined);
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 43, state: remains ? "merged" : "unknown" });
+  }
+});
+
+test.each([
+  ["sole subject", `${linkedUnchecked} is open.`, "unknown", "unknown"],
+  ["first group subject", `${linkedUnchecked} and PR #41 are open.`, "unknown", "open"],
+  ["last group subject", `PR #41 and ${linkedUnchecked} are open.`, "unknown", "open"],
+  ["second independent clause", `PR #41 is open and ${linkedUnchecked} is closed.`, "unknown", "open"],
+  ["negated uncertainty", `${linkedConfirmed} is open.`, "open", "unknown"],
+])("Markdown State keeps linked-label qualifications local for %s", (_name, state, expected, sibling) => {
+  const body = markdown.replace("working | wait", `${state} | Inspect PR #41`);
+  const checkedReference = { kind: "pull-request", number: 43, state: "merged" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed]) {
+    expect(result.references).toEqual(expect.arrayContaining([
+      { ...checkedReference, state: expected }, { kind: "pull-request", number: 41, state: sibling },
+    ]));
+  }
+  expect(checked.references).toContainEqual(checkedReference);
 });
 
 test("balanced linked evidence preserves correction and comparison scope in both Markdown inputs", () => {
