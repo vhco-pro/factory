@@ -2275,8 +2275,12 @@ test.each([
   ["active future", "will the owner merge PR #44?", true],
   ["passive future", "will PR #44 be merged?", true],
   ["future perfect", "will the owner have merged PR #44?", true],
+  ["possible future merge", "could PR #44 be merged?", true],
   ["modal perfect active", "might the owner have merged PR #44?", false],
   ["modal perfect passive", "might PR #44 have been merged?", false],
+  ["embedded modal perfect active", "do we know whether the owner might have merged PR #44?", false],
+  ["embedded modal perfect passive", "do we know whether PR #44 might have been merged?", false],
+  ["embedded modal perfect about another PR", "do we know whether PR #45 might have been merged?", true],
   ["completed merge", "has the owner merged PR #44?", false],
   ["embedded completed merge", "do we know whether the owner has merged PR #44?", false],
   ["embedded negative contraction", "do we know whether the owner hasn’t merged PR #44?", false],
@@ -2310,10 +2314,14 @@ test.each([
 });
 
 test.each([
-  ["the asserted PR", 44, "unknown"],
-  ["a different PR", 45, "open"],
-] satisfies [string, number, "open" | "unknown"][])("Markdown State scopes an assurance question about %s", (_name, number, expected) => {
-  const activity = `PR #44 is open, but are we sure PR #${number} is open?`;
+  ["direct assurance about the asserted PR", "are we sure PR #44 is open?", "unknown"],
+  ["direct assurance about a different PR", "are we sure PR #45 is open?", "open"],
+  ["embedded modal about the asserted PR", "do we know whether PR #44 might still be open?", "unknown"],
+  ["embedded modal about a different PR", "do we know whether PR #45 might still be open?", "open"],
+  ["direct modal about the current State", "might PR #44 still be open?", "unknown"],
+  ["question about future State", "will PR #44 still be open?", "open"],
+] satisfies [string, string, "open" | "unknown"][])("Markdown State scopes %s", (_name, question, expected) => {
+  const activity = `PR #44 is open, but ${question}`;
   const body = markdownWithPendingReports(
     `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
   ).replace("working | wait", `${activity} | wait`);

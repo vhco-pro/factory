@@ -434,19 +434,24 @@ const questionModifiers = String.raw`(?:(?:actually|all|already|been|both|curren
 const questionTimeSuffix = String.raw`(?: +(?:already|now|still|yet))?`;
 const questionEnd = String.raw`(?=$|\?)`;
 const questionConjunction = String.raw`(?:,\s*| +)(?:and|or) +`;
-const statusNames = String.raw`(?:open|closed|draft|merged|delivered)`;
+const currentStatusNames = String.raw`(?:open|closed|draft)`;
+const statusNames = String.raw`(?:${currentStatusNames}|merged|delivered)`;
 const completionActions = String.raw`(?:merg(?:e|ed)|deliver(?:ed)?)`;
 const perfectQuestionAuxiliary = String.raw`(?:has|have|had)`;
-const questionStateVerb = String.raw`(?:${perfectQuestionAuxiliary}|is|are|was|were|stays?|remains?)`;
-const questionStateLead = String.raw`${questionModifiers}(?:${questionStateVerb}${questionNegation} +${questionModifiers})?`;
+const questionStateVerb = String.raw`(?:${perfectQuestionAuxiliary}|is|are|was|were|be|stays?|remains?)`;
+const modalPerfectTail = String.raw`${questionModifiers}have +${questionModifiers}`;
+const modalStateTail = String.raw`(?:${modalPerfectTail}|${questionModifiers}be +${questionModifiers}(?=${currentStatusNames}\b))`;
+const questionStateLead = String.raw`${questionModifiers}(?:(?:${questionStateVerb}${questionNegation} +${questionModifiers})|` +
+  String.raw`${possiblePastQuestionVerb}${modalStateTail})?`;
 const possibleStatus = String.raw`${questionStateLead}${statusNames}${questionTimeSuffix}`;
 const statusQuestionPredicate = String.raw`(?<states>[^?]+)${questionEnd}`;
 const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
 const invertedStatusQuestion = new RegExp(String.raw`^${factualQuestionVerb}` +
   String.raw`(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
-const pastModalStatusQuestion = new RegExp(String.raw`^${possiblePastQuestionVerb}(?<items>${questionItems}) +` +
-  String.raw`(?=${questionModifiers}have +)${statusQuestionPredicate}`, "i");
-const questionCompletionLead = String.raw`${questionModifiers}(?:${perfectQuestionAuxiliary}${questionNegation} +${questionModifiers})?`;
+const modalStatusQuestion = new RegExp(String.raw`^${possiblePastQuestionVerb}(?<items>${questionItems}) +` +
+  String.raw`(?=${modalStateTail})${statusQuestionPredicate}`, "i");
+const questionCompletionLead = String.raw`${questionModifiers}(?:(?:${perfectQuestionAuxiliary}${questionNegation} +${questionModifiers})|` +
+  String.raw`${possiblePastQuestionVerb}${modalPerfectTail})?`;
 const possibleCompletion = String.raw`${questionCompletionLead}${completionActions}`;
 const questionChoiceSeparator = new RegExp(reportLiteral + String.raw`|(?<boundary>${questionConjunction}|,\s*)`, "gi");
 const questionActionOpening = String.raw`(?:${questionActor} +)?(?!${questionItems})` +
@@ -454,7 +459,7 @@ const questionActionOpening = String.raw`(?:${questionActor} +)?(?!${questionIte
 const completionQuestionAlternatives = new RegExp(reportLiteral +
   String.raw`|(?<boundary>${questionConjunction}|,\s*(?=${questionActionOpening}))`, "gi");
 const directCompletionQuestion = new RegExp(String.raw`^(?:${factualQuestionVerb}${questionActor} +|` +
-  String.raw`${possiblePastQuestionVerb}${questionActor} +(?=${questionModifiers}have +))`, "i");
+  String.raw`${possiblePastQuestionVerb}${questionActor} +(?=${modalPerfectTail}))`, "i");
 const questionActorOpening = new RegExp(String.raw`^${questionActor} +`, "i");
 const questionActionWithItems = new RegExp(String.raw`^(?<action>[a-z][^!?;()]*?) +` +
   String.raw`(?<items>${questionItems})${questionTimeSuffix}$`, "i");
@@ -747,7 +752,7 @@ function completionPropositions(text: string) {
 function questionedPropositions(question: string): QuestionProposition[] {
   const request = verificationRequest.exec(question);
   if (!request) {
-    const status = statusPropositions(question, invertedStatusQuestion) ?? statusPropositions(question, pastModalStatusQuestion);
+    const status = statusPropositions(question, invertedStatusQuestion) ?? statusPropositions(question, modalStatusQuestion);
     if (status) return status;
     const completion = directCompletionQuestion.exec(question);
     return completion ? completionPropositions(question.slice(completion[0].length)) : [];
