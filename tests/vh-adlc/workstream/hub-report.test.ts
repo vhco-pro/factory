@@ -1788,6 +1788,45 @@ test.each([
   expect(checked.references).toContainEqual(checkedReference);
 });
 
+test.each([
+  ["checks name two other targets", ", and independent verification of PR #45 is pending, and independent verification of PR #46 is pending", [44]],
+  ["a later check names the first subject", ", and independent verification of PR #45 is pending, and independent verification of PR #44 is pending", [46]],
+  ["local, foreign and issue references keep separate identities",
+    `, and independent verification of ${verificationOtherRepo} is pending, and independent verification of issue #44 is pending, and independent verification of PR #45 is pending`, [44, 46]],
+  ["named checks follow mixed conjunctions", ", but independent verification of PR #45 is pending, and independent verification of PR #44 is pending", [46]],
+  ["an unresolved check link keeps the existing contrast boundary",
+    ", but independent verification of [the setup](https://example.invalid/no-forge-target) is pending, and independent verification of PR #45 is pending", [44, 45, 46]],
+])("Markdown verification scope aggregates multiple pending tails for %s", (_name, tail, confirmed) => {
+  const numbers = [44, 45, 46];
+  const links = (anchor: string) => numbers.map((number) => groupedVerificationLink(number, anchor)).join(" and ");
+  const withReports = (rows: string[]) => markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    ["## Reports", ...rows, "", "## Owner decisions"].join("\n"));
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
+  const activity = `${links("state")} are open${tail}.`;
+  const stateReport = prepareLinkedAssertion(markdown.replace("working | wait", `${activity} | wait`), [checkedReference]);
+  const delivery = prepareLinkedAssertion(withReports([`- 2026-11-25: The owner merged ${links("z")}${tail}.`]), [checkedReference]);
+  const correction = prepareLinkedAssertion(withReports([
+    `- 2026-11-25: The owner merged ${links("a")}.`,
+    `- 2026-11-25: The owner merged ${links("z")}.`,
+    `- 2026-11-28: Correction to 2026-11-25: ${links("z")} were never merged${tail}.`,
+  ]));
+  for (const result of [stateReport.plain, stateReport.observed]) {
+    for (const number of numbers) expect(result.references).toContainEqual({ kind: "pull-request", number,
+      state: confirmed.includes(number) ? "open" : "unknown" });
+    expect(result.sessions[0].activity).toBe(activity);
+  }
+  expect(stateReport.checked.references).toContainEqual(checkedReference);
+  expect(delivery.checked.references).toContainEqual(checkedReference);
+  for (const result of [delivery.plain, delivery.observed, delivery.checked]) {
+    expect(result.deliveries.map(({ id, source }: { id: string; source?: string }) => [id, source]).sort()).toEqual(
+      confirmed.map((number) => [`pr-${number}`, groupedVerificationSource(number, "z")]));
+  }
+  for (const result of [correction.plain, correction.observed]) {
+    for (const number of numbers) expect(result.deliveries.find(({ id }: { id: string }) => id === `pr-${number}`)?.source)
+      .toBe(groupedVerificationSource(number, confirmed.includes(number) ? "a" : "z"));
+  }
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",

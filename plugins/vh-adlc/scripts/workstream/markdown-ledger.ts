@@ -371,14 +371,17 @@ const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`
 const noteSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemQuantity}(${identifiedItem}(?:${linkListSeparator}${identifiedItem})*)`, "i");
 const reportVerificationAddress = String.raw`${verificationSubject} (?:of|${linkTargetConnector})`;
 const reportContrastBoundary = String.raw`,\s+(?:but|while)\s+`;
+const reportVerificationConnector = String.raw`(?:,? +and |${reportContrastBoundary})`;
 const reportVerificationJoin = new RegExp(reportLiteral +
-  String.raw`|(?<boundary>(?:,? +and |${reportContrastBoundary}))(?=${reportVerificationAddress} )`, "gi");
+  String.raw`|(?<boundary>${reportVerificationConnector})(?=${reportVerificationAddress} )`, "gi");
 const addressedReportItem = String.raw`(?:${identifiedItem}|${assertionLink})`;
 const addressedReportItems = String.raw`${linkItemQuantity}${addressedReportItem}(?:${addressedItemSeparator}${addressedReportItem})*`;
-const addressedReportClause = String.raw`${reportVerificationAddress} (?<items>${addressedReportItems})${verificationListTail}`;
-const addressedReportVerification = new RegExp(String.raw`^${addressedReportClause}\.?$`, "i");
+const addressedReportClause = (items: string) => String.raw`${reportVerificationAddress} ${items}${verificationListTail}`;
+const addressedReportVerification = new RegExp(String.raw`^${addressedReportClause(`(?<items>${addressedReportItems})`)}\.?$`, "i");
+const rawReportVerification = addressedReportClause(addressedReportItems);
+const reportVerificationTails = rawReportVerification + String.raw`(?:${reportVerificationConnector}${rawReportVerification})*`;
 const reportPunctuation = new RegExp(reportLiteral +
-  String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${addressedReportClause})(?=$|[.;](?=\s|$)))|` +
+  String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|[.;](?=\s|$)))|` +
   String.raw`(?<boundary>[.!?;](?=\s|$)|${reportContrastBoundary})`, "gi");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
@@ -480,13 +483,23 @@ function prerequisiteBelongsToLastState(clause: string, precedingBoundary: strin
   return named.length > 0 && named.every(({ number, kind }) => includesTarget(subjects, number, kind));
 }
 
+function addressedVerificationTails(text: string, project: (tail: string) => string) {
+  const [assertion, ...checks] = splitAssertions(text, reportVerificationJoin);
+  if (!checks.length) return;
+  const uncertain: AssertionTarget[] = [];
+  for (const { text: check } of checks) {
+    const pending = addressedReportVerification.exec(project(check))?.groups?.items;
+    if (!pending) return;
+    uncertain.push(...assertionTargets(pending));
+  }
+  return { text: assertion.text, uncertain };
+}
+
 function stateClauses(sentence: string) {
-  const [assertion, verification, ...additional] = splitAssertions(sentence, reportVerificationJoin);
   // State projection has already distinguished local references from foreign item links.
-  const pending = verification && !additional.length && addressedReportVerification.exec(
-    verification.text.replace(new RegExp(assertionLink, "g"), ""))?.groups?.items;
-  const pendingTargets = pending ? assertionTargets(pending) : [];
-  sentence = (pending ? assertion.text : sentence).replace(completedStateOpening, "");
+  const verification = addressedVerificationTails(sentence, (tail) => tail.replace(new RegExp(assertionLink, "g"), ""));
+  const pendingTargets = verification?.uncertain ?? [];
+  sentence = (verification?.text ?? sentence).replace(completedStateOpening, "");
   const parts = conjoinedClauses(sentence, nextStateClaim, stateSubjectsOnly);
   const clauses = parts.map(({ text }) => scopeUncertaintyNotes(text));
   const first = clauses[0].text;
@@ -765,18 +778,14 @@ function linkLabelScope(label: string, target: AssertionTarget, qualifier: LinkQ
 
 function scopeReportVerification(markdown: string, repository: string, links: AssertionLinks): { text: string; uncertain: AssertionTarget[] } {
   const original = { text: markdown, uncertain: [] };
-  const clauses = splitAssertions(markdown, reportVerificationJoin);
-  if (clauses.length !== 2) return original;
-  const [assertion, verification] = clauses;
-  const claim = completionText(assertion.text, links);
+  const verification = addressedVerificationTails(markdown, (tail) =>
+    plain(renderAssertionLinks(tail, links, (_label, href) => assertionReference(repository, href)), Infinity));
+  if (!verification) return original;
+  const claim = completionText(verification.text, links);
   const completeDelivery = reportedCompletions.some((pattern) => pattern.exec(claim)?.[0] === claim);
   const completeCorrection = correctionOpening.test(claim) &&
     [groupedRetraction, retractedMerge].some((pattern) => pattern.exec(claim)?.[0] === claim);
-  if (!completeDelivery && !completeCorrection) return original;
-  const addressed = plain(renderAssertionLinks(verification.text, links, (_label, href) => assertionReference(repository, href)), Infinity);
-  const pendingItems = addressedReportVerification.exec(addressed)?.groups?.items;
-  // Retain each named check on its own target and leave the original evidence with the claim.
-  return pendingItems ? { text: assertion.text, uncertain: assertionTargets(pendingItems) } : original;
+  return completeDelivery || completeCorrection ? verification : original;
 }
 
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };
