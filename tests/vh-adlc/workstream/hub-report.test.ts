@@ -2734,7 +2734,7 @@ test.each([
   }, reportOptions);
   expect(checked.references).toContainEqual(observation);
   const reports = preparedInBothMarkdownModes(body);
-  const expectedStates = [provisional ? "unknown" : "open", "closed"];
+  const expectedStates: ("unknown" | "open" | "closed")[] = [provisional ? "unknown" : "open", "closed"];
   const expectedDeliveries = [
     provisional
       ? ["pr-44", groupedVerificationSource(44, "original"), "2026-11-25T00:00:00.000Z"]
