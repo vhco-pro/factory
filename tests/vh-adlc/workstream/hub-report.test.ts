@@ -529,6 +529,28 @@ test("ordinary reply prose keeps literal colons and later exact declarations", (
   ]);
 });
 
+test.each([
+  ["https://example.invalid/a_(b)#check:guide", "."],
+  ["https://example.invalid/a_(b)#check:guide", ";"],
+  ["https://example.invalid/a_(b_(c))#check:guide", "."],
+  ["https://example.invalid/a_(b_(c))#check:guide", ";"],
+])("both Markdown prepare modes keep ordinary reply prose with %s and trailing %s", (url, punctuation) => {
+  const repository = "https://github.com/example/work";
+  const body = markdown.replace('Reply in "Worker": "continue".', ["",
+    `  A: Please reply in ${url}${punctuation} Read PR #41: it has the checklist. Reply in "Worker": "keep  now".`,
+    '  B: Park the work. Reply in "Worker": "park  it".',
+  ].join("\n"));
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  const plain = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  expect(plain.questions[2].options).toMatchObject([
+    { label: "A", detail: `Please reply in ${url}${punctuation} Read PR #41: it has the checklist.`, reply: "keep  now" },
+    { label: "B", detail: "Park the work.", reply: "park  it" },
+  ]);
+  expect(observed.questions).toEqual(plain.questions);
+});
+
 test("a malformed declaration leaves a separate exact reply on the same line readable", () => {
   const result = decisionChoices([
     'A: Ship Reply in Worker queue: wait now. Reply in "Worker": "ship  it".',
@@ -2554,6 +2576,55 @@ test("standalone inline code cannot consume the next exact reply in a choice blo
     'A: Real choice. Reply in "Worker": "keep  now".'].join("\n"));
   expect(parsed.replyProblem).toBeUndefined();
   expect(parsed.choices).toEqual([{ label: "A", detail: "Real choice.", replyChannel: "Worker", reply: "keep  now" }]);
+});
+
+test.each([
+  ["plain control", "#event-42", false, ""],
+  ["angle-bracketed destination", "#event-42", true, ""],
+  ["balanced fragment", "#event_(42):details", false, ""],
+  ["angle-bracketed balanced destination and link title", "#event_(42_(review)):details", true, ' "Recorded evidence"'],
+])("Markdown forge facts retain the full link span for %s", (_name, fragment, angle, title) => {
+  const repository = "https://github.com/example/work";
+  const evidence = `${repository}/pull/42${fragment}`;
+  const declared = (label: string, href: string) => `[${label}](${angle ? `<${href}>` : href}${title})`;
+  const body = markdown.replace("working | wait", `${declared("Reference", repository + "/issues/163" + fragment)} is closed. | wait`)
+    .replace("PR #20 merged.", `The owner merged ${declared("Completion", evidence)}.`)
+    .replace('Reply in "Worker": "continue".', `Reply in "Worker": "continue". ${declared("Source", evidence)}`);
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  const report = prepared(body, ["--markdown", ...args]);
+  const checked = { kind: "issue", number: 163, state: "open" };
+  const observed = prepared({ repository, markdown: body, references: [checked] }, ["--markdown-observations", ...args]);
+  for (const result of [report, observed]) {
+    expect(result.deliveries).toContainEqual(expect.objectContaining({ id: "pr-42", title: "PR #42 merged", source: evidence }));
+    expect(result.questions[2]).toMatchObject({ title: "Which next step?", source: evidence, options: [{ reply: "continue" }] });
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 42, state: "merged" });
+  }
+  expect(report.sessions[0].reference).toEqual({ kind: "issue", number: 163, state: "closed" });
+  expect(observed.sessions[0].reference).toEqual(checked);
+  const legacy = readMarkdownLedger({ title: "Fixture", body: body.replace(/^- \*\*Cookie wait[^\n]*\n/m, ""),
+    updatedAt: observedAt }, "mac", ledgerUrl);
+  expect(legacy.asks?.[1].source).toBe(evidence);
+});
+
+test("balanced linked evidence preserves correction and comparison scope in both Markdown inputs", () => {
+  const repository = "https://github.com/example/work";
+  const a = `${repository}/pull/46#a-proof_(A):details`;
+  const z = `${repository}/pull/46#z-proof_(Z):details`;
+  const foreign = "https://github.com/example/other/pull/46#foreign_(46):details";
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-27: The owner merged [PR #46](<${a}>); compare with [PR #46](<${foreign}>).`,
+    `- 2026-11-27: The owner merged [PR #46](<${z}>).`,
+    `- 2026-11-29: Correction to 2026-11-27: [PR #46](<${z}>) was never merged.`,
+    "", "## Owner decisions",
+  ].join("\n"));
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  const plain = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  expect(plain.deliveries).toMatchObject([{ id: "pr-46", source: a }]);
+  expect(observed.deliveries).toEqual(plain.deliveries);
+  expect(observed.references).toEqual(plain.references);
 });
 
 test("links inside code and negated draft creation do not establish forge facts", () => {
