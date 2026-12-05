@@ -271,9 +271,7 @@ const rehearsalQualifier = new RegExp(
     String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)`, "i");
 const nonFactualQualifier = new RegExp(rehearsalQualifier.source + "|" + uncertaintyQualifier.source, "i");
 const linkCondition = String.raw`(?:only )?${conditionalWords}\b`;
-const linkAnnotationOpening = String.raw`\(\s*(?:${annotationPart}*?${annotationSeparator}\s*)?`;
-const linkLabelNote = new RegExp(nonFactualQualifier.source + "|" + linkAnnotationOpening + linkCondition, "i");
-const completionLinkQualifier = linkQualifier(linkLabelNote, linkCondition);
+const completionLinkQualifier = linkQualifier(linkCondition);
 const correctionPrefix = String.raw`Correction(?: to \d{4}-\d{2}-\d{2})?:\s*`;
 const datedCorrection = /^Correction to (\d{4}-\d{2}-\d{2}):/i;
 const unconfirmedMerge = new RegExp(String.raw`\b(?:${correctionPrefix}|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
@@ -358,11 +356,10 @@ const nextStateClaim = new RegExp(parenthetical + String.raw`|(?<boundary>,\s*(?
 const statePrerequisite = new RegExp(String.raw`\b(?:after|before|` + conditionalWords + String.raw`)\b`, "i");
 const localStateQualifier = String.raw`\b(?:locally|(?:in|for|during) (?:an? |the )?local (?:run|test|check))\b`;
 const localStateAtStart = new RegExp("^" + localStateQualifier, "i");
-const completedLinkTiming = String.raw`after ${completedChecks}(?=[.!?;]?\s*(?:\)|$))`;
-const pendingLinkTiming = String.raw`(?!${completedLinkTiming})${statePrerequisite.source}`;
-const stateLinkQualifier = linkQualifier(new RegExp(linkLabelNote.source + "|" + linkAnnotationOpening +
-  String.raw`(?:${localStateQualifier}(?=\s*(?:${annotationSeparator}|\)))|${pendingLinkTiming})`, "i"),
-  String.raw`(?:${linkCondition}|${localStateQualifier}|${pendingLinkTiming})`);
+const completedLinkTiming = new RegExp("^after " + completedChecks, "i");
+const continuedLinkChecks = new RegExp(String.raw`^,\s*(?:(?:and|or|but) )?${checkSubject}\b`, "i");
+const linkClauseSeparator = new RegExp(annotationSeparator);
+const stateLinkQualifier = linkQualifier(String.raw`(?:${linkCondition}|${localStateQualifier}|${statePrerequisite.source})`, true);
 const completedStateTiming = new RegExp(String.raw`(\b(?:open|closed|merged|draft)|${stateNumber}) after ` + completedChecks +
   String.raw`(?=[.!?;]?$)`, "i");
 const nonForgeState = new RegExp(nonFactualQualifier.source + "|" + localStateQualifier, "i");
@@ -429,12 +426,12 @@ function stateClauses(sentence: string) {
 
 type AssertionLink = { label: string; href: string; uncertain?: AssertionTarget };
 type AssertionLinks = ReadonlyMap<string, AssertionLink>;
-type LinkQualifier = { note: RegExp; suffix: RegExp; boundary: RegExp };
+type LinkQualifier = { suffix: RegExp; boundary: RegExp; distinguishCompletedChecks: boolean };
 
-function linkQualifier(note: RegExp, suffix: string): LinkQualifier {
+function linkQualifier(suffix: string, distinguishCompletedChecks = false): LinkQualifier {
   return {
-    note, suffix: new RegExp("^" + suffix, "i"),
-    boundary: new RegExp(annotationSeparator + String.raw`|(?<direct> +)(?=${suffix})`, "gi"),
+    suffix: new RegExp("^" + suffix, "i"), distinguishCompletedChecks,
+    boundary: new RegExp(annotationSeparator + String.raw`|(?<direct> +)(?=${suffix})|^`, "gi"),
   };
 }
 const pullSubjectLabel = new RegExp("^" + completionIdentifier + "$", "i");
@@ -548,8 +545,7 @@ function noteEvidenceExclusions(note: string, offset: number, excluded: Set<numb
   excludeNonEvidence(contents.length);
 }
 
-function scopeUncertaintyNotes(markdown: string, repository?: string, previous: string[] = [], links?: AssertionLinks,
-    qualifier = uncertaintyQualifier) {
+function scopeUncertaintyNotes(markdown: string, repository?: string, previous: string[] = [], links?: AssertionLinks) {
   const uncertain = links && qualifiedLink.test(markdown) ? linkedUncertainty(completionSubjects(markdown), links) : [];
   const excludedEvidence = new Set<number>();
   if (!markdown.includes("(")) return { text: markdown, uncertain, excludedEvidence };
@@ -558,7 +554,7 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   const subjects = assertionTargets(referenceText(withoutNotes(markdown)));
   if (!subjects.length) subjects.push(...previous.map((number) => ({ number, kind: "pull-request" as const })));
   const text = markdown.replace(noteToken, (token, note: string | undefined, offset: number) => {
-    if (!note || !qualifier.test(note)) return token;
+    if (!note || !uncertaintyQualifier.test(note)) return token;
     const description = referenceText(note.trimStart().slice(1, -1));
     const named = noteSubjects.exec(description)?.[1];
     noteEvidenceExclusions(note, offset, excludedEvidence, named !== undefined);
@@ -571,23 +567,47 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   return { text: text.trim(), uncertain, excludedEvidence };
 }
 
+function completedChecksInLabel(clause: string) {
+  const completed = completedLinkTiming.exec(clause);
+  if (!completed) return false;
+  const rest = clause.slice(completed[0].length).trimStart();
+  // A comma can continue the checks list, while a separate note leaves the result intact.
+  return !rest || /^[.!?]$/.test(rest) || linkClauseSeparator.exec(rest)?.index === 0 && !continuedLinkChecks.test(rest);
+}
+
+function linkTextQualifies(text: string, qualifier: LinkQualifier) {
+  const description = withoutNotes(text).trim();
+  let resumeAt = 0;
+  for (const boundary of description.matchAll(qualifier.boundary)) {
+    const start = boundary.index + boundary[0].length;
+    if (start < resumeAt) continue;
+    const clause = description.slice(start).trimStart();
+    if (!qualifier.suffix.test(clause)) continue;
+    if (boundary.groups?.direct && localStateAtStart.test(clause) && negatedLinkQualifier.test(description.slice(0, boundary.index))) {
+      const separator = linkClauseSeparator.exec(clause);
+      if (!separator) return false;
+      resumeAt = start + separator.index;
+      continue;
+    }
+    if (!qualifier.distinguishCompletedChecks || !completedChecksInLabel(clause)) return true;
+  }
+  return false;
+}
+
 function linkLabelUncertainty(label: string, target: AssertionTarget, qualifier: LinkQualifier) {
   const display = plain(label.replace(codeSpan, "[code]").replace(quotedNote, "[quote]"), Infinity);
   const subject = linkedSubjectPrefix.exec(display);
-  if (subject && includesTarget(assertionTargets(subject[1]), target.number, target.kind)) {
-    const description = withoutNotes(display.slice(subject[0].length)).trim();
-    if (qualifier.suffix.test(description)) return target;
-    for (const boundary of description.matchAll(qualifier.boundary)) {
-      const suffix = description.slice(boundary.index + boundary[0].length).trimStart();
-      if (boundary.groups?.direct && localStateAtStart.test(suffix) &&
-        negatedLinkQualifier.test(description.slice(0, boundary.index))) continue;
-      if (qualifier.suffix.test(suffix)) return target;
-    }
+  if (nonFactualQualifier.test(withoutNotes(display))) return target;
+  if (subject && includesTarget(assertionTargets(subject[1]), target.number, target.kind) &&
+    linkTextQualifies(display.slice(subject[0].length), qualifier)) return target;
+  for (const [, annotation] of display.matchAll(noteToken)) {
+    if (!annotation) continue;
+    const note = annotation.trim().slice(1, -1).trim();
+    const named = noteSubjects.exec(note);
+    if (named && !includesTarget(assertionTargets(named[1]), target.number, target.kind)) continue;
+    const description = named ? note.slice(named[0].length) : note;
+    if (nonFactualQualifier.test(annotation) || linkTextQualifies(description, qualifier)) return target;
   }
-  if (!qualifier.note.test(display)) return;
-  const name = (target.kind === "issue" ? "issue #" : "PR #") + target.number;
-  const { text, uncertain } = scopeUncertaintyNotes(name + " " + display, undefined, [], undefined, qualifier.note);
-  if (qualifier.note.test(text) || includesTarget(uncertain, target.number, target.kind)) return target;
 }
 
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };

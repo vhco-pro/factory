@@ -2797,6 +2797,9 @@ test.each([
   ["comma before an approval condition", "PR #43, if approved", false],
   ["dash and an exclusive approval condition", "PR #43 — only if approved", false],
   ["parenthetical condition after a description", "PR #43 (release candidate, only if approved)", false],
+  ["parenthetical condition without a separator", "PR #43 (release candidate only if approved)", false],
+  ["parenthetical unless clause without a separator", "PR #43 (release candidate unless permission changes)", false],
+  ["quoted direct condition inside a parenthetical", 'PR #43 (release candidate "only if approved")', true],
   ["quoted approval condition", 'PR #43 "if approved"', true],
   ["explicitly unconditional label", "PR #43 with no approval condition", true],
 ])("Markdown direct conditions on linked subjects remain local for %s", (_name, label, confirmed) => {
@@ -2830,6 +2833,11 @@ test.each([
 
 test.each([
   ["PR #43 (locally, smoke test)", "unknown"],
+  ["PR #43 (locally after smoke tests)", "unknown"],
+  ["PR #43 (release candidate locally after smoke tests)", "unknown"],
+  ["PR #43 (not locally after CI passed; see notes)", "open"],
+  ["PR #43 (for PR #41, locally after smoke tests)", "open"],
+  ["PR #43 (for PR #43, locally after smoke tests)", "unknown"],
   ["PR #43 (release candidate, locally)", "unknown"],
   ["PR #43 release candidate — locally", "unknown"],
   ["PR #43 release candidate locally", "unknown"],
@@ -2861,6 +2869,12 @@ test.each([
   ["release candidate, after CI passed and smoke tests are pending", "unknown"],
   ["(release candidate, after the tests passed)", "open"],
   ["(release candidate, after the tests pass)", "unknown"],
+  ["release candidate after CI passed; see notes", "open"],
+  ["(release candidate, after CI passed; see notes)", "open"],
+  ["(release candidate, after CI passed, see notes)", "open"],
+  ["(release candidate, after CI passed, smoke tests are pending)", "unknown"],
+  ["(release candidate, after CI passes; see notes)", "unknown"],
+  ["(release candidate, after CI passed; only if approved)", "unknown"],
   ["only after the tests passed", "unknown"],
 ])("Markdown linked State distinguishes completed from pending checks for %s", (description, expected) => {
   const link = `[PR #43 ${description}](${descriptiveCompletionSource})`;
