@@ -357,6 +357,7 @@ const nextStateClaim = new RegExp(parenthetical + String.raw`|(?<boundary>,\s*(?
   questionVerb + ")?" + stateItem + ")", "gi");
 const statePrerequisite = new RegExp(String.raw`\b(?:after|before|` + conditionalWords + String.raw`)\b`, "i");
 const localStateQualifier = String.raw`\b(?:locally|(?:in|for|during) (?:an? |the )?local (?:run|test|check))\b`;
+const localStateAtStart = new RegExp("^" + localStateQualifier, "i");
 const completedLinkTiming = String.raw`after ${completedChecks}(?=[.!?;]?\s*(?:\)|$))`;
 const pendingLinkTiming = String.raw`(?!${completedLinkTiming})${statePrerequisite.source}`;
 const stateLinkQualifier = linkQualifier(new RegExp(linkLabelNote.source + "|" + linkAnnotationOpening +
@@ -577,8 +578,10 @@ function linkLabelUncertainty(label: string, target: AssertionTarget, qualifier:
     const description = withoutNotes(display.slice(subject[0].length)).trim();
     if (qualifier.suffix.test(description)) return target;
     for (const boundary of description.matchAll(qualifier.boundary)) {
-      if (boundary.groups?.direct && negatedLinkQualifier.test(description.slice(0, boundary.index))) continue;
-      if (qualifier.suffix.test(description.slice(boundary.index + boundary[0].length).trimStart())) return target;
+      const suffix = description.slice(boundary.index + boundary[0].length).trimStart();
+      if (boundary.groups?.direct && localStateAtStart.test(suffix) &&
+        negatedLinkQualifier.test(description.slice(0, boundary.index))) continue;
+      if (qualifier.suffix.test(suffix)) return target;
     }
   }
   if (!qualifier.note.test(display)) return;

@@ -2790,6 +2790,7 @@ test.each(["locally", "in a local check", "after approval"])("Markdown State kee
 
 test.each([
   ["explicit approval condition", "PR #43 if approved", false],
+  ["negative approval condition", "PR #43 release candidate, not if approved", false],
   ["approval condition after a description", "PR #43 release candidate if approved", false],
   ["comma-delimited condition after a description", "PR #43 release candidate, if approved", false],
   ["dash-delimited condition after a description", "PR #43 release candidate — only if approved", false],
