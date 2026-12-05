@@ -307,19 +307,22 @@ const evidenceLinkList = String.raw`${evidenceLink}(?:${listSeparator}${evidence
 const noteEvidenceBoundary = new RegExp(String.raw`${evidenceLinkList}|${parenthetical}|(?<boundary>[,;]|\.(?=\s|$)|[\u2013\u2014]| - )`, "gi");
 const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, "i");
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
-const linkItemList = String.raw`${itemIdentifier}(?:${listSeparator}${itemIdentifier})*`;
+const linkListSeparator = String.raw`(?:${listSeparator}| as well as )`;
+const linkItemQuantity = String.raw`(?:(?:all|both) )?`;
+const namedLinkSubject = String.raw`${linkItemQuantity}${itemIdentifier}`;
+const linkItemList = String.raw`${namedLinkSubject}(?:${linkListSeparator}${itemIdentifier})*`;
 const linkTargetPreposition = String.raw`(?:for|on|about|regarding)`;
 const targetEmphasis = String.raw`(?:only|specifically)`;
 const linkTargetConnector = String.raw`(?:${targetEmphasis} )?${linkTargetPreposition}(?: ${targetEmphasis})?`;
-const addressedLinkItemList = String.raw`(?:(?:all|both) )?${itemIdentifier}(?:${listSeparator}(?:also )?(?:${linkTargetConnector} )?${itemIdentifier})*`;
+const addressedLinkItemList = String.raw`${namedLinkSubject}(?:${linkListSeparator}(?:also )?(?:${linkTargetConnector} )?${itemIdentifier})*`;
 const verificationTime = String.raw`(?:(?:still|currently|now) )?`;
 const verificationCopula = String.raw`(?:is|are|remains?)`;
 const verificationStatus = String.raw`${verificationTime}(?:pending|outstanding|awaited)\b`;
 const pendingVerificationPredicate = String.raw`(?:${verificationCopula} )?${verificationStatus}`;
 const pendingVerification = String.raw`${verificationSubject} ${pendingVerificationPredicate}`;
-const unfinishedLinkVerification = String.raw`(?:(?:(?:not (?:yet )?been |yet to be )(?:independently )?|` +
+const unfinishedLinkVerification = String.raw`(?:(?:(?:(?:not (?:yet )?|never )been |yet to be )(?:independently )?|` +
   String.raw`not (?:yet )?independently )(?:checked|verified|confirmed|validated)|` +
-  String.raw`(?:missing|lacks?) independent ${verificationTopic}|awaits? ${verificationSubject})`;
+  String.raw`(?:missing|lacks?) independent ${verificationTopic}|(?:awaits?|needs|requires|still (?:need|require)) ${verificationSubject})`;
 const linkedUncertaintyWords = String.raw`(?:${uncertainty}|${pendingVerification}|${unfinishedLinkVerification})`;
 const verificationAddress = String.raw`${verificationSubject} ${linkTargetConnector}`;
 const verificationListTail = String.raw`(?: ${pendingVerificationPredicate}|, ${verificationCopula} ${verificationStatus})`;
@@ -330,14 +333,14 @@ const linkUncertaintyForItem = new RegExp(String.raw`\b${scopedLinkUncertainty}`
 const linkUncertaintyPredicate = new RegExp(
   String.raw`^(?:is|are|was|were|remains?|has|have|had) ${verificationTime}(?=${linkedUncertaintyWords}\b)`, "i");
 const sharedLinkSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemList}$`, "i");
-const namedLinkOpening = String.raw`(?:(?:and|but) )?${itemIdentifier}`;
-const namedLinkPredicate = String.raw`(?:is|are|was|were|has|have|had|can|could|will|would|must|may|might|should|needs?|requires?|stays?|remains?)\b`;
+const namedLinkOpening = String.raw`(?:(?:and|but) )?${namedLinkSubject}`;
+const namedLinkPredicate = String.raw`${verificationTime}(?:is|are|was|were|has|have|had|can|could|will|would|must|may|might|should|needs?|requires?|stays?|remains?|awaits?)\b`;
 const addressedLinkBoundary = String.raw`(?:${annotationSeparator}\s*(?:(?:and|but) )?| +(?:and|but) +)`;
 // Keep a list of verification targets together when the pending predicate follows it.
 const linkSubjectBoundary = new RegExp(parenthetical + "|" + pendingVerificationForItems +
   String.raw`|(?<boundary>(?:${addressedLinkBoundary}(?=${scopedLinkUncertainty})|` +
-  String.raw`[.;]\s*(?=${namedLinkOpening})|${annotationSeparator}\s*(?:(?:and|but) )?(?=${itemIdentifier} (?:${namedLinkPredicate}|${linkCondition}))|` +
-  String.raw` +(?:and|but) +(?=${itemIdentifier} ${namedLinkPredicate})))`, "gi");
+  String.raw`[.;]\s*(?=${namedLinkOpening})|${annotationSeparator}\s*(?:(?:and|but) )?(?=${namedLinkSubject} (?:${namedLinkPredicate}|${linkCondition}))|` +
+  String.raw` +(?:and|but) +(?=${namedLinkSubject} ${namedLinkPredicate})))`, "gi");
 const inlineLinkUncertainty = new RegExp(
   plainUncertainty + String.raw`|\b(?:${pendingVerification}|${unfinishedLinkVerification})\b`, "gi");
 const linkedRehearsalQualifier = new RegExp(rehearsalQualifier.source, "gi");
@@ -347,7 +350,7 @@ const historicalAwait = /\b(?:did(?: (?:once|previously|earlier))?|used to) *$/i
 const optionalNotesInstruction = /\b(?:see|consult|refer to) (?:the )?notes?,? if (?:needed|necessary|you need (?:more|further) details?)\b/gi;
 const foreignForgeItem = "[foreign GitHub item]";
 const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`;
-const noteSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?(${identifiedItem}(?:${listSeparator}${identifiedItem})*)`, "i");
+const noteSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemQuantity}(${identifiedItem}(?:${linkListSeparator}${identifiedItem})*)`, "i");
 const reportPunctuation = new RegExp(reportLiteral + "|" +
   String.raw`(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
