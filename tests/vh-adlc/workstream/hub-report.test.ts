@@ -2282,6 +2282,35 @@ test.each([
   expect(checked.references).toContainEqual(checkedReference);
 });
 
+test.each([
+  ["the same PR number belongs to another repository",
+    "[PR #44](https://github.com/example/other/pull/44#foreign)", [44, 45]],
+  ["a foreign PR label misstates its number",
+    "[PR #44](https://github.com/example/other/pull/42#foreign)", [44, 45]],
+  ["the same number belongs to a local issue",
+    "[PR #44](https://github.com/example/work/issues/44#issue)", [44, 45]],
+  ["a local PR link omits the number from its label",
+    "[check the exact PR](https://github.com/example/work/pull/44#pending)", [45]],
+  ["only the local member of the verification list is pending",
+    "[PR #44](https://github.com/example/other/pull/44#foreign) and [PR #45](https://github.com/example/work/pull/45#pending)", [44]],
+])("Markdown scopes report verification to the exact forge target when %s", (_name, pending, confirmed) => {
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44)} and ${groupedVerificationLink(45)}, and independent verification of ${pending} is pending.`,
+    "", "## Owner decisions",
+  ].join("\n"));
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed, checked]) {
+    expect(result.deliveries.map(({ id, source }: { id: string; source?: string }) => [id, source]).sort()).toEqual(
+      confirmed.map((number) => [`pr-${number}`, groupedVerificationSource(number)]));
+  }
+  for (const result of [plain, observed]) {
+    expect(result.references.filter(({ state }: { state: string }) => state === "merged").map(({ number }: { number: number }) => number).sort())
+      .toEqual(confirmed);
+  }
+  expect(checked.references).toContainEqual(checkedReference);
+});
+
 test("provisional Markdown completions keep reported text and leave independent facts intact", () => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",

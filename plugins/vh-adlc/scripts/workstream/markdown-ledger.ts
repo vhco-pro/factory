@@ -316,7 +316,8 @@ const linkItemList = String.raw`${namedLinkSubject}(?:${linkListSeparator}${item
 const linkTargetPreposition = String.raw`(?:for|on|about|regarding)`;
 const targetEmphasis = String.raw`(?:only|specifically)`;
 const linkTargetConnector = String.raw`(?:${targetEmphasis} )?${linkTargetPreposition}(?: ${targetEmphasis})?`;
-const addressedLinkItemList = String.raw`${namedLinkSubject}(?:${linkListSeparator}(?:also )?(?:${linkTargetConnector} )?${itemIdentifier})*`;
+const addressedItemSeparator = String.raw`${linkListSeparator}(?:also )?(?:${linkTargetConnector} )?`;
+const addressedLinkItemList = String.raw`${namedLinkSubject}(?:${addressedItemSeparator}${itemIdentifier})*`;
 const verificationTime = String.raw`(?:(?:still|currently|now) )?`;
 const verificationCopula = String.raw`(?:is|are|remains?)`;
 const verificationStatus = String.raw`${verificationTime}(?:pending|outstanding|awaited)\b`;
@@ -372,7 +373,8 @@ const reportPunctuation = new RegExp(reportLiteral + "|" +
   String.raw`(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
 const reportVerificationAddress = String.raw`${verificationSubject} (?:of|${linkTargetConnector})`;
 const reportVerificationJoin = new RegExp(reportLiteral + String.raw`|(?<boundary>,? +and )(?=${reportVerificationAddress} )`, "gi");
-const addressedReportVerification = new RegExp(String.raw`^${reportVerificationAddress} (?<items>${addressedLinkItemList})${verificationListTail}\.?$`, "i");
+const addressedReportItems = String.raw`${linkItemQuantity}${identifiedItem}(?:${addressedItemSeparator}${identifiedItem})*`;
+const addressedReportVerification = new RegExp(String.raw`^${reportVerificationAddress} (?<items>${addressedReportItems})${verificationListTail}\.?$`, "i");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
 const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should|can) +`;
@@ -750,7 +752,7 @@ function linkLabelScope(label: string, target: AssertionTarget, qualifier: LinkQ
   return { subject: target, ...(uncertain ? { uncertain: target } : {}) };
 }
 
-function scopeReportVerification(markdown: string, links: AssertionLinks): { text: string; uncertain: AssertionTarget[] } {
+function scopeReportVerification(markdown: string, repository: string, links: AssertionLinks): { text: string; uncertain: AssertionTarget[] } {
   const original = { text: markdown, uncertain: [] };
   const clauses = splitAssertions(markdown, reportVerificationJoin);
   if (clauses.length !== 2) return original;
@@ -760,7 +762,8 @@ function scopeReportVerification(markdown: string, links: AssertionLinks): { tex
   const completeCorrection = datedCorrection.test(claim) &&
     [groupedRetraction, retractedMerge].some((pattern) => pattern.exec(claim)?.[0] === claim);
   if (!completeDelivery && !completeCorrection) return original;
-  const pendingItems = addressedReportVerification.exec(completionText(verification.text, links))?.groups?.items;
+  const addressed = plain(renderAssertionLinks(verification.text, links, (_label, href) => assertionReference(repository, href)), Infinity);
+  const pendingItems = addressedReportVerification.exec(addressed)?.groups?.items;
   // Retain each named check on its own target and leave the original evidence with the claim.
   return pendingItems ? { text: assertion.text, uncertain: assertionTargets(pendingItems) } : original;
 }
@@ -778,7 +781,7 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     let canAttachSource = false;
     const clauses: { raw: string; inheritedUncertainty: AssertionTarget[] }[] = [];
     const addClause = (raw: string, boundary?: string) => {
-      const verification = boundary === "?" ? { text: raw, uncertain: [] } : scopeReportVerification(raw, links);
+      const verification = boundary === "?" ? { text: raw, uncertain: [] } : scopeReportVerification(raw, repository, links);
       const { text, uncertain } = scopeUncertaintyNotes(verification.text, repository, [], links);
       const clause = completionText(text, links);
       const source = links.get(raw.trim());
@@ -792,7 +795,8 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
         const inherited = correctionContext && standaloneOpen.test(clause) ? correctionContext : undefined;
         clauses.push({ raw: inherited ? "Correction: " + verification.text.trimStart() : verification.text,
           inheritedUncertainty: [...(inherited ?? []), ...verification.uncertain] });
-        canAttachSource = !verification.uncertain.length;
+        // A standalone evidence link after a verification clause belongs to that clause.
+        canAttachSource = verification.text === raw;
       }
       if (boundary !== ";" || (!correctionContext && !correctionOpening.test(clause))) {
         correctionContext = undefined;
@@ -820,7 +824,7 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly, (part) => completionText(part, links));
       let continuation: AssertionTarget[] | undefined;
       return parts.map(({ text: rawPart }, index) => {
-        const verification = parts.length > 1 ? scopeReportVerification(rawPart, links) : { text: rawPart, uncertain: [] };
+        const verification = parts.length > 1 ? scopeReportVerification(rawPart, repository, links) : { text: rawPart, uncertain: [] };
         const part = verification.text;
         const inherited = [...(index === 0 ? inheritedUncertainty : []), ...verification.uncertain];
         const current = scopeUncertaintyNotes(part, repository, [], links);
