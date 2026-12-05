@@ -2717,6 +2717,42 @@ test.each([
 });
 
 test.each([
+  ["the qualifier before an independent question", " (unverified; was PR #45 delivered?)", true],
+  ["the qualifier after an independent question", " (was PR #45 delivered? Unverified.)", true],
+  ["the qualifier by itself", " (unverified)", true],
+  ["the independent question by itself", " (was PR #45 delivered?)", false],
+] satisfies [string, string, boolean][])("Markdown preserves fallback and history with %s", (_name, note, provisional) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
+    `- 2026-11-25: ${groupedVerificationLink(44, "original")} was merged.`,
+    `- 2026-11-26: ${groupedVerificationLink(46, "new")} was merged${note}.`,
+    `- 2026-11-28: Correction: PR #44 was never merged${note}.`,
+  ).replace("working | wait", `PR #49 is closed. PR #47 is open${note}. | wait`);
+  const observation = { kind: "pull-request", number: 47, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  const reports = preparedInBothMarkdownModes(body);
+  const expectedStates = [provisional ? "unknown" : "open", "closed"];
+  const expectedDeliveries = [
+    provisional
+      ? ["pr-44", groupedVerificationSource(44, "original"), "2026-11-25T00:00:00.000Z"]
+      : ["pr-46", groupedVerificationSource(46, "new"), "2026-11-26T00:00:00.000Z"],
+    ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"],
+  ];
+  expect({
+    states: reports.map((result) =>
+      [47, 49].map((expected) => result.references?.find(({ number }) => number === expected)?.state)),
+    deliveries: [...reports, checked].map((result) =>
+      result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])),
+  }).toEqual({
+    states: [expectedStates, expectedStates],
+    deliveries: [expectedDeliveries, expectedDeliveries, expectedDeliveries],
+  });
+});
+
+test.each([
   ["the corrected date", "2026-11-25", true],
   ["the correction's note date", "2026-11-28", false],
   ["an unrelated date", "2026-11-24", false],

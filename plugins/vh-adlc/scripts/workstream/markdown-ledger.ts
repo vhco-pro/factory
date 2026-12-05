@@ -922,16 +922,20 @@ function scopeParentheticalQuestions(markdown: string, repository: string, links
   const text = markdown.replace(noteToken, (token, note: string | undefined, offset: number) => {
     if (!note) return token;
     const description = note.trimStart().slice(1, -1).trim();
-    const questions = splitAssertions(description, reportStatementBoundary, true)
-      .map(({ text }) => text.trim()).filter((text) => text.endsWith("?"));
+    const parts = splitAssertions(description, reportStatementBoundary, true).map(({ text }) => text.trim()).filter(Boolean);
+    const questions = parts.filter((text) => text.endsWith("?"));
     if (!questions.length) return token;
     const preceding = retained + markdown.slice(cursor, offset);
     const resolution = resolveClaimQuestions(questions, preceding, repository, links);
     const abbreviated = questions.find((question) => bareConfirmationNote.test(`(${question})`));
     if (!resolution.recognized && !abbreviated) return token;
     uncertain.push(...resolution.uncertain);
-    // Keep an abbreviated confirmation provisional without using any of the note's links as Source evidence.
-    const replacement = abbreviated ? ` (${abbreviated})` : "";
+    const ordinary = parts.filter((text) => !text.endsWith("?"))
+      .map((text) => projectedReportVerification(text.replace(/[.!;]$/, ""), repository, links)).filter(Boolean);
+    const annotation = `(${ordinary.join("; ")})`;
+    const qualifiesClaim = nonForgeState.test(annotation) || conditionalClaim.test(annotation);
+    // Keep semantic qualifiers without carrying any of the question's links into Source evidence.
+    const replacement = abbreviated ? ` (${abbreviated})` : qualifiesClaim ? ` ${annotation}` : "";
     retained = preceding + replacement;
     cursor = offset + token.length;
     return replacement;
