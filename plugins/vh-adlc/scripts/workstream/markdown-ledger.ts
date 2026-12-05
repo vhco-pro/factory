@@ -336,7 +336,8 @@ const linkSubjectBoundary = new RegExp(parenthetical + "|" + pendingVerification
 const inlineLinkUncertainty = new RegExp(
   plainUncertainty + String.raw`|\b(?:${pendingVerification}|${missingIndependentVerification})\b`, "gi");
 const linkedRehearsalQualifier = new RegExp(rehearsalQualifier.source, "gi");
-const negatedLinkQualifier = /\b(?:not|no|never)(?: (?:just|only|longer|any longer))?(?: (?:a|an|the))? *$/i;
+const negatedLinkQualifier = new RegExp(
+  String.raw`\b(?:not|no|never)(?: (?:just|only|longer|any longer))?(?: (?:currently|presently|now|still|yet|already))?(?: (?:a|an|the))? *$`, "i");
 const optionalNotesInstruction = /\b(?:see|consult|refer to) (?:the )?notes?,? if (?:needed|necessary|you need (?:more|further) details?)\b/gi;
 const foreignForgeItem = "[foreign GitHub item]";
 const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`;
