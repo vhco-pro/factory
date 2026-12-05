@@ -1270,8 +1270,9 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-107 returned not verified at `0762158f`.
       Evidence: R-106 returned not met at `67085f95`.
       Evidence: R-105 returned not met at `a71dbcbb`.
-- [ ] AC-02: Opted-in preparation emits a typed report without hub access. Owner-confirmed local publication updates the private dashboard. Replays, conflicts and expiry preserve the intended report and state labels.
+- [x] AC-02: Opted-in preparation emits a typed report without hub access. Owner-confirmed local publication updates the private dashboard. Replays, conflicts and expiry preserve the intended report and state labels.
       Evidence: R-147 returned met at `cd8c4286`.
+      Evidence: At `cd8c4286`, the sealed catalog fixtures passed preparation, exact confirmation, replay, conflict and expiry. The fixed typed and Markdown inputs from the earlier separate-account rehearsals still prepared the same bytes. This byte comparison used one UID.
       Evidence: R-146 returned not verified at `28d4efdb`.
       Evidence: R-145 returned not verified at `adfce160`.
       Evidence: R-144 returned not verified at `291d9495`.
