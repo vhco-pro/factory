@@ -2303,6 +2303,13 @@ test.each([
   ["future get-passive merge", "will PR #44 get merged?", true],
   ["verification of a be-passive merge", "can we verify if PR #44 actually was merged?", false],
   ["verification of another PR's get-passive merge", "can we verify if PR #45 actually got merged?", true],
+  ["alternative subjects with the asserted PR", "was PR #44 or PR #45 merged?", false],
+  ["alternative subjects with only other PRs", "was PR #45 or PR #46 merged?", true],
+  ["conjoined subjects with the asserted PR", "were PR #44 and PR #45 merged?", false],
+  ["shared matching date", "was PR #44 merged or closed on 2026-11-25?", false],
+  ["shared different date", "was PR #44 merged or closed on 2026-11-24?", true],
+  ["separate dates with the merge on the recorded day", "was PR #44 merged on 2026-11-25 or closed on 2026-11-24?", false],
+  ["separate dates with only the closure on the recorded day", "was PR #44 merged on 2026-11-24 or closed on 2026-11-25?", true],
 ] satisfies [string, string, boolean][])("Markdown Reports distinguish recorded merges from %s questions", (_name, question, retainsRecorded) => {
   const recorded = groupedVerificationLink(44, "recorded");
   const independent = groupedVerificationLink(48, "confirmed");
@@ -2331,6 +2338,29 @@ test.each([
 });
 
 test.each([
+  ["the corrected date", "2026-11-25", true],
+  ["the correction's note date", "2026-11-28", false],
+  ["an unrelated date", "2026-11-24", false],
+] satisfies [string, string, boolean][])("Markdown Reports scope a correction question naming %s", (_name, questionDate, retainsRecorded) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "recorded")}.`,
+    `- 2026-11-28: Correction to 2026-11-25: PR #44 was never merged, but was PR #44 merged on ${questionDate}?`,
+  ).replace("working | wait", "working | inspect PR #44 and PR #48");
+  const independent = ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"];
+  const recorded = ["pr-44", groupedVerificationSource(44, "recorded"), "2026-11-25T00:00:00.000Z"];
+  const expectedDeliveries = retainsRecorded ? [recorded, independent] : [independent];
+  const observed = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observed],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observed);
+  const results = [...preparedInBothMarkdownModes(body), checked];
+  expect(results.map((result) => result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])))
+    .toEqual([expectedDeliveries, expectedDeliveries, expectedDeliveries]);
+});
+
+test.each([
   ["direct assurance about the asserted PR", "open", "are we sure PR #44 is open?", "unknown"],
   ["direct assurance about a different PR", "open", "are we sure PR #45 is open?", "open"],
   ["embedded modal about the asserted PR", "open", "do we know whether PR #44 might still be open?", "unknown"],
@@ -2343,6 +2373,8 @@ test.each([
   ["verification with an emphatic modifier", "open", "do we know if PR #44 is even open?", "unknown"],
   ["verification of a continuing State", "open", "do we know if PR #44 has remained open?", "unknown"],
   ["verification of a different PR's continuing State", "open", "do we know if PR #45 has remained open?", "open"],
+  ["alternative subjects with the asserted PR", "open", "is PR #44 or PR #45 open?", "unknown"],
+  ["alternative subjects with only other PRs", "open", "is PR #45 or PR #47 open?", "open"],
 ] satisfies [string, "open" | "closed", string, "open" | "unknown"][])("Markdown State scopes %s", (_name, asserted, question, expected) => {
   const activity = `PR #46 is closed. PR #44 is ${asserted}, but ${question}`;
   const body = markdownWithPendingReports(

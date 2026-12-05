@@ -419,7 +419,7 @@ const factualQuestionVerb = String.raw`${factualQuestionAuxiliary}${questionNega
 const possiblePastQuestionVerb = String.raw`(?:${possiblePastModal}${questionNegation}|can['’]t) +`;
 const questionVerb = String.raw`(?:(?:${factualQuestionAuxiliary}|${modalQuestionAuxiliary})${questionNegation}|(?:can|won|shan)['’]t) +`;
 const questionItem = String.raw`(?:${completionIdentifier}|${assertionLink}|issue #[1-9]\d*)` + reportAnnotation;
-const questionItems = questionItem + String.raw`(?:(?:, and |, | and )${questionItem})*`;
+const questionItems = questionItem + String.raw`(?:(?:, (?:and|or) |, | (?:and|or) )${questionItem})*`;
 const questionItemEnd = String.raw`(?=$|\?|\s)`;
 const namedQuestionSubject = String.raw`(?:${questionItems}|(?:the )?${reviewRole})`;
 const questionActor = String.raw`(?:I|you|he|she|we|they|anyone|anybody|someone|somebody|(?:the )?${reviewRole})`;
@@ -700,16 +700,16 @@ function assertionReference(repository: string | undefined, href: string) {
     ? foreignForgeItem : "[unverified link]";
 }
 
-type AssertionTarget = { number: string; kind?: ForgeReference["kind"]; predicate?: string };
+type AssertionTarget = { number: string; kind?: ForgeReference["kind"]; predicate?: string; day?: string };
 
 function assertionTargets(text: string): AssertionTarget[] {
   return [...text.matchAll(new RegExp(itemIdentifier, "gi"))].map(([, prefix, number]) => ({ number,
     ...(prefix ? { kind: /^issue$/i.test(prefix) ? "issue" : "pull-request" } : {}) }));
 }
 
-function includesTarget(targets: AssertionTarget[], number: string, kind?: ForgeReference["kind"], predicate?: string) {
+function includesTarget(targets: AssertionTarget[], number: string, kind?: ForgeReference["kind"], predicate?: string, day?: string) {
   return targets.some((target) => target.number === number && (!target.kind || !kind || target.kind === kind) &&
-    (!target.predicate || !predicate || target.predicate === predicate));
+    (!target.predicate || !predicate || target.predicate === predicate) && (target.day === undefined || target.day === day));
 }
 
 function withoutNotes(markdown: string) {
@@ -722,78 +722,91 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
   return unbound && !named.length ? undefined : [...inherited, ...uncertain, ...named];
 }
 
-type QuestionProposition = { items: string; predicates: string[] };
+type QuestionPredicate = { verb: string; day?: string };
+type QuestionProposition = { items: string; predicates: QuestionPredicate[] };
 
-function withoutMatchingQuestionDate(choice: string, reportDay?: string) {
+function datedQuestion(choice: string) {
   const date = questionDateSuffix.exec(choice);
-  return date && date[1] === reportDay ? choice.slice(0, date.index) : choice;
+  return date ? { text: choice.slice(0, date.index), day: date[1] } : { text: choice };
 }
 
-function statusPropositions(text: string, pattern: RegExp, reportDay?: string): QuestionProposition[] | undefined {
+function sharedQuestionDay(choices: { day?: string }[]) {
+  return choices.slice(0, -1).every(({ day }) => day === undefined) ? choices.at(-1)?.day : undefined;
+}
+
+function statusPropositions(text: string, pattern: RegExp): QuestionProposition[] | undefined {
   const proposition = pattern.exec(text)?.groups;
   if (!proposition) return;
-  let items = proposition.items;
-  return splitAssertions(proposition.states, questionChoiceSeparator).flatMap(({ text: option }) => {
+  const options = splitAssertions(proposition.states, questionChoiceSeparator).map(({ text: option }) => {
     const alternative = addressedStatusQuestion.exec(option.trim())?.groups;
-    if (alternative) items = alternative.items;
-    const choice = withoutMatchingQuestionDate((alternative?.states ?? option).trim(), reportDay);
-    const match = statusQuestionChoice.exec(choice) ?? (proposition.auxiliary
-      ? statusQuestionChoice.exec(`${proposition.auxiliary} ${choice}`) : null);
-    const predicate = match?.groups?.predicate;
-    return predicate ? [{ items, predicates: [predicate] }] : [];
+    const choice = datedQuestion((alternative?.states ?? option).trim());
+    const match = statusQuestionChoice.exec(choice.text) ?? (proposition.auxiliary
+      ? statusQuestionChoice.exec(`${proposition.auxiliary} ${choice.text}`) : null);
+    return { day: choice.day, verb: match?.groups?.predicate, items: alternative?.items };
+  });
+  // A final date can apply to shared predicates. A new subject or separately dated predicate starts its own scope.
+  const sharedDay = options.every(({ items, verb }) => items === undefined && verb !== undefined)
+    ? sharedQuestionDay(options) : undefined;
+  let items = proposition.items;
+  return options.flatMap(({ items: namedItems, verb, day }) => {
+    items = namedItems ?? items;
+    return verb ? [{ items, predicates: [{ verb, day: day ?? sharedDay }] }] : [];
   });
 }
 
-function completionPropositions(text: string, reportDay?: string) {
+function completionPropositions(text: string) {
   const propositions: QuestionProposition[] = [];
-  let sharedPredicates: string[] = [];
+  let sharedPredicates: QuestionPredicate[] = [];
   for (const { text: part } of splitAssertions(text, completionQuestionAlternatives)) {
     const question = part.trim().replace(questionActorOpening, "").replace(/\?$/, "").trimEnd();
-    const option = withoutMatchingQuestionDate(question, reportDay);
+    const { text: option, day } = datedQuestion(question);
     const onlyItems = questionItemsOnly.exec(option)?.groups;
     const previous = propositions.at(-1);
     if (onlyItems && previous) {
-      propositions.push({ items: onlyItems.items, predicates: [...previous.predicates] });
+      propositions.push({ items: onlyItems.items, predicates: previous.predicates.map((predicate) =>
+        ({ ...predicate, day: day ?? predicate.day })) });
       continue;
     }
     const addressed = questionActionWithItems.exec(option)?.groups;
-    const predicate = completionQuestionChoice.exec(addressed?.action ?? option)?.groups?.predicate;
-    if (predicate) sharedPredicates.push(predicate);
+    const verb = completionQuestionChoice.exec(addressed?.action ?? option)?.groups?.predicate;
+    if (verb) sharedPredicates.push({ verb, day });
     if (addressed) {
       propositions.push({ items: addressed.items, predicates: sharedPredicates });
       sharedPredicates = [];
     }
   }
   propositions.at(-1)?.predicates.push(...sharedPredicates);
-  return propositions;
+  return propositions.map(({ items, predicates }) => {
+    const sharedDay = sharedQuestionDay(predicates);
+    return { items, predicates: sharedDay ? predicates.map((predicate) => ({ ...predicate, day: sharedDay })) : predicates };
+  });
 }
 
-function questionedPropositions(question: string, reportDay?: string): QuestionProposition[] {
+function questionedPropositions(question: string): QuestionProposition[] {
   const request = verificationRequest.exec(question);
   if (!request) {
-    const status = statusPropositions(question, invertedStatusQuestion, reportDay) ??
-      statusPropositions(question, modalStatusQuestion, reportDay);
+    const status = statusPropositions(question, invertedStatusQuestion) ?? statusPropositions(question, modalStatusQuestion);
     if (status) return status;
     const completion = directCompletionQuestion.exec(question);
-    return completion ? completionPropositions(question.slice(completion[0].length), reportDay) : [];
+    return completion ? completionPropositions(question.slice(completion[0].length)) : [];
   }
   const content = question.slice(request[0].length);
   return splitAssertions(content, addressedQuestionAlternatives).flatMap(({ text }) =>
-    statusPropositions(text, addressedStatusQuestion, reportDay) ?? completionPropositions(text, reportDay));
+    statusPropositions(text, addressedStatusQuestion) ?? completionPropositions(text));
 }
 
-function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks, reportDay?: string) {
+function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks) {
   const [{ text }, ...questions] = splitAssertions(markdown, reportQuestionJoin);
   if (!questions.length || reportQuestionOpening.test(completionText(text, links))) return;
-  // Match questions by item and predicate so each alternative qualifies its own claim.
+  // Each alternative qualifies a matching item, predicate and explicit date.
   const propositions = questions.flatMap((part) => splitAssertions(part.text, reportQuestionAlternatives))
-    .flatMap((alternative) => questionedPropositions(alternative.text, reportDay));
+    .flatMap((alternative) => questionedPropositions(alternative.text));
   const uncertain = propositions.flatMap(({ items, predicates }) => {
     const targets = assertionTargets(projectedReportVerification(items, repository, links));
-    return predicates.flatMap((choice) => {
+    return predicates.flatMap(({ verb: choice, day }) => {
       const verb = choice.toLowerCase();
       const predicate = verb === "merge" ? "merged" : verb === "deliver" ? "delivered" : verb;
-      return targets.map((target) => ({ ...target, predicate }));
+      return targets.map((target) => ({ ...target, predicate, day }));
     });
   });
   return { text, uncertain };
@@ -1041,7 +1054,7 @@ function recordedPullRequests(markdown: string, repository?: string, reportDay?:
     for (const [statementIndex, { text: statement }] of statements.entries()) {
       // Keep check metadata separate from the ordinary clause and evidence parsing.
       const finalBoundary = statements[statementIndex + 1]?.precedingBoundary;
-      const question = finalBoundary === "?" ? scopeTerminalQuestion(statement, repository, links, reportDay) : undefined;
+      const question = finalBoundary === "?" ? scopeTerminalQuestion(statement, repository, links) : undefined;
       const affirmative = finalBoundary === "?" ? question?.text : statement;
       const uncertainty = affirmative === undefined ? [] :
         [...(question?.uncertain ?? []), ...reportStatementUncertainty(affirmative, repository, links)];
@@ -1135,9 +1148,9 @@ function recordedPullRequests(markdown: string, repository?: string, reportDay?:
         const subjects = denial ? denial[1] ?? denial[4] : retraction?.[1] ?? retraction?.[2];
         const targets = subjects ? [...subjects.matchAll(/#(\d+)/g)].map((match) => match[1]) : references;
         if (!targets.length && followUp) targets.push(...previous);
-        const confirmed = targets.filter((number) => !includesTarget(uncertain, number, "pull-request", event));
-        if (!confirmed.length) continue;
         const correctedDay = datedCorrection.exec(clause)?.[1];
+        const confirmed = targets.filter((number) => !includesTarget(uncertain, number, "pull-request", event, correctedDay ?? reportDay));
+        if (!confirmed.length) continue;
         const localTargets: string[] = [];
         for (const number of confirmed) {
           const source = evidence(number, targets, false, correctedDay !== undefined);
@@ -1172,7 +1185,7 @@ function recordedPullRequests(markdown: string, repository?: string, reportDay?:
       const targets = list ? grouped.map((match) => match[1]) : claims.map(({ number }) => number);
       const verified: string[] = [];
       for (const { number, event } of claims) {
-        if (includesTarget(uncertain, number, "pull-request", event)) continue;
+        if (includesTarget(uncertain, number, "pull-request", event, reportDay)) continue;
         const source = evidence(number, targets);
         if (!source) continue;
         events.set(JSON.stringify([number, event, source]), { number, event, source, sequence });
