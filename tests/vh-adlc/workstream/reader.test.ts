@@ -131,6 +131,8 @@ const nestedChecklist = "[PR #41: checklist](https://example.invalid/a_(b_(c))#c
 const bareChecklist = "https://example.invalid/a#check:guide";
 const balancedBareChecklist = "https://example.invalid/a_(b)#check:guide";
 const nestedBareChecklist = "https://example.invalid/a_(b_(c))#check:guide";
+const apostrophePath = "https://example.invalid/owner's-notes#check:guide";
+const apostropheFragment = "https://example.invalid/checklist#owner's-proof:ready";
 
 test.each([
   ['Reply in "": "park".', quotedReplyProse, undefined],
@@ -173,6 +175,26 @@ test.each([
     "Reply in Worker queue: wait now.",
     'Please reply in "Worker" after reading [the [checklist]](' + balancedBareChecklist + "). Read PR #41: it has the checklist.",
     'Please reply in "Worker" after reading the [checklist]. Read PR #41: it has the checklist.',
+  ],
+  [
+    "Reply in Worker queue: " + apostrophePath + ".",
+    `Please reply in "Worker" using ${apostrophePath} tomorrow. Read PR #41: it has the checklist.`,
+    undefined,
+  ],
+  [
+    "Reply in Worker queue: " + apostropheFragment + ".",
+    `Read the owner's note. Please reply in the Worker chat using ${apostropheFragment}; read PR #41: it has the checklist.`,
+    undefined,
+  ],
+  [
+    "Reply in Worker queue: wait now.",
+    `Please reply in "Worker" using '${apostropheFragment}'. Read PR #41: it has the checklist.`,
+    undefined,
+  ],
+  [
+    "Reply in Worker queue: wait now.",
+    `Please reply in the Worker chat using "${apostropheFragment}". Read PR #41: it has the checklist.`,
+    undefined,
   ],
 ] as const)("the legacy reader blocks a malformed declaration (%s) and keeps sibling prose (%s)",
 async (declaration, siblingProse, siblingDetail) => {
