@@ -24,7 +24,7 @@ export async function verifyLegacyConfirmation(browser, viewport) {
 ## Open decisions
 - **${title}**
   Target: Documentation.
-  - **${choice}**: Please reply in "${label}" at 10:30 after opening [Worker desk](https://example.invalid:8443/chat_(desk)#check:guide). ${checklist}
+  - **${choice}**: Please reply in "${label}" at 10:30 after opening [Worker desk](https://example.invalid:8443/chat_(desk)#check:guide) or https://example.invalid/archive_(desk)#check:guide. ${checklist}
     Authorization: ${authorization}.
     **Reply in "${label}":** "${reply}".
   ${fence}markdown

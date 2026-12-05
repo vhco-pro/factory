@@ -225,6 +225,8 @@ export async function hubBrowserJourney({ chromium, firefox }, captures) {
       await page.getByText("Recommended", { exact: true }).waitFor();
       const checklist = page.locator('[data-hub-question="cookie"]').getByRole("link", { name: /Draft pull request.*the checklist/ });
       assert.equal(await checklist.getAttribute("href"), repository + "/pull/163#proof(a)#check:guide");
+      const bareChecklist = page.locator('[data-hub-question="cookie"] a[href$="#direct(b)"]');
+      assert.equal(await bareChecklist.getAttribute("href"), repository + "/pull/163#direct(b)");
       assert.match(await page.locator('[data-hub-question="cookie"]').innerText(),
         /Narrow keeps the longer wait documented while leaving the test in place/);
       assert.equal(await page.locator('[data-hub-question="cookie"] .choice-row').nth(1).locator("code").innerText(), "cookie:  park");

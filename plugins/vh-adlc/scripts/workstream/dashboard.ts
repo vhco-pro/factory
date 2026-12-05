@@ -1,6 +1,6 @@
 import type { HubStore } from "./hub-store";
 import type { HubReport } from "./ledger";
-import { markdownLinks, referenceAt, referenceUrl, repositoryLink } from "./forge";
+import { bareLinks, markdownLinks, referenceAt, referenceUrl, repositoryLink } from "./forge";
 import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
 import type { DashboardView } from "./reader";
 
@@ -431,7 +431,6 @@ type PrivateView = ReturnType<HubStore["view"]>;
 type BrowserState = PrivateView["state"] | "unavailable";
 type BrowserConfig = { scope: string; repository?: string };
 const forgeMention = new RegExp([
-  String.raw`(?<url>https?://[^\s<>"'\x60]+)`,
   String.raw`(?<![\w./-])(?<qualifiedRepository>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?<qualifiedNumber>[1-9]\d*)\b`,
   String.raw`(?<![\w/#-])(?:(?<kind>PR|pull request|issue)(?:\s+#?\s*|\s*#\s*)|#)(?<number>[1-9]\d*)\b`,
   String.raw`\b(?<directive>merge|accept|close)\s+(?:(?<directiveKind>PR|pull request|issue)(?:\s+#?\s*|\s*#\s*)|#?)(?<directiveNumber>[1-9]\d*)(?<directiveSeparator>\s+at\s+)(?<directiveQuote>\x60?)(?<directiveRevision>[0-9a-f]{7,40})\b\k<directiveQuote>`,
@@ -480,6 +479,8 @@ function privateDashboard(config: BrowserConfig) {
     const matches = [
       ...[...markdownLinks(value)].map(({ index, end, label, href }) =>
         ({ index, full: value.slice(index, end), groups: { label, href } as Record<string, string> })),
+      ...[...bareLinks(value)].map(({ index, end, href }) =>
+        ({ index, full: value.slice(index, end), groups: { url: href } as Record<string, string> })),
       ...[...value.matchAll(forgeMention)].map((match) => ({ index: match.index, full: match[0], groups: match.groups! })),
     ].sort((left, right) => left.index - right.index);
     let markup = "";
@@ -493,12 +494,11 @@ function privateDashboard(config: BrowserConfig) {
       markup += text(value.slice(start, index));
       start = index + full.length;
       if (href || url) {
-        const address = href || url.replace(/[.,;:!?)}\]]+$/, "");
+        const address = href || url;
         const target = repositoryLink(config.repository, address);
         const labelText = label?.replace(/^\x60([0-9a-f]{7,40})\x60$/i, "$1");
         if (target) {
-          markup += link(labelText ?? address, target.href, referenceAt(config.repository, target.href)) +
-            (url ? text(url.slice(address.length)) : "");
+          markup += link(labelText ?? address, target.href, referenceAt(config.repository, target.href));
         } else {
           const foreign = context === "target" && href && URL.parse(address);
           const sameForge = foreign && foreign.origin === forgeOrigin;

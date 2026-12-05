@@ -1,4 +1,4 @@
-import { markdownLinks } from "./forge";
+import { bareLinks, markdownLinks } from "./forge";
 
 type Choice = { label: string; detail: string; recommended?: boolean; authorization?: string; reply?: string; replyChannel?: string };
 type DecisionChoices = { context: string; choices: Choice[]; replyProblem?: "malformed" | "ambiguous"; recommendation?: string };
@@ -48,7 +48,6 @@ const recommendationMark = /(?:\*\*)?\bRecommendation(?:\*\*)?:(?:\*\*)?/gi;
 const metadataHeading = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?(?:Authorization|Recommendation|Target|Revision)(?:\*\*)?:/gi;
 const replyPunctuation = new RegExp([
   literalSpan.source,
-  /\b[a-z][a-z0-9+.-]*:\/\/[^\s<>()"]*[^\s<>().!?;,:"]/.source,
   /\b(?:\d{4}-\d{2}-\d{2}T)?\d+(?::\d+)+(?:am|pm)?\b/.source,
   /(?<mark>:|[.!?;](?=[ \t]|$))/.source,
 ].join("|"), "giu");
@@ -94,7 +93,7 @@ function malformedDestination(tail: string) {
   const operand = destinationOperand.exec(tail);
   const remainder = operand ? tail.slice(operand[0].length).trimStart().replace(/^\*\*[ \t]*/, "") : tail;
   // A colon in a later sentence belongs to prose, even on the same line.
-  const links = [...markdownLinks(remainder)];
+  const links = [...markdownLinks(remainder), ...bareLinks(remainder)];
   let firstMark: string | undefined;
   for (const match of remainder.matchAll(replyPunctuation)) {
     if (!match.groups?.mark || links.some(({ index, end }) => match.index >= index && match.index < end)) continue;
