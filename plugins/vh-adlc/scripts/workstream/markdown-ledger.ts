@@ -770,7 +770,7 @@ function scopeReportVerification(markdown: string, repository: string, links: As
   const [assertion, verification] = clauses;
   const claim = completionText(assertion.text, links);
   const completeDelivery = reportedCompletions.some((pattern) => pattern.exec(claim)?.[0] === claim);
-  const completeCorrection = datedCorrection.test(claim) &&
+  const completeCorrection = correctionOpening.test(claim) &&
     [groupedRetraction, retractedMerge].some((pattern) => pattern.exec(claim)?.[0] === claim);
   if (!completeDelivery && !completeCorrection) return original;
   const addressed = plain(renderAssertionLinks(verification.text, links, (_label, href) => assertionReference(repository, href)), Infinity);

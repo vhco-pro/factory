@@ -2408,6 +2408,29 @@ test.each([
   }
 });
 
+test.each([
+  ["the correction still awaits a check", "PR #44", false, "a"],
+  ["the pending check is unrelated to the correction", "PR #45", false, null],
+  ["an undated correction still has multiple possible events", "PR #45", true, "z"],
+])("Markdown scopes an undated correction when %s", (_name, pending, multiple, retained) => {
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "a")}.`,
+    ...(multiple ? [`- 2026-11-26: The owner merged ${groupedVerificationLink(44, "z")}.`] : []),
+    `- 2026-11-28: Correction: PR #44 was never merged, and independent verification of ${pending} is pending.`,
+    "", "## Owner decisions",
+  ].join("\n"));
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed, checked]) {
+    expect(result.deliveries).toMatchObject(retained ? [{
+      id: "pr-44", title: "PR #44 merged", source: groupedVerificationSource(44, retained),
+      recordedAt: retained === "a" ? "2026-11-25T00:00:00.000Z" : "2026-11-26T00:00:00.000Z",
+      recordedPrecision: "day",
+    }] : []);
+  }
+  expect(checked.references).toContainEqual(checkedReference);
+});
+
 test("provisional Markdown completions keep reported text and leave independent facts intact", () => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",
