@@ -2753,6 +2753,71 @@ test.each([
 });
 
 test.each([
+  ["the qualifiers by themselves", "after approval", "rehearsal"],
+  ["the qualifiers beside a separate question", "after approval; was PR #45 delivered?", "rehearsal; the notes are ready. Was PR #45 delivered?"],
+])("Markdown preserves prerequisites and rehearsals with %s", (_name, prerequisite, rehearsal) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
+    `- 2026-11-25: PR #46 was merged (${rehearsal}).`,
+  ).replace("working | wait", `PR #49 is closed. PR #47 is open (${prerequisite}). | Inspect PR #46`);
+  const observation = { kind: "pull-request", number: 47, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  const reports = preparedInBothMarkdownModes(body);
+  const expectedStates: ("unknown" | "closed")[] = ["unknown", "unknown", "closed"];
+  const expectedDeliveries = [["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"]];
+  expect({
+    states: reports.map((result) =>
+      [46, 47, 49].map((expected) => result.references?.find(({ number }) => number === expected)?.state)),
+    deliveries: [...reports, checked].map((result) =>
+      result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])),
+  }).toEqual({
+    states: [expectedStates, expectedStates],
+    deliveries: [expectedDeliveries, expectedDeliveries, expectedDeliveries],
+  });
+});
+
+test.each([
+  ["an evidence link by itself", "", "unmatched", true],
+  ["an evidence link before an independent question", "; was PR #45 delivered?", "unmatched", true],
+  ["a matching selector before an independent question", "; was PR #45 delivered?", "original", false],
+  ["an evidence link followed by a question and its check link",
+    "; was PR #45 delivered? See [check](https://github.com/example/work/pull/46#question-check).", "unmatched", true],
+] satisfies [string, string, string, boolean][])("Markdown preserves a separate Source with %s", (_name, suffix, selector, retainsRecorded) => {
+  const base = "https://github.com/example/work/pull/46";
+  const independent = `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`;
+  const completion = markdownWithPendingReports(
+    independent, `- 2026-11-25: PR #46 was merged (Source: [Source](${base}#exact-proof)${suffix}).`,
+  );
+  const correction = markdownWithPendingReports(
+    independent,
+    `- 2026-11-25: [PR #46](${base}#original) was merged.`,
+    `- 2026-11-28: Correction to 2026-11-25: PR #46 was never merged (Source: [Source](${base}#${selector})${suffix}).`,
+  );
+  const independentReceipt = ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"];
+  const completionReceipt = ["pr-46", `${base}#exact-proof`, "2026-11-25T00:00:00.000Z"];
+  const originalReceipt = ["pr-46", `${base}#original`, "2026-11-25T00:00:00.000Z"];
+  const observation = { kind: "pull-request", number: 46, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: correction, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  const receipts = ({ deliveries }: ReturnType<typeof prepareMarkdownReport>) =>
+    deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt]);
+  const expectedCompletion = [completionReceipt, independentReceipt];
+  const expectedCorrection = retainsRecorded ? [originalReceipt, independentReceipt] : [independentReceipt];
+  expect({
+    completion: preparedInBothMarkdownModes(completion).map(receipts),
+    correction: [...preparedInBothMarkdownModes(correction), checked].map(receipts),
+  }).toEqual({
+    completion: [expectedCompletion, expectedCompletion],
+    correction: [expectedCorrection, expectedCorrection, expectedCorrection],
+  });
+});
+
+test.each([
   ["the corrected date", "2026-11-25", true],
   ["the correction's note date", "2026-11-28", false],
   ["an unrelated date", "2026-11-24", false],

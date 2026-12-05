@@ -281,7 +281,8 @@ const uncertaintyOpening = new RegExp(`^(?:${plainUncertainty}|${annotatedUncert
 const rehearsalQualifier = new RegExp(
   String.raw`\b(?:(?:in |for |during |(?:was|is) (?:only |just )?|(?:only|just) )` + exampleContext +
     String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*` +
-    String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)`, "i");
+  String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent +
+  String.raw`(?: only)?\s*(?:\)|(?=[.;:]))`, "i");
 const nonFactualQualifier = new RegExp(rehearsalQualifier.source + "|" + uncertaintyQualifier.source, "i");
 const linkCondition = String.raw`(?:only )?${conditionalWords}\b`;
 const completionLinkQualifier = linkQualifier(linkCondition);
@@ -317,6 +318,7 @@ const evidenceLink = String.raw`(?:(?:source|evidence|proof):? )?${assertionLink
 const evidenceLinkList = String.raw`${evidenceLink}(?:${listSeparator}${evidenceLink})*`;
 const noteEvidenceBoundary = new RegExp(String.raw`${evidenceLinkList}|${parenthetical}|(?<boundary>[,;]|\.(?=\s|$)|[\u2013\u2014]| - )`, "gi");
 const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, "i");
+const labelledNoteEvidence = new RegExp(String.raw`^(?:source|evidence|proof): +${evidenceLinkList}$`, "i");
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
 const linkListSeparator = String.raw`(?:${listSeparator}|,? (?:as well as|along with|together with) )`;
 const linkItemQuantity = String.raw`(?:(?:all|both) )?`;
@@ -930,12 +932,17 @@ function scopeParentheticalQuestions(markdown: string, repository: string, links
     const abbreviated = questions.find((question) => bareConfirmationNote.test(`(${question})`));
     if (!resolution.recognized && !abbreviated) return token;
     uncertain.push(...resolution.uncertain);
-    const ordinary = parts.filter((text) => !text.endsWith("?"))
-      .map((text) => projectedReportVerification(text.replace(/[.!;]$/, ""), repository, links)).filter(Boolean);
-    const annotation = `(${ordinary.join("; ")})`;
-    const qualifiesClaim = nonForgeState.test(annotation) || conditionalClaim.test(annotation);
-    // Keep semantic qualifiers without carrying any of the question's links into Source evidence.
-    const replacement = abbreviated ? ` (${abbreviated})` : qualifiesClaim ? ` ${annotation}` : "";
+    const firstQuestion = parts.findIndex((text) => text.endsWith("?"));
+    const ordinary = parts.flatMap((part, index) => {
+      if (part.endsWith("?")) return [];
+      const clause = part.replace(/[.!;]$/, "").trim();
+      if (!clause) return [];
+      if (index < firstQuestion || labelledNoteEvidence.test(clause)) return [clause];
+      // Links in prose following a question describe the question unless declared as evidence.
+      return [projectedReportVerification(clause, repository, links)];
+    });
+    const annotation = abbreviated ?? ordinary.filter(Boolean).join("; ");
+    const replacement = annotation ? ` (${annotation})` : "";
     retained = preceding + replacement;
     cursor = offset + token.length;
     return replacement;
