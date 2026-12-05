@@ -1924,6 +1924,14 @@ test.each([
   ["timing qualifies the pending check itself", filedPendingCheck + " after the review.", true],
   ["a trailing when question about another PR", filedPendingCheck + ", but when was PR #45 merged?", false],
   ["a declarative question follows a confirmed claim", ", but independent verification of PR #45 is pending?", true],
+  ["a separate follow-up has a different subject and timing", filedPendingCheck +
+    " and QA logged the follow-up after the review.", false],
+  ["an unpunctuated contrast follows the pending check", filedPendingCheck + " but the notes went out on time.", false],
+  ["a trailing why question about another PR", filedPendingCheck + ", but why was PR #45 merged?", false],
+  ["an issue State question follows a confirmed claim", ", and is issue #45 closed?", true],
+  ["a linked issue State question follows a confirmed claim",
+    ", and is [issue #45](https://github.com/example/work/issues/45#status) closed?", true],
+  ["a draft PR question follows a confirmed claim", ", and is PR #45 draft?", true],
 ])("Markdown Reports scope named pending checks within hard statement boundaries for %s", (_name, tail, factual) => {
   const subject = groupedVerificationLink(44, "z");
   const sibling = groupedVerificationLink(46, "separate");
@@ -1937,13 +1945,15 @@ test.each([
     `- 2026-11-28: Correction to 2026-11-25: ${subject} was never merged${tail}`,
   ));
   for (const result of delivery) {
-    const expected = factual ? [["pr-44", groupedVerificationSource(44, "z")]] : [];
-    expected.push(["pr-46", groupedVerificationSource(46, "separate")]);
-    expect(result.deliveries.map(({ id, source }: { id: string; source?: string }) => [id, source])).toEqual(expected);
+    const expected = factual ? [["pr-44", groupedVerificationSource(44, "z"), "2026-11-25"]] : [];
+    expected.push(["pr-46", groupedVerificationSource(46, "separate"), "2026-11-24"]);
+    expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)])).toEqual(expected);
   }
   for (const result of correction) {
-    expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-44")?.source)
-      .toBe(groupedVerificationSource(44, factual ? "a" : "z"));
+    const prior = result.deliveries.find(({ id }) => id === "pr-44");
+    expect([prior?.source, prior?.recordedAt.slice(0, 10)]).toEqual([
+      groupedVerificationSource(44, factual ? "a" : "z"), "2026-11-25",
+    ]);
   }
 });
 
@@ -1989,6 +1999,14 @@ test.each([
     ", and independent verification of PR #52 is pending, but when was PR #45 merged?", "unknown"],
   ["genuine declarative pending question", 53, "PR #53",
     ", but independent verification of PR #53 is pending?", "open"],
+  ["a separate note subject and timing", 50, "PR #50", filedReportNotes +
+    ", and independent verification of PR #50 is pending and QA logged the follow-up after the review.", "unknown"],
+  ["unpunctuated contrast", 50, "PR #50", filedReportNotes +
+    ", and independent verification of PR #50 is pending but the notes went out on time.", "unknown"],
+  ["why question about another PR", 52, "PR #52", filedReportNotes +
+    ", and independent verification of PR #52 is pending, but why was PR #45 merged?", "unknown"],
+  ["issue State question", 53, "PR #53", ", and is issue #45 closed?", "open"],
+  ["draft PR question", 53, "PR #53", ", and is PR #45 draft?", "open"],
 ] satisfies [string, number, string, string, "unknown" | "open"][])("Markdown State retains typed pending metadata before link projection for %s", (_name, number, subject, tail, state) => {
   const activity = `${subject} is open${tail}`;
   const body = markdown.replace("working | wait", `${activity} | wait`);
