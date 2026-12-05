@@ -2274,7 +2274,12 @@ test.each([
 test.each([
   ["active future", "will the owner merge PR #44?", true],
   ["passive future", "will PR #44 be merged?", true],
+  ["future perfect", "will the owner have merged PR #44?", true],
+  ["modal perfect active", "might the owner have merged PR #44?", false],
+  ["modal perfect passive", "might PR #44 have been merged?", false],
   ["completed merge", "has the owner merged PR #44?", false],
+  ["embedded completed merge", "do we know whether the owner has merged PR #44?", false],
+  ["embedded negative contraction", "do we know whether the owner hasn’t merged PR #44?", false],
   ["expanded negative", "has the owner not merged PR #44?", false],
   ["contracted negative", "hasn't the owner merged PR #44?", false],
   ["contracted negative with curly apostrophe", "hasn’t the owner merged PR #44?", false],
@@ -2302,6 +2307,28 @@ test.each([
   }, reportOptions);
   expect(checked.references).toContainEqual(checkedReference);
   expect(receipts).toEqual([expected, expected]);
+});
+
+test.each([
+  ["the asserted PR", 44, "unknown"],
+  ["a different PR", 45, "open"],
+] satisfies [string, number, "open" | "unknown"][])("Markdown State scopes an assurance question about %s", (_name, number, expected) => {
+  const activity = `PR #44 is open, but are we sure PR #${number} is open?`;
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
+  ).replace("working | wait", `${activity} | wait`);
+  const observed = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observed],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observed);
+  for (const result of preparedInBothMarkdownModes(body)) {
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: expected });
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 48, state: "merged" });
+    expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)])).toEqual([
+      ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24"],
+    ]);
+  }
 });
 
 test.each([

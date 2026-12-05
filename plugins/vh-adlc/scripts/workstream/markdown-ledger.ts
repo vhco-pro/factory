@@ -411,9 +411,11 @@ const reportFollowUpQualifier = new RegExp(String.raw`\b(?:${conditionalWords}|u
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
 const factualQuestionAuxiliary = String.raw`(?:am|is|are|was|were|do|does|did|has|have|had)`;
-const modalQuestionAuxiliary = String.raw`(?:can|could|will|would|shall|should|may|might|must)`;
+const possiblePastModal = String.raw`(?:can|could|would|should|may|might|must)`;
+const modalQuestionAuxiliary = String.raw`(?:${possiblePastModal}|will|shall)`;
 const questionNegation = String.raw`(?:n['’]t)?`;
 const factualQuestionVerb = String.raw`${factualQuestionAuxiliary}${questionNegation} +`;
+const possiblePastQuestionVerb = String.raw`(?:${possiblePastModal}${questionNegation}|can['’]t) +`;
 const questionVerb = String.raw`(?:(?:${factualQuestionAuxiliary}|${modalQuestionAuxiliary})${questionNegation}|(?:can|won|shan)['’]t) +`;
 const questionItem = String.raw`(?:${completionIdentifier}|${assertionLink}|issue #[1-9]\d*)` + reportAnnotation;
 const questionItems = questionItem + String.raw`(?:(?:, and |, | and )${questionItem})*`;
@@ -426,7 +428,7 @@ const invertedQuestion = String.raw`(?:(?:when|why|how|where) )?${questionVerb}`
 const ellipticalItemQuestion = String.raw`(?:what|how) about ${questionItems}${questionItemEnd}`;
 const subjectItemQuestion = String.raw`(?:who|what) ${questionPredicateWithItem}`;
 const verificationRequest = new RegExp(String.raw`^${questionVerb}${questionActor} +` +
-  String.raw`(?:(?:please|independently) +)*(?:(?:check|confirm|validate|verify) +(?:(?:if|that|whether) +)?|` +
+  String.raw`(?:(?:please|independently) +)*(?:(?:check|confirm|validate|verify|sure|certain) +(?:(?:if|that|whether) +)?|` +
   String.raw`(?:know|tell) +(?:if|that|whether) +)`, "i");
 const questionModifiers = String.raw`(?:(?:actually|all|already|been|both|currently|ever|never|not|now|really|still|yet) +)*`;
 const questionTimeSuffix = String.raw`(?: +(?:already|now|still|yet))?`;
@@ -434,26 +436,31 @@ const questionEnd = String.raw`(?=$|\?)`;
 const questionConjunction = String.raw`(?:,\s*| +)(?:and|or) +`;
 const statusNames = String.raw`(?:open|closed|draft|merged|delivered)`;
 const completionActions = String.raw`(?:merg(?:e|ed)|deliver(?:ed)?)`;
-const questionStateVerb = String.raw`(?:has|have|had|is|are|was|were|stays?|remains?)`;
-const questionStateLead = String.raw`${questionModifiers}(?:${questionStateVerb} +${questionModifiers})?`;
+const perfectQuestionAuxiliary = String.raw`(?:has|have|had)`;
+const questionStateVerb = String.raw`(?:${perfectQuestionAuxiliary}|is|are|was|were|stays?|remains?)`;
+const questionStateLead = String.raw`${questionModifiers}(?:${questionStateVerb}${questionNegation} +${questionModifiers})?`;
 const possibleStatus = String.raw`${questionStateLead}${statusNames}${questionTimeSuffix}`;
 const statusQuestionPredicate = String.raw`(?<states>[^?]+)${questionEnd}`;
 const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
 const invertedStatusQuestion = new RegExp(String.raw`^${factualQuestionVerb}` +
   String.raw`(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
-const possibleCompletion = String.raw`${questionModifiers}${completionActions}`;
+const pastModalStatusQuestion = new RegExp(String.raw`^${possiblePastQuestionVerb}(?<items>${questionItems}) +` +
+  String.raw`(?=${questionModifiers}have +)${statusQuestionPredicate}`, "i");
+const questionCompletionLead = String.raw`${questionModifiers}(?:${perfectQuestionAuxiliary}${questionNegation} +${questionModifiers})?`;
+const possibleCompletion = String.raw`${questionCompletionLead}${completionActions}`;
 const questionChoiceSeparator = new RegExp(reportLiteral + String.raw`|(?<boundary>${questionConjunction}|,\s*)`, "gi");
 const questionActionOpening = String.raw`(?:${questionActor} +)?(?!${questionItems})` +
   String.raw`(?:${possibleCompletion}\b|[a-z][^!?;(),]*? +${questionItems})`;
 const completionQuestionAlternatives = new RegExp(reportLiteral +
   String.raw`|(?<boundary>${questionConjunction}|,\s*(?=${questionActionOpening}))`, "gi");
-const directCompletionQuestion = new RegExp(String.raw`^${factualQuestionVerb}${questionActor} +`, "i");
+const directCompletionQuestion = new RegExp(String.raw`^(?:${factualQuestionVerb}${questionActor} +|` +
+  String.raw`${possiblePastQuestionVerb}${questionActor} +(?=${questionModifiers}have +))`, "i");
 const questionActorOpening = new RegExp(String.raw`^${questionActor} +`, "i");
 const questionActionWithItems = new RegExp(String.raw`^(?<action>[a-z][^!?;()]*?) +` +
   String.raw`(?<items>${questionItems})${questionTimeSuffix}$`, "i");
 const questionItemsOnly = new RegExp(String.raw`^(?<items>${questionItems})$`, "i");
 const statusQuestionChoice = new RegExp(String.raw`^${questionStateLead}(?<predicate>${statusNames})${questionTimeSuffix}$`, "i");
-const completionQuestionChoice = new RegExp(String.raw`^${questionModifiers}(?<predicate>${completionActions})$`, "i");
+const completionQuestionChoice = new RegExp(String.raw`^${questionCompletionLead}(?<predicate>${completionActions})$`, "i");
 const reportQuestion = String.raw`(?:${invertedQuestion}|${invertedVerificationQuestion}(?=$|\?)|` +
   String.raw`${ellipticalItemQuestion}|${subjectItemQuestion})`;
 const reportQuestionAlternatives = new RegExp(reportLiteral +
@@ -740,7 +747,7 @@ function completionPropositions(text: string) {
 function questionedPropositions(question: string): QuestionProposition[] {
   const request = verificationRequest.exec(question);
   if (!request) {
-    const status = statusPropositions(question, invertedStatusQuestion);
+    const status = statusPropositions(question, invertedStatusQuestion) ?? statusPropositions(question, pastModalStatusQuestion);
     if (status) return status;
     const completion = directCompletionQuestion.exec(question);
     return completion ? completionPropositions(question.slice(completion[0].length)) : [];
