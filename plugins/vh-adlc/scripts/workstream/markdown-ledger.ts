@@ -270,6 +270,7 @@ const rehearsalQualifier = new RegExp(
     String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*` +
     String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)`, "i");
 const nonFactualQualifier = new RegExp(rehearsalQualifier.source + "|" + uncertaintyQualifier.source, "i");
+const linkLabelQualifier = new RegExp(nonFactualQualifier.source + String.raw`|\(\s*${conditionalWords}\b`, "i");
 const correctionPrefix = String.raw`Correction(?: to \d{4}-\d{2}-\d{2})?:\s*`;
 const datedCorrection = /^Correction to (\d{4}-\d{2}-\d{2}):/i;
 const unconfirmedMerge = new RegExp(String.raw`\b(?:${correctionPrefix}|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
@@ -511,7 +512,8 @@ function noteEvidenceExclusions(note: string, offset: number, excluded: Set<numb
   excludeNonEvidence(contents.length);
 }
 
-function scopeUncertaintyNotes(markdown: string, repository?: string, previous: string[] = [], links?: AssertionLinks) {
+function scopeUncertaintyNotes(markdown: string, repository?: string, previous: string[] = [], links?: AssertionLinks,
+    qualifier = uncertaintyQualifier) {
   const uncertain = links && qualifiedLink.test(markdown) ? linkedUncertainty(completionSubjects(markdown), links) : [];
   const excludedEvidence = new Set<number>();
   if (!markdown.includes("(")) return { text: markdown, uncertain, excludedEvidence };
@@ -520,7 +522,7 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   const subjects = assertionTargets(referenceText(withoutNotes(markdown)));
   if (!subjects.length) subjects.push(...previous.map((number) => ({ number, kind: "pull-request" as const })));
   const text = markdown.replace(noteToken, (token, note: string | undefined, offset: number) => {
-    if (!note || !uncertaintyQualifier.test(note)) return token;
+    if (!note || !qualifier.test(note)) return token;
     const description = referenceText(note.trimStart().slice(1, -1));
     const named = noteSubjects.exec(description)?.[1];
     noteEvidenceExclusions(note, offset, excludedEvidence, named !== undefined);
@@ -535,10 +537,10 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
 
 function linkLabelUncertainty(label: string, target: AssertionTarget) {
   const display = plain(label.replace(codeSpan, "[code]").replace(quotedNote, "[quote]"), Infinity);
-  if (!uncertaintyQualifier.test(display)) return;
+  if (!linkLabelQualifier.test(display)) return;
   const name = (target.kind === "issue" ? "issue #" : "PR #") + target.number;
-  const { text, uncertain } = scopeUncertaintyNotes(name + " " + display);
-  if (uncertaintyQualifier.test(text) || includesTarget(uncertain, target.number, target.kind)) return target;
+  const { text, uncertain } = scopeUncertaintyNotes(name + " " + display, undefined, [], undefined, linkLabelQualifier);
+  if (linkLabelQualifier.test(text) || includesTarget(uncertain, target.number, target.kind)) return target;
 }
 
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };

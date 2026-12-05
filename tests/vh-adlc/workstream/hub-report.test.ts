@@ -2709,6 +2709,33 @@ test.each([
   expect(checked.references).toContainEqual(checkedReference);
 });
 
+test.each([
+  ["rehearsal only", "PR #43 (rehearsal only)", false],
+  ["conditional approval", "PR #43 (if approved)", false],
+  ["generic unchecked label", "CI proof (not checked)", false],
+  ["quoted conditional", 'PR #43 (the notes said "if approved")', true],
+  ["negated rehearsal", "PR #43 (not a rehearsal)", true],
+])("Markdown linked subject keeps existing qualifier scope for %s", (_name, label, confirmed) => {
+  const link = `[${label}](${descriptiveCompletionSource})`;
+  for (const [state, report, verb, grouped] of [
+    ["working", `The owner merged ${link}.`, "merged", false],
+    ["working", `The owner merged PR #41 and ${link}.`, "merged", true],
+    [`${link} is open.`, "No delivery.", "open", false],
+    [`PR #41 and ${link} are open.`, "No delivery.", "open", true],
+  ] as const) {
+    const body = markdown.replace("PR #20 merged.", report).replace("working | wait", `${state} | Inspect PR #43 and PR #41`);
+    const { plain, observed } = prepareLinkedAssertion(body);
+    for (const result of [plain, observed]) {
+      expect(result.references).toEqual(expect.arrayContaining([
+        { kind: "pull-request", number: 43, state: confirmed ? verb : "unknown" },
+        { kind: "pull-request", number: 41, state: grouped ? verb : "unknown" },
+      ]));
+      expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-43")?.source)
+        .toBe(confirmed && verb === "merged" ? descriptiveCompletionSource : undefined);
+    }
+  }
+});
+
 test("balanced linked evidence preserves correction and comparison scope in both Markdown inputs", () => {
   const repository = "https://github.com/example/work";
   const a = `${repository}/pull/46#a-proof_(A):details`;
