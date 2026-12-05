@@ -331,7 +331,7 @@ const scopedLinkUncertainty = String.raw`(?:${linkedUncertaintyWords}(?: ${repor
   String.raw`${verificationAddress} (?<subjectItems>${addressedLinkItemList})${verificationListTail})`;
 const linkUncertaintyForItem = new RegExp(String.raw`\b${scopedLinkUncertainty}`, "i");
 const linkUncertaintyPredicate = new RegExp(
-  String.raw`^(?:is|are|was|were|remains?|has|have|had) ${verificationTime}(?=${linkedUncertaintyWords}\b)`, "i");
+  String.raw`^(?:is|are|was|were|remains?|has|have|had) ${verificationTime}(?=(?<qualifier>${linkedUncertaintyWords})\b)`, "i");
 const sharedLinkSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemList}$`, "i");
 const namedLinkOpening = String.raw`(?:(?:and|but) )?${namedLinkSubject}`;
 const namedLinkPredicate = String.raw`${verificationTime}(?:is|are|was|were|has|have|had|can|could|will|would|must|may|might|should|needs?|requires?|stays?|remains?|awaits?)\b`;
@@ -345,8 +345,13 @@ const inlineLinkUncertainty = new RegExp(
   plainUncertainty + String.raw`|\b(?:${pendingVerification}|${unfinishedLinkVerification})\b`, "gi");
 const linkedRehearsalQualifier = new RegExp(rehearsalQualifier.source, "gi");
 const negatedLinkQualifier = new RegExp(
-  String.raw`\b(?:not|no|never)(?: (?:just|only|longer|any longer))?(?: (?:currently|presently|now|still|yet|already))?(?: (?:a|an|the))? *$`, "i");
+  String.raw`\b(?:not|no|never|(?:did|do|does|is|was|were|has|have|had)n[’']t)(?: (?:just|only|longer|any longer))?` +
+  String.raw`(?: (?:currently|presently|now|still|yet|already))?(?: (?:a|an|the))? *$`, "i");
 const historicalAwait = /\b(?:did(?: (?:once|previously|earlier))?|used to) *$/i;
+const pastAwaiting = /\b(?:was|were|had been|used to be)(?: (?:still|previously|earlier|once))? *$/i;
+const completedApproval = new RegExp(String.raw`(?:\b(?:but|and|then) |[,;]\s*)(?:the )?${reviewRole} ` +
+  String.raw`(?:(?:has|have|had) )?(?:(?:now|already|since) )?(?:approved|confirmed|verified|validated|signed off)` +
+  String.raw`(?: (?:it|this|the (?:PR|pull request)))?(?=$|[,;.?!]| +(?:and|but) )`, "i");
 const optionalNotesInstruction = /\b(?:see|consult|refer to) (?:the )?notes?,? if (?:needed|necessary|you need (?:more|further) details?)\b/gi;
 const foreignForgeItem = "[foreign GitHub item]";
 const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`;
@@ -622,14 +627,16 @@ function completedChecksInLabel(clause: string) {
     (!continuedChecks || checkNotesReference.test(rest.slice(continuedChecks[0].length).trimStart()));
 }
 
-function linkQualifierIsInactive(text: string, match: RegExpMatchArray) {
-  const prefix = text.slice(0, match.index);
-  return negatedLinkQualifier.test(prefix) || /^awaits?\b/i.test(match[0]) && historicalAwait.test(prefix);
+function linkQualifierIsInactive(text: string, qualifier: string, start: number) {
+  const prefix = text.slice(0, start);
+  if (negatedLinkQualifier.test(prefix) || /^awaits?\b/i.test(qualifier) && historicalAwait.test(prefix)) return true;
+  return /^awaiting\b/i.test(qualifier) && pastAwaiting.test(prefix) &&
+    completedApproval.test(text.slice(start + qualifier.length));
 }
 
 function firstPositiveLinkQualifier(text: string, pattern: RegExp) {
   for (const match of text.matchAll(pattern)) {
-    if (!linkQualifierIsInactive(text, match)) return match.index;
+    if (!linkQualifierIsInactive(text, match[0], match.index)) return match.index;
   }
 }
 
@@ -675,9 +682,14 @@ function linkClauseScope(text: string, target: AssertionTarget, qualifier: LinkQ
   const named = noteSubjects.exec(description);
   const predicate = description.slice(named?.[0].length ?? 0).trimStart();
   const predicatePrefix = (named || hasNamedSubject) && linkUncertaintyPredicate.exec(predicate);
-  const predicateOnset = predicatePrefix ? description.length - predicate.length + predicatePrefix[0].length : undefined;
+  let predicateOnset: number | undefined;
+  if (predicatePrefix) {
+    const start = description.length - predicate.length + predicatePrefix[0].length;
+    const marker = predicatePrefix.groups?.qualifier;
+    if (marker && !linkQualifierIsInactive(description, marker, start)) predicateOnset = start;
+  }
   const addressed = linkUncertaintyForItem.exec(description);
-  const inactive = addressed && linkQualifierIsInactive(description, addressed);
+  const inactive = addressed && linkQualifierIsInactive(description, addressed[0], addressed.index);
   const scoped = addressed && (inactive || addressed.index === 0 || addressed.index === inline ||
     addressed.index === predicateOnset) ? addressed : undefined;
   const end = description.length;
