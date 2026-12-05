@@ -1479,8 +1479,9 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-107 returned met at `0762158f`.
       Evidence: R-106 returned met at `67085f95`.
       Evidence: R-105 returned met at `a71dbcbb`.
-- [ ] AC-08: Restart preserves the report and receipts while requiring a fresh grant and report for live links. A new store starts empty, rejects prior-store submissions and can rebuild from a newly prepared owner-approved report. Each installed payload can reopen its own compatible store with its receipts intact.
+- [x] AC-08: Restart preserves the report and receipts while requiring a fresh grant and report for live links. A new store starts empty, rejects prior-store submissions and can rebuild from a newly prepared owner-approved report. Each installed payload can reopen its own compatible store with its receipts intact.
       Evidence: R-145 returned met at `adfce160`.
+      Evidence: The exact `adfce160` and `a6886b6f` payloads each reopened their own populated store and byte-identical receipt after persistent selection. The retired link returned 409 and the old browser credential returned 403. A new store refused the old submission and accepted a freshly confirmed report. The inactive databases and issuer pairs kept their exact bytes. This rehearsal used sealed modules and an installed fixture launcher under one UID.
       Evidence: R-144 returned not verified at `291d9495`.
       Evidence: R-143 returned met at `5be4b008`.
       Evidence: R-142 returned met at `e0bc4c10`.
