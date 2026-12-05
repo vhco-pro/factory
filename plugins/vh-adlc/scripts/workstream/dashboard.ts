@@ -438,6 +438,22 @@ const forgeMention = new RegExp([
   String.raw`\b(?:(?<commit>commit|revision|sha)\s+)?(?<sha>[0-9a-f]{7,40})\b`,
 ].join("|"), "gi");
 
+function* forgeMentions(value: string) {
+  const matches = [
+    ...[...markdownLinks(value)].map(({ index, end, label, href }) =>
+      ({ index, full: value.slice(index, end), groups: { label, href } as Record<string, string> })),
+    ...[...bareLinks(value)].map(({ index, end, href }) =>
+      ({ index, full: value.slice(index, end), groups: { url: href } as Record<string, string> })),
+    ...[...value.matchAll(forgeMention)].map((match) => ({ index: match.index, full: match[0], groups: match.groups! })),
+  ].sort((left, right) => left.index - right.index);
+  let end = 0;
+  for (const match of matches) {
+    if (match.index < end) continue;
+    end = match.index + match.full.length;
+    yield match;
+  }
+}
+
 function privateDashboard(config: BrowserConfig) {
   const configuredRepository = config.repository && URL.parse(config.repository);
   const forgeOrigin = configuredRepository ? configuredRepository.origin : "https://github.com";
@@ -476,17 +492,9 @@ function privateDashboard(config: BrowserConfig) {
 
   function forgeText(value: string, context?: "revision" | "target") {
     const repository = referenceRepository;
-    const matches = [
-      ...[...markdownLinks(value)].map(({ index, end, label, href }) =>
-        ({ index, full: value.slice(index, end), groups: { label, href } as Record<string, string> })),
-      ...[...bareLinks(value)].map(({ index, end, href }) =>
-        ({ index, full: value.slice(index, end), groups: { url: href } as Record<string, string> })),
-      ...[...value.matchAll(forgeMention)].map((match) => ({ index: match.index, full: match[0], groups: match.groups! })),
-    ].sort((left, right) => left.index - right.index);
     let markup = "";
     let start = 0;
-    for (const { index, full, groups } of matches) {
-      if (index < start) continue;
+    for (const { index, full, groups } of forgeMentions(value)) {
       const { label, href, url, kind, number, directive, directiveKind, directiveNumber,
         directiveSeparator, directiveQuote, directiveRevision, codeRevision, commit, sha,
         qualifiedRepository, qualifiedNumber } = groups;
@@ -590,7 +598,7 @@ function privateDashboard(config: BrowserConfig) {
     const names = new Map(report.sessions.map(({ id, name }) => [id, name]));
     list.innerHTML = report.questions.length ? report.questions.map((question) => {
       const perChoice = question.options.some(({ replyChannel }) => replyChannel !== undefined && replyChannel !== question.channel);
-      const foreignTarget = [...(question.target ?? "").matchAll(forgeMention)].some(({ groups }) => {
+      const foreignTarget = [...forgeMentions(question.target ?? "")].some(({ groups }) => {
         const address = groups?.href ?? groups?.url;
         const qualified = groups?.qualifiedRepository;
         return (address !== undefined && !repositoryLink(config.repository, address)) ||
