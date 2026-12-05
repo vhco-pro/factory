@@ -1932,6 +1932,10 @@ test.each([
   ["a linked issue State question follows a confirmed claim",
     ", and is [issue #45](https://github.com/example/work/issues/45#status) closed?", true],
   ["a draft PR question follows a confirmed claim", ", and is PR #45 draft?", true],
+  ["an issue question includes a time modifier", ", and is issue #45 now closed?", true],
+  ["a linked issue question includes a time modifier",
+    ", and is [issue #45](https://github.com/example/work/issues/45#status) now closed?", true],
+  ["independent CI question follows a named pending check", filedPendingCheck + ", and has PR #45 passed CI?", false],
 ])("Markdown Reports scope named pending checks within hard statement boundaries for %s", (_name, tail, factual) => {
   const subject = groupedVerificationLink(44, "z");
   const sibling = groupedVerificationLink(46, "separate");
@@ -1978,6 +1982,44 @@ test("Markdown State keeps an affirmative State before an inverted verification 
     expect(result.references).toContainEqual({ kind: "pull-request", number: 53, state: "open" });
     expect(result.sessions[0].activity).toBe(activity);
   }
+});
+
+test("Markdown Reports preserve a passive dated merge before an independent linked issue question", () => {
+  const subject = groupedVerificationLink(44, "passive");
+  const body = markdownWithPendingReports(
+    `- 2026-11-25: ${subject} was merged, and is issue #45 now closed?`,
+  ).replace("working | wait", "working | inspect issue #45");
+  for (const result of preparedInBothMarkdownModes(body)) {
+    expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)]))
+      .toEqual([["pr-44", groupedVerificationSource(44, "passive"), "2026-11-25"]]);
+    expect(result.references).toContainEqual({ kind: "issue", number: 45, state: "unknown" });
+  }
+});
+
+test.each([
+  "PR #44 was merged, and has passed CI?",
+  "Has PR #44 passed CI, and was PR #45 merged?",
+  "PR #44 was merged if approved, and has PR #45 passed CI?",
+])("Markdown Reports keep ambiguous, leading or conditional question content nonfactual for %s", (claim) => {
+  for (const result of preparedInBothMarkdownModes(markdownWithPendingReports(`- 2026-11-25: ${claim}`))) {
+    expect(result.deliveries).toEqual([]);
+  }
+});
+
+test("Markdown State keeps the affirmative claim before an independent pronoun question", () => {
+  const activity = "PR #44 is open, but do we know whether issue #45 is closed?";
+  const body = markdown.replace("working | wait", `${activity} | wait`);
+  for (const result of preparedInBothMarkdownModes(body)) {
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: "open" });
+    expect(result.references).toContainEqual({ kind: "issue", number: 45, state: "unknown" });
+    expect(result.sessions[0].activity).toBe(activity);
+  }
+  const observation = { kind: "issue", number: 45, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  expect(checked.references).toContainEqual({ kind: "pull-request", number: 44, state: "open" });
 });
 
 const stateSubject = "[PR #51](https://github.com/example/work/pull/51#state)";

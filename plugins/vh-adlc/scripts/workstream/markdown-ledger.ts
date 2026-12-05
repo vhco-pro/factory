@@ -410,13 +410,12 @@ const reportPunctuation = new RegExp(reportLiteral +
 const reportFollowUpQualifier = new RegExp(String.raw`\b(?:${conditionalWords}|until|before|after)\b|` + nonFactualQualifier.source, "i");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
-const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should|can) +`;
+const questionVerb = String.raw`(?:am|is|are|was|were|do|does|did|has|have|had|can|could|will|would|shall|should|may|might|must) +`;
 const questionItem = String.raw`(?:${completionIdentifier}|${assertionLink}|issue #[1-9]\d*)` + reportAnnotation;
 const questionItems = questionItem + String.raw`(?:(?:, and |, | and )${questionItem})*`;
-const invertedItemQuestion = String.raw`(?:(?:when|why|how|where) )?(?:${questionVerb}${questionItems} ` +
-  String.raw`(?:(?:been|still|already|yet) ){0,2}(?:merge(?:d)?|deliver(?:ed)?|open|closed|draft)\b|` +
-  String.raw`did (?:the )?(?:owner|orchestrator) (?:merge|deliver) ${completionSubject})`;
-const reportQuestion = String.raw`(?:${invertedItemQuestion}|${invertedVerificationQuestion}(?=$|\?))`;
+const questionSubject = String.raw`(?:${questionItems}|I|you|he|she|it|we|they|(?:the )?${reviewRole})`;
+const invertedQuestion = String.raw`(?:(?:when|why|how|where) )?${questionVerb}${questionSubject} +\S`;
+const reportQuestion = String.raw`(?:${invertedQuestion}|${invertedVerificationQuestion}(?=$|\?))`;
 const reportQuestionOpening = new RegExp("^" + reportQuestion, "i");
 const reportQuestionJoin = new RegExp(reportLiteral +
   String.raw`|(?<boundary>${contrastiveQuestionJoin}(?=${declarativeVerificationQuestion}(?=$|\?))|` +
@@ -449,7 +448,7 @@ const statedState = new RegExp("^" + stateAssertion, "i");
 const completedStateOpening = new RegExp(completedCheckOpening + "(?=" + stateAssertion +
   String.raw`|${draftStateSubject}[.!?;]?$)`, "i");
 const stateClaimAtStart = new RegExp("^" + stateItem, "i");
-const stateQuestion = String.raw`(?:${questionVerb}${stateItem}|${invertedItemQuestion}|${invertedVerificationQuestion}(?=\?))`;
+const stateQuestion = String.raw`(?:${questionVerb}${stateItem}|${invertedQuestion}|${invertedVerificationQuestion})(?=[^?]*\?$)`;
 const terminalVerificationQuestion = String.raw`${declarativeVerificationQuestion}(?=\?)`;
 const stateQuestionAtStart = new RegExp(String.raw`^(?:${stateQuestion}|${terminalVerificationQuestion})`, "i");
 const stateSentenceBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>[.!?;]) +`, "g");
@@ -1254,10 +1253,12 @@ function observedReferences(repository: string, lines: string[], activities: str
     const { text, links } = tokenizeAssertions(activity, repository, stateLinkQualifier);
     return splitAssertions(plain(text, Infinity), stateSentenceBoundary, true).flatMap(({ text: sentence }) => {
       // Read named checks while their original Source links are still identifiable.
-      const affirmative = sentence.endsWith("?") ? affirmativeBeforeReportQuestion(sentence, links) : sentence.replace(/[.!;]$/, "");
+      const question = sentence.endsWith("?");
+      const affirmative = question ? affirmativeBeforeReportQuestion(sentence, links) : sentence.replace(/[.!;]$/, "");
       const uncertainty = affirmative === undefined ? [] : reportStatementUncertainty(affirmative, repository, links);
       // Keep qualifier tokens only beside their reference, then inspect the parsed subjects.
-      const projected = plain(renderAssertionLinks(sentence, links, (_label, href, token) =>
+      const stateText = question ? affirmative ?? sentence : sentence;
+      const projected = plain(renderAssertionLinks(stateText, links, (_label, href, token) =>
         assertionReference(repository, href) + (links.get(token)?.uncertain ? token : "")), Infinity);
       return stateClauses(projected, uncertainty).map((assertion) => ({ ...assertion, links }));
     });
