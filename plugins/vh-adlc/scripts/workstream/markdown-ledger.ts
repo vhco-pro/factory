@@ -311,19 +311,24 @@ const linkItemList = String.raw`${itemIdentifier}(?:${listSeparator}${itemIdenti
 const linkTargetPreposition = String.raw`(?:for|on|about|regarding)`;
 const targetEmphasis = String.raw`(?:only|specifically)`;
 const linkTargetConnector = String.raw`(?:${targetEmphasis} )?${linkTargetPreposition}(?: ${targetEmphasis})?`;
-const addressedLinkItemList = String.raw`${itemIdentifier}(?:${listSeparator}(?:also )?(?:${linkTargetConnector} )?${itemIdentifier})*`;
-const pendingVerificationPredicate = String.raw`(?:(?:is|are|remains?) )?(?:still )?pending\b`;
+const addressedLinkItemList = String.raw`(?:(?:all|both) )?${itemIdentifier}(?:${listSeparator}(?:also )?(?:${linkTargetConnector} )?${itemIdentifier})*`;
+const verificationTime = String.raw`(?:(?:still|currently|now) )?`;
+const verificationCopula = String.raw`(?:is|are|remains?)`;
+const verificationStatus = String.raw`${verificationTime}(?:pending|outstanding|awaited)\b`;
+const pendingVerificationPredicate = String.raw`(?:${verificationCopula} )?${verificationStatus}`;
 const pendingVerification = String.raw`${verificationSubject} ${pendingVerificationPredicate}`;
-const missingIndependentVerification = String.raw`(?:(?:not (?:yet )?(?:been )?|yet to be )independently (?:checked|verified|confirmed|validated)|` +
-  String.raw`(?:missing|awaits?|lacks?) independent ${verificationTopic})`;
-const linkedUncertaintyWords = String.raw`(?:${uncertainty}|${pendingVerification}|${missingIndependentVerification})`;
+const unfinishedLinkVerification = String.raw`(?:(?:(?:not (?:yet )?been |yet to be )(?:independently )?|` +
+  String.raw`not (?:yet )?independently )(?:checked|verified|confirmed|validated)|` +
+  String.raw`(?:missing|lacks?) independent ${verificationTopic}|awaits? ${verificationSubject})`;
+const linkedUncertaintyWords = String.raw`(?:${uncertainty}|${pendingVerification}|${unfinishedLinkVerification})`;
 const verificationAddress = String.raw`${verificationSubject} ${linkTargetConnector}`;
-const pendingVerificationForItems = String.raw`${verificationAddress} ${addressedLinkItemList} ${pendingVerificationPredicate}`;
+const verificationListTail = String.raw`(?: ${pendingVerificationPredicate}|, ${verificationCopula} ${verificationStatus})`;
+const pendingVerificationForItems = String.raw`${verificationAddress} ${addressedLinkItemList}${verificationListTail}`;
 const scopedLinkUncertainty = String.raw`(?:${linkedUncertaintyWords}(?: ${reportNoun})? ${linkTargetConnector} (?<items>${addressedLinkItemList})|` +
-  String.raw`${verificationAddress} (?<subjectItems>${addressedLinkItemList}) ${pendingVerificationPredicate})`;
+  String.raw`${verificationAddress} (?<subjectItems>${addressedLinkItemList})${verificationListTail})`;
 const linkUncertaintyForItem = new RegExp(String.raw`\b${scopedLinkUncertainty}`, "i");
 const linkUncertaintyPredicate = new RegExp(
-  String.raw`^(?:is|are|was|were|remains?|has|have|had) (?:(?:still|currently|now) )?(?=${linkedUncertaintyWords}\b)`, "i");
+  String.raw`^(?:is|are|was|were|remains?|has|have|had) ${verificationTime}(?=${linkedUncertaintyWords}\b)`, "i");
 const sharedLinkSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemList}$`, "i");
 const namedLinkOpening = String.raw`(?:(?:and|but) )?${itemIdentifier}`;
 const namedLinkPredicate = String.raw`(?:is|are|was|were|has|have|had|can|could|will|would|must|may|might|should|needs?|requires?|stays?|remains?)\b`;
@@ -334,7 +339,7 @@ const linkSubjectBoundary = new RegExp(parenthetical + "|" + pendingVerification
   String.raw`[.;]\s*(?=${namedLinkOpening})|${annotationSeparator}\s*(?:(?:and|but) )?(?=${itemIdentifier} (?:${namedLinkPredicate}|${linkCondition}))|` +
   String.raw` +(?:and|but) +(?=${itemIdentifier} ${namedLinkPredicate})))`, "gi");
 const inlineLinkUncertainty = new RegExp(
-  plainUncertainty + String.raw`|\b(?:${pendingVerification}|${missingIndependentVerification})\b`, "gi");
+  plainUncertainty + String.raw`|\b(?:${pendingVerification}|${unfinishedLinkVerification})\b`, "gi");
 const linkedRehearsalQualifier = new RegExp(rehearsalQualifier.source, "gi");
 const negatedLinkQualifier = new RegExp(
   String.raw`\b(?:not|no|never)(?: (?:just|only|longer|any longer))?(?: (?:currently|presently|now|still|yet|already))?(?: (?:a|an|the))? *$`, "i");
