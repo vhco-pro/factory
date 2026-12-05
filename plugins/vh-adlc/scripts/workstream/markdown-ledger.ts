@@ -376,8 +376,13 @@ const reportVerificationAnd = String.raw`,? +and `;
 const reportCommaAnd = String.raw`, +and `;
 const reportVerificationConnector = String.raw`(?:${reportVerificationAnd}|${reportContrastBoundary})`;
 const reportVerificationRemainder = String.raw`(?:${reportContrastBoundary}|${reportCommaAnd})`;
+const reportNotes = String.raw`(?:the )?(?:[a-z][a-z-]* ){0,3}(?:notes|docs|documentation)\b`;
+const independentReportNote = String.raw`(?:(?:the )?${reviewRole} (?:updated|edited|wrote|recorded|posted|published) ${reportNotes}|` +
+  String.raw`${reportNotes} (?:is|are|was|were) (?:available|ready|updated|published)\b)`;
+const reportNote = new RegExp(String.raw`^${independentReportNote}\.?$`, "i");
+const reportCheckOrNoteOpening = String.raw`(?:${reportVerificationAddress} |${independentReportNote}(?=$|[,.;!?]| +and ))`;
 const reportVerificationJoin = new RegExp(reportLiteral +
-  String.raw`|(?<boundary>${reportVerificationAnd}(?=${reportVerificationAddress} )|${reportVerificationRemainder})`, "gi");
+  String.raw`|(?<boundary>${reportVerificationAnd}(?=${reportCheckOrNoteOpening})|${reportVerificationRemainder})`, "gi");
 const reportRemainderBoundary = new RegExp("^" + reportVerificationRemainder, "i");
 const addressedReportItem = String.raw`(?:${identifiedItem}|${assertionLink}|\[unverified link\])`;
 const addressedReportItems = String.raw`${linkItemQuantity}${addressedReportItem}(?:${addressedItemSeparator}${addressedReportItem})*`;
@@ -387,10 +392,11 @@ const addressedReportClause = (items: string, tail: string) => String.raw`${repo
 const addressedReportVerification = new RegExp("^" + addressedReportClause(`(?<items>${addressedReportItems})`,
   `(?:(?<pending>${verificationListTail})|${completedVerificationListTail})`) + String.raw`\.?$`, "i");
 const rawReportVerification = addressedReportClause(addressedReportItems, `(?:${verificationListTail}|${completedVerificationListTail})`);
-const reportVerificationTails = rawReportVerification + String.raw`(?:${reportVerificationConnector}${rawReportVerification})*`;
+const reportCheckOrNote = String.raw`(?:${rawReportVerification}|${independentReportNote})`;
+const reportVerificationTails = reportCheckOrNote + String.raw`(?:${reportVerificationConnector}${reportCheckOrNote})*`;
 const reportPunctuation = new RegExp(reportLiteral +
   String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|[.;](?=\s|$)|${reportVerificationRemainder}))|` +
-  String.raw`(?<ordinaryAnd>${reportCommaAnd})(?!${reportVerificationAddress} )|` +
+  String.raw`(?<ordinaryAnd>${reportCommaAnd})(?!${reportCheckOrNoteOpening})|` +
   String.raw`(?<boundary>[.!?;](?=\s|$)|${reportContrastBoundary})`, "gi");
 const reportFollowUpQualifier = new RegExp(String.raw`\b(?:${conditionalWords}|until|before|after)\b|` + nonFactualQualifier.source, "i");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
@@ -495,26 +501,28 @@ function prerequisiteBelongsToLastState(clause: string, precedingBoundary: strin
 
 function addressedVerificationTails(text: string, project: (tail: string) => string) {
   const parts = splitAssertions(text, reportVerificationJoin);
-  const firstCheck = parts.findIndex((part, index) => index > 0 && reportVerificationOpening.test(part.text));
-  if (firstCheck < 0) return;
+  const firstRelated = parts.findIndex(({ text }, index) => index > 0 &&
+    (reportVerificationOpening.test(text) || reportNote.test(text)));
+  if (firstRelated < 0) return;
   const rawPart = (part: typeof parts[number]) => part.precedingBoundary + part.text;
-  const assertion = parts.slice(0, firstCheck).map(rawPart).join("");
-  const checks = parts.slice(firstCheck);
+  const ordinary = parts.slice(0, firstRelated).map(rawPart);
   const uncertain: AssertionTarget[] = [];
   let resolved = false;
-  for (const [index, { text: check, precedingBoundary }] of checks.entries()) {
-    const verification = addressedReportVerification.exec(project(check))?.groups;
+  for (const part of parts.slice(firstRelated)) {
+    const clause = project(part.text);
+    if (reportNote.test(clause)) continue;
+    const verification = addressedReportVerification.exec(clause)?.groups;
     if (!verification) {
-      if (!resolved || !reportRemainderBoundary.test(precedingBoundary)) return;
-      const remainder = checks.slice(index).map(rawPart).join("");
-      return { text: assertion + remainder, uncertain };
+      if (!reportRemainderBoundary.test(part.precedingBoundary)) return;
+      ordinary.push(rawPart(part));
+      continue;
     }
     const targets = assertionTargets(verification.items);
     if (!targets.length && !verification.items.toLowerCase().includes(foreignForgeItem.toLowerCase())) continue;
     resolved = true;
     if (verification.pending) uncertain.push(...targets);
   }
-  if (resolved) return { text: assertion, uncertain };
+  if (resolved) return { text: ordinary.join(""), uncertain };
 }
 
 function stateClauses(sentence: string) {

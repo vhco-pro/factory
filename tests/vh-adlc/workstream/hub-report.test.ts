@@ -1828,12 +1828,54 @@ test.each([
     ", but independent verification of PR #44 is complete, and the owner updated the release notes", [44, 45, 46]],
   ["a pending contrast followed by a shared condition remains provisional",
     ", but independent verification of PR #44 is pending, and only if the release is approved", []],
+  ["an ordinary note between completed and pending verification leaves the pending check in scope",
+    ", but independent verification of PR #45 is complete, and the owner updated the release notes, and independent verification of PR #44 is pending", [45, 46]],
+  ["an ordinary leading note leaves the later pending check in scope",
+    ", but the owner updated the release notes, and independent verification of PR #44 is pending", [45, 46]],
+  ["an ordinary unpunctuated note after a pending check leaves that check in scope",
+    ", but independent verification of PR #44 is pending and the owner updated the release notes", [45, 46]],
+  ["ordinary notes surrounding a pending check do not broaden its target",
+    ", while the owner updated the release notes and independent verification of PR #44 is pending and the owner published the handoff notes", [45, 46]],
+  ["a later shared condition remains visible after an independent ordinary note",
+    ", but independent verification of PR #44 is pending and the owner updated the release notes, and only if the release is approved", []],
+  ["an ordinary note leaves local, foreign and issue check targets distinct",
+    `, but the owner updated the release notes, and independent verification of ${verificationOtherRepo} is pending, and independent verification of issue #44 is pending, and independent verification of PR #45 is pending`, [44, 46]],
 ])("Markdown verification scope aggregates multiple pending tails for %s", (_name, tail, confirmed) => {
   assertVerificationTailScope(tail, confirmed);
 });
 
 test("Markdown verification scope aggregates multiple pending tails for a comma-and within the grouped assertion", () => {
   assertVerificationTailScope(", and independent verification of PR #45 is pending", [44, 46], ", and ");
+});
+
+test("Markdown verification scope keeps independent facts and undated corrections beside ordinary notes", () => {
+  const subject = groupedVerificationLink(44, "prior");
+  const sibling = groupedVerificationLink(46, "separate");
+  const noteThenPending = ", but the owner updated the release notes, and independent verification of PR #44 is pending";
+  const activity = `${subject} is open${noteThenPending}, and ${sibling} is closed.`;
+  const withReports = (...rows: string[]) => markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    ["## Reports", ...rows, "", "## Owner decisions"].join("\n"));
+  const state = prepareLinkedAssertion(markdown.replace("working | wait", `${activity} | wait`));
+  const delivery = prepareLinkedAssertion(withReports(
+    `- 2026-11-25: The owner merged ${subject}${noteThenPending}, and the owner merged ${sibling}.`,
+  ));
+  const correction = prepareLinkedAssertion(withReports(
+    `- 2026-11-25: The owner merged ${subject} and ${sibling}.`,
+    `- 2026-11-28: Correction: ${subject} and ${sibling} were never merged${noteThenPending}.`,
+  ));
+  for (const result of [state.plain, state.observed]) {
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: "unknown" });
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 46, state: "closed" });
+    expect(result.sessions[0].activity).toBe(activity);
+  }
+  for (const result of [delivery.plain, delivery.observed]) {
+    expect(result.deliveries.map(({ id, source }: { id: string; source?: string }) => [id, source]))
+      .toEqual([["pr-46", groupedVerificationSource(46, "separate")]]);
+  }
+  for (const result of [correction.plain, correction.observed]) {
+    expect(result.deliveries.map(({ id, source }: { id: string; source?: string }) => [id, source]))
+      .toEqual([["pr-44", groupedVerificationSource(44, "prior")]]);
+  }
 });
 
 function assertVerificationTailScope(tail: string, confirmed: number[], connector = " and ") {
