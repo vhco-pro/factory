@@ -400,10 +400,10 @@ function hasPendingStatePrerequisite(clause: string) {
 }
 
 function prerequisiteBelongsToLastState(clause: string, precedingBoundary: string) {
-  const state = statePredicateAtStart.exec(clause);
+  const state = statePredicateAtStart.exec(clause) ?? draftState.exec(clause);
   if (!state) return false;
   if (precedingBoundary.startsWith(",")) return true;
-  const subjects = assertionTargets(state[1]);
+  const subjects = assertionTargets(state[0]);
   const named = assertionTargets(clause.slice(state[0].length));
   return named.length > 0 && named.every(({ number, kind }) => includesTarget(subjects, number, kind));
 }

@@ -1128,9 +1128,12 @@ test.each([
   ["the reported comma-and case", "PR #41 is open, and PR #43 stays closed if the owner approves #43.", "open"],
   ["a trailing condition on the named last item", "PR #41 is open and PR #43 stays closed if the owner approves PR #43.", "open"],
   ["two full clauses with a comma", "PR #41 is open, and PR #43 stays closed if the owner approves.", "open"],
+  ["a separate draft with a prerequisite", "PR #41 is open, and draft PR #43 after owner approval.", "open"],
+  ["a draft prerequisite that names its item", "PR #41 is open and draft PR #43 after the owner approves #43.", "open"],
   ["a semicolon boundary", "PR #41 is open; PR #43 stays closed if the owner approves #43.", "open"],
   ["an ambiguous trailing condition", "PR #41 is open and PR #43 stays closed if the owner approves.", "unknown"],
   ["an explicitly shared condition", "PR #41 is open, and PR #43 stays closed, both only if the owner approves #43.", "unknown"],
+  ["an explicitly shared draft condition", "PR #41 is open, and draft PR #43, both only if the owner approves #43.", "unknown"],
   ["a shared leading condition", "If the owner approves #43, PR #41 is open, and PR #43 stays closed.", "unknown"],
 ])("Markdown State scopes separate and shared prerequisites for %s", (_name, text, firstState) => {
   const body = markdown.replace("working | wait", text + " | Inspect PR #41 and PR #43");
