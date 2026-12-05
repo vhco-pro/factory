@@ -421,9 +421,20 @@ const invertedQuestion = String.raw`(?:(?:when|why|how|where) )?${questionVerb}`
   String.raw`(?:${namedQuestionSubject} +\S|${questionActor} +${questionPredicateWithItem})`;
 const ellipticalItemQuestion = String.raw`(?:what|how) about ${questionItems}${questionItemEnd}`;
 const subjectItemQuestion = String.raw`(?:who|what) ${questionPredicateWithItem}`;
-const questionVerificationRequest = new RegExp(String.raw`^${questionVerb}${questionActor} +` +
-  String.raw`(?:(?:please|independently) +)*(?:check|confirm|validate|verify) +(?:(?:if|that|whether) +)?` +
-  String.raw`(?<items>${questionItems})${questionItemEnd}`, "i");
+const verificationRequest = new RegExp(String.raw`^${questionVerb}${questionActor} +` +
+  String.raw`(?:(?:please|independently) +)*(?:(?:check|confirm|validate|verify) +(?:(?:if|that|whether) +)?|` +
+  String.raw`(?:know|tell) +(?:if|that|whether) +)`, "i");
+const questionModifiers = String.raw`(?:(?:actually|all|already|been|both|currently|ever|never|not|now|really|still|yet) +)*`;
+const questionEnd = String.raw`(?: +(?:already|now|still|yet))?(?=$|\?)`;
+const statusQuestionPredicate = String.raw`${questionModifiers}(?<predicate>open|closed|draft|merged|delivered)${questionEnd}`;
+const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionItems}) +` +
+  String.raw`(?:(?:has|have|had|is|are|was|were|stays?|remains?) +)?${statusQuestionPredicate}`, "i");
+const invertedStatusQuestion = new RegExp(String.raw`^(?:has|have|had|is|are|was|were) +` +
+  String.raw`(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
+const questionedCompletion = String.raw`${questionModifiers}(?<predicate>merg(?:e|ed)|deliver(?:ed)?) +` +
+  String.raw`(?<items>${questionItems})${questionEnd}`;
+const addressedCompletionQuestion = new RegExp(String.raw`^(?:${questionActor} +)?${questionedCompletion}`, "i");
+const invertedCompletionQuestion = new RegExp(String.raw`^(?:did|do|does) +${questionActor} +${questionedCompletion}`, "i");
 const reportQuestion = String.raw`(?:${invertedQuestion}|${invertedVerificationQuestion}(?=$|\?)|` +
   String.raw`${ellipticalItemQuestion}|${subjectItemQuestion})`;
 const reportQuestionOpening = new RegExp("^" + reportQuestion, "i");
@@ -642,15 +653,16 @@ function assertionReference(repository: string | undefined, href: string) {
     ? foreignForgeItem : "[unverified link]";
 }
 
-type AssertionTarget = { number: string; kind?: ForgeReference["kind"] };
+type AssertionTarget = { number: string; kind?: ForgeReference["kind"]; predicate?: string };
 
 function assertionTargets(text: string): AssertionTarget[] {
   return [...text.matchAll(new RegExp(itemIdentifier, "gi"))].map(([, prefix, number]) => ({ number,
     ...(prefix ? { kind: /^issue$/i.test(prefix) ? "issue" : "pull-request" } : {}) }));
 }
 
-function includesTarget(targets: AssertionTarget[], number: string, kind?: ForgeReference["kind"]) {
-  return targets.some((target) => target.number === number && (!target.kind || !kind || target.kind === kind));
+function includesTarget(targets: AssertionTarget[], number: string, kind?: ForgeReference["kind"], predicate?: string) {
+  return targets.some((target) => target.number === number && (!target.kind || !kind || target.kind === kind) &&
+    (!target.predicate || !predicate || target.predicate === predicate));
 }
 
 function withoutNotes(markdown: string) {
@@ -666,10 +678,18 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
 function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks) {
   const [{ text }, ...questions] = splitAssertions(markdown, reportQuestionJoin);
   if (!questions.length || reportQuestionOpening.test(completionText(text, links))) return;
-  // An addressed request to verify a claim qualifies its item. Other questions leave the preceding facts intact.
-  const uncertain = questions.flatMap((question) => {
-    const items = questionVerificationRequest.exec(question.text)?.groups?.items;
-    return items ? assertionTargets(projectedReportVerification(items, repository, links)) : [];
+  // Match a question to the state or outcome it challenges, even when another fact mentions the same item.
+  const uncertain = questions.flatMap(({ text: question }) => {
+    const request = verificationRequest.exec(question);
+    const proposition = request ? question.slice(request[0].length) : question;
+    const claim = (request
+      ? addressedStatusQuestion.exec(proposition) ?? addressedCompletionQuestion.exec(proposition)
+      : invertedStatusQuestion.exec(proposition) ?? invertedCompletionQuestion.exec(proposition))?.groups;
+    if (!claim) return [];
+    const verb = claim.predicate.toLowerCase();
+    const predicate = verb === "merge" ? "merged" : verb === "deliver" ? "delivered" : verb;
+    return assertionTargets(projectedReportVerification(claim.items, repository, links))
+      .map((target) => ({ ...target, predicate }));
   });
   return { text, uncertain };
 }
@@ -1010,7 +1030,7 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
         const subjects = denial ? denial[1] ?? denial[4] : retraction?.[1] ?? retraction?.[2];
         const targets = subjects ? [...subjects.matchAll(/#(\d+)/g)].map((match) => match[1]) : references;
         if (!targets.length && followUp) targets.push(...previous);
-        const confirmed = targets.filter((number) => !includesTarget(uncertain, number, "pull-request"));
+        const confirmed = targets.filter((number) => !includesTarget(uncertain, number, "pull-request", event));
         if (!confirmed.length) continue;
         const correctedDay = datedCorrection.exec(clause)?.[1];
         const localTargets: string[] = [];
@@ -1047,7 +1067,7 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
       const targets = list ? grouped.map((match) => match[1]) : claims.map(({ number }) => number);
       const verified: string[] = [];
       for (const { number, event } of claims) {
-        if (includesTarget(uncertain, number, "pull-request")) continue;
+        if (includesTarget(uncertain, number, "pull-request", event)) continue;
         const source = evidence(number, targets);
         if (!source) continue;
         events.set(JSON.stringify([number, event, source]), { number, event, source, sequence });
@@ -1298,7 +1318,7 @@ function observedReferences(repository: string, lines: string[], activities: str
     if (!stated) {
       const id = draftId?.[1];
       const number = Number(id);
-      if (id && Number.isSafeInteger(number) && !includesTarget(unconfirmed, id, "pull-request")) {
+      if (id && Number.isSafeInteger(number) && !includesTarget(unconfirmed, id, "pull-request", "draft")) {
         recordState({ number, kind: "pull-request", state: "draft" });
       }
       continue;
@@ -1311,7 +1331,7 @@ function observedReferences(repository: string, lines: string[], activities: str
       const number = Number(id);
       if (!Number.isSafeInteger(number)) continue;
       const kind = namedKind ?? references.get(number)?.kind ?? groupKind;
-      if (includesTarget(unconfirmed, id, kind)) continue;
+      if (includesTarget(unconfirmed, id, kind, state)) continue;
       if (kind === "issue" && (state === "open" || state === "closed")) recordState({ number, kind, state });
       if (kind === "pull-request" && (state === "open" || state === "closed" || state === "merged" || state === "draft")) {
         recordState({ number, kind, state });

@@ -2077,6 +2077,18 @@ test.each([
   ["confirmation about a different PR", (predicate: string) => askForConfirmation("PR #45", predicate), true],
   ["confirmation about the same number in another repository",
     (predicate: string) => askForConfirmation(verificationOtherRepo, predicate), true],
+  ["confirmation of reviewer assignment is a separate fact",
+    () => askForConfirmation("PR #44", "has a reviewer"), true],
+  ["confirmation of a different lifecycle relation is separate",
+    (predicate: string) => askForConfirmation("PR #44", predicate === "is open" ? "is draft" : "was delivered"), true],
+  ["an epistemic or direct question repeats the same assertion",
+    (predicate: string) => predicate === "was merged" ? "but was PR #44 actually merged?" :
+      `but do we know whether PR #44 ${predicate}?`, false],
+  ["active and passive questions address the same outcome", (predicate: string) => {
+    if (predicate === "is open") return "but is PR #44 still open?";
+    if (predicate === "was merged") return "but did the owner actually merge PR #44?";
+    return "but can you tell whether the owner never merged PR #44?";
+  }, false],
 ] satisfies [string, (predicate: string) => string, boolean][])(
   "Markdown distinguishes an independent item question from confirmation of the same claim for %s", (_name, question, factual) => {
     const activity = `PR #44 is open, ${question("is open")}`;
