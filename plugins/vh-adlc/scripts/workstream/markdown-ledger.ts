@@ -246,7 +246,7 @@ const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last
 const reviewRole = String.raw`(?:owner|orchestrator|maintainer|reviewer)`;
 const verifyingRole = String.raw`(?:(?:the )?${reviewRole}(?:[’']s)? )?`;
 const verificationTopic = String.raw`(?:approval|confirmation|review|verification|validation)`;
-const verificationSubject = String.raw`${verifyingRole}(?:independent )?${verificationTopic}`;
+const verificationSubject = String.raw`${verifyingRole}(?:(?:further|additional) )?(?:independent )?${verificationTopic}`;
 const provisionalQualifier = String.raw`(?:(?:pending|awaiting|subject to) ${verificationSubject}|` +
   String.raw`reported,?(?: but)? not (?:yet )?(?:independently )?(?:checked|confirmed|verified|validated))`;
 const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|` +
@@ -307,7 +307,7 @@ const evidenceLinkList = String.raw`${evidenceLink}(?:${listSeparator}${evidence
 const noteEvidenceBoundary = new RegExp(String.raw`${evidenceLinkList}|${parenthetical}|(?<boundary>[,;]|\.(?=\s|$)|[\u2013\u2014]| - )`, "gi");
 const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, "i");
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
-const linkListSeparator = String.raw`(?:${listSeparator}| as well as )`;
+const linkListSeparator = String.raw`(?:${listSeparator}|,? (?:as well as|along with|together with) )`;
 const linkItemQuantity = String.raw`(?:(?:all|both) )?`;
 const namedLinkSubject = String.raw`${linkItemQuantity}${itemIdentifier}`;
 const linkItemList = String.raw`${namedLinkSubject}(?:${linkListSeparator}${itemIdentifier})*`;
@@ -320,9 +320,14 @@ const verificationCopula = String.raw`(?:is|are|remains?)`;
 const verificationStatus = String.raw`${verificationTime}(?:pending|outstanding|awaited)\b`;
 const pendingVerificationPredicate = String.raw`(?:${verificationCopula} )?${verificationStatus}`;
 const pendingVerification = String.raw`${verificationSubject} ${pendingVerificationPredicate}`;
-const unfinishedLinkVerification = String.raw`(?:(?:(?:(?:not (?:yet )?|never )been |yet to be )(?:independently )?|` +
-  String.raw`not (?:yet )?independently )(?:checked|verified|confirmed|validated)|` +
-  String.raw`(?:missing|lacks?) independent ${verificationTopic}|(?:awaits?|needs|requires|still (?:need|require)) ${verificationSubject})`;
+const linkVerificationRequirement = String.raw`(?:awaits?|needs?|requires?)`;
+const verificationRequirementAtStart = new RegExp("^" + linkVerificationRequirement + String.raw`\b`, "i");
+const verificationParticiple = String.raw`(?:checked|verified|confirmed|validated)`;
+const verificationResult = String.raw`(?:independently )?${verificationParticiple}`;
+const unfinishedVerificationHelper = String.raw`(?:not (?:yet )?|never |(?:has|have|had)n['’]t (?:yet )?)`;
+const unfinishedLinkVerification = String.raw`(?:${unfinishedVerificationHelper}(?:been ${verificationResult}|received ${verificationSubject})|` +
+  String.raw`yet to (?:be ${verificationResult}|receive ${verificationSubject})|not (?:yet )?independently ${verificationParticiple}|` +
+  String.raw`(?:missing|lacks?) independent ${verificationTopic}|${linkVerificationRequirement} ${verificationSubject})`;
 const linkedUncertaintyWords = String.raw`(?:${uncertainty}|${pendingVerification}|${unfinishedLinkVerification})`;
 const verificationAddress = String.raw`${verificationSubject} ${linkTargetConnector}`;
 const verificationListTail = String.raw`(?: ${pendingVerificationPredicate}|, ${verificationCopula} ${verificationStatus})`;
@@ -334,7 +339,7 @@ const linkUncertaintyPredicate = new RegExp(
   String.raw`^(?:is|are|was|were|remains?|has|have|had) ${verificationTime}(?=(?<qualifier>${linkedUncertaintyWords})\b)`, "i");
 const sharedLinkSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemList}$`, "i");
 const namedLinkOpening = String.raw`(?:(?:and|but) )?${namedLinkSubject}`;
-const namedLinkPredicate = String.raw`${verificationTime}(?:is|are|was|were|has|have|had|can|could|will|would|must|may|might|should|needs?|requires?|stays?|remains?|awaits?)\b`;
+const namedLinkPredicate = String.raw`${verificationTime}(?:is|are|was|were|has|have|had|can|could|will|would|must|may|might|should|${linkVerificationRequirement}|stays?|remains?)\b`;
 const addressedLinkBoundary = String.raw`(?:${annotationSeparator}\s*(?:(?:and|but) )?| +(?:and|but) +)`;
 // Keep a list of verification targets together when the pending predicate follows it.
 const linkSubjectBoundary = new RegExp(parenthetical + "|" + pendingVerificationForItems +
@@ -347,7 +352,7 @@ const linkedRehearsalQualifier = new RegExp(rehearsalQualifier.source, "gi");
 const negatedLinkQualifier = new RegExp(
   String.raw`\b(?:not|no|never|(?:did|do|does|is|was|were|has|have|had)n[’']t)(?: (?:just|only|longer|any longer))?` +
   String.raw`(?: (?:currently|presently|now|still|yet|already))?(?: (?:a|an|the))? *$`, "i");
-const historicalAwait = /\b(?:did(?: (?:once|previously|earlier))?|used to) *$/i;
+const historicalVerificationRequirement = /\b(?:did(?: (?:once|previously|earlier))?|used to) *$/i;
 const pastAwaiting = /\b(?:was|were|had been|used to be)(?: (?:still|previously|earlier|once))? *$/i;
 const completedApproval = new RegExp(String.raw`(?:\b(?:but|and|then) |[,;]\s*)(?:the )?${reviewRole} ` +
   String.raw`(?:(?:has|have|had) )?(?:(?:now|already|since) )?(?:approved|confirmed|verified|validated|signed off)` +
@@ -629,7 +634,7 @@ function completedChecksInLabel(clause: string) {
 
 function linkQualifierIsInactive(text: string, qualifier: string, start: number) {
   const prefix = text.slice(0, start);
-  if (negatedLinkQualifier.test(prefix) || /^awaits?\b/i.test(qualifier) && historicalAwait.test(prefix)) return true;
+  if (negatedLinkQualifier.test(prefix) || verificationRequirementAtStart.test(qualifier) && historicalVerificationRequirement.test(prefix)) return true;
   return /^awaiting\b/i.test(qualifier) && pastAwaiting.test(prefix) &&
     completedApproval.test(text.slice(start + qualifier.length));
 }
