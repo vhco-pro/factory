@@ -1377,8 +1377,9 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-107 returned met at `0762158f`.
       Evidence: R-106 returned met at `67085f95`.
       Evidence: R-105 returned met at `a71dbcbb`.
-- [ ] AC-08: Restart preserves the report and receipts while requiring a fresh grant and report for live links. A new store starts empty, rejects prior-store submissions and can rebuild from a newly prepared owner-approved report. Each installed payload can reopen its own compatible store with its receipts intact.
+- [x] AC-08: Restart preserves the report and receipts while requiring a fresh grant and report for live links. A new store starts empty, rejects prior-store submissions and can rebuild from a newly prepared owner-approved report. Each installed payload can reopen its own compatible store with its receipts intact.
       Evidence: R-128 returned met at `dcd73d4b`.
+      Evidence: The exact candidate passed 852 package tests and both installed Chromium and Firefox restart journeys. The independent rehearsal selected the candidate and an installed predecessor, reopened each report and receipt and rebuilt an empty store from a fresh confirmed report. The local `c22f8163` rollback separately preserved both receipts, rejected a prior-store write and retired saved links on restart.
       Evidence: R-127 returned not verified at `c22f8163`.
       Evidence: R-126 returned not verified at `13bb0f73`.
       Evidence: R-125 returned not verified at `50ba59f2`.
