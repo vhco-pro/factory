@@ -6,19 +6,20 @@ import { archivedActivity, forgeReferences, ReportFieldError, validateHubReport,
 
 export type MarkdownLedger = { body: string; title: string; updatedAt: string };
 
-const inlineLink = /!?\[([^\]]+)\]\(([^\s)]+)\)/g;
+function replaceMarkdownLinks(value: string, render: (label: string, href: string) => string,
+    outside = (text: string) => text) {
+  const parts: string[] = [];
+  let tail = 0;
+  for (const { index, end, label, href } of markdownLinks(value)) {
+    parts.push(outside(value.slice(tail, index)), render(label, href));
+    tail = end;
+  }
+  parts.push(outside(value.slice(tail)));
+  return parts.join("");
+}
 
 function plain(value: string, limit = 500, repository?: string) {
-  let source = value;
-  if (!repository && value.includes("](")) {
-    let tail = 0;
-    const parts: string[] = [];
-    for (const { index, end, label } of markdownLinks(value)) {
-      parts.push(value.slice(tail, index), label);
-      tail = end;
-    }
-    source = parts.join("") + value.slice(tail);
-  }
+  const source = repository ? value : replaceMarkdownLinks(value, (label) => label);
   const text = source
     .replace(/\\([|*_])/g, "$1")
     .replace(/\*\*|(\x60[0-9a-f]{7,40}\x60)|\x60/gi, (_markup, revision) => repository && revision ? revision : "")
@@ -84,11 +85,11 @@ function workItems(lines: string[], repository?: string) {
     const activity = plain(rawActivity, 500, repository) || "State not recorded";
     const phase = sessionState(plain(rawActivity));
     const featureText = repository
-      ? row[feature].replace(inlineLink, (_full, label, href) => repositoryLink(repository, href) ? label : "")
+      ? replaceMarkdownLinks(row[feature], (label, href) => repositoryLink(repository, href) ? label : "")
       : row[feature];
     const issues = new Set([...featureText.matchAll(/(?:#|\/issues\/)(\d+)/g)].map((match) => match[1]));
     if (repository) {
-      for (const [, , href] of row[feature].matchAll(inlineLink)) {
+      for (const { href } of markdownLinks(row[feature])) {
         const reference = referenceAt(repository, href);
         if (reference) issues.add(String(reference.number));
       }
@@ -179,7 +180,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
     const channel = channels.length === 1 &&
       replyChoices.every(({ replyChannel }) => replyChannel === channels[0])
       ? channels[0] : null;
-    const href = /\[[^\]]+\]\((https:\/\/[^\s)]+)\)/.exec(detail)?.[1];
+    const href = [...markdownLinks(detail)].find(({ href }) => /^https:\/\//.test(href))?.href;
     const link = href ? URL.parse(href) : null;
     const issueNumbers = new Set([...title.matchAll(/#(\d+)/g)].map((match) => match[1]));
     const matches = items.filter((item) => [...item.issues].some((issue) => issueNumbers.has(issue)));
@@ -290,9 +291,12 @@ const groupedRetraction = new RegExp(
     String.raw`|(?:the )?(?:owner|orchestrator) (?:did not|never) (merge|deliver) (` + completionList + String.raw`))\b`, "i");
 const completionTiming = /\b(?:never|not) (?:been )?(?:merge(?:d)?|deliver(?:ed)?)\b.*?\b(?:until|before)\b/i;
 const stillOpen = /\b(?:still|remains) open\b/i;
-const reportLiteral = inlineLink.source + "|" + parenthetical;
-const noteToken = new RegExp(inlineLink.source + "|( *" + parenthetical + ")", "gi");
-const evidenceLink = String.raw`(?:(?:source|evidence|proof):? )?${inlineLink.source}`;
+// Shared link spans become parser-only tokens. Clause grammar never scans inside a URL.
+const assertionLink = String.raw`\uE000[lp]\d+\uE001`;
+const linkedPullSubject = String.raw`\uE000p\d+\uE001`;
+const reportLiteral = assertionLink + "|" + parenthetical;
+const noteToken = new RegExp(assertionLink + "|( *" + parenthetical + ")", "gi");
+const evidenceLink = String.raw`(?:(?:source|evidence|proof):? )?${assertionLink}`;
 const evidenceLinkList = String.raw`${evidenceLink}(?:${listSeparator}${evidenceLink})*`;
 const noteEvidenceBoundary = new RegExp(String.raw`${evidenceLinkList}|${parenthetical}|(?<boundary>[,;]|\.(?=\s|$)|[\u2013\u2014]| - )`, "gi");
 const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, "i");
@@ -302,8 +306,7 @@ const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`
 const noteSubjects = new RegExp(String.raw`^(?:for |on |about |regarding )?(${identifiedItem}(?:${listSeparator}${identifiedItem})*)`, "i");
 const reportPunctuation = new RegExp(reportLiteral + "|" +
   String.raw`(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
-const completionSubject = String.raw`(?:${completionIdentifier}|\[${completionIdentifier}\]\([^\s)]+\)|` +
-  String.raw`\[[^\]]+\]\(https://github\.com/[^/]+/[^/]+/pull/\d+[^\s)]*\))` + reportAnnotation;
+const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
 const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should|can) +`;
 const completionQuestion = String.raw`(?:${questionVerb}${completionSubjectList} ` +
@@ -315,15 +318,12 @@ const reportQuestionJoin = new RegExp(reportLiteral +
 const completionAssertion = String.raw`(?:${correctionPrefix})?` + completionSubjectList +
   String.raw` (?:(?:(?:was|were) )?(?:(?:only|just) )?(?:merged|delivered)|(?:` + deniedCompletion +
   ")(?:merged|delivered)|" + openPredicate + String.raw`)\b` +
-  String.raw`|(?:(?:the )?(?:owner|orchestrator) (?:then (?=merged ))?)?(?:merged|delivered) (?:` + completionSubject +
-  String.raw`|#\d+|\[#\d+\]\([^\s)]+\))`;
+  String.raw`|(?:(?:the )?(?:owner|orchestrator) (?:then (?=merged ))?)?(?:merged|delivered) ` + completionSubject;
 const nextCompletion = new RegExp(reportLiteral + String.raw`|(?<boundary>,\s*(?:and\s+)?|\s+and\s+)(?=` + completionAssertion + ")", "gi");
 const completedReportOpening = new RegExp(completedCheckOpening + "(?=" + completionAssertion + ")", "i");
-const linkOrQuote = new RegExp(inlineLink.source + "|(" + quotedNote.source + ")", "gu");
 const correctionOpening = new RegExp("^" + correctionPrefix, "i");
 const followsPreviousClaim = new RegExp(String.raw`^(?:Update:\s*|${correctionPrefix}|(?:it|this|that|the merge|the delivery)\b)`, "i");
 const namedFollowUp = new RegExp(String.raw`^(?:Update:\s*|${correctionPrefix})?the (merge|delivery)\b`, "i");
-const sourceClause = /^\s*\[(?:source|evidence)\]\(https:\/\/[^\s)]+\)\s*$/i;
 const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b`;
 const stateSubjectList = stateItem + String.raw`(?:(?:, and |, | and )` + stateItem + String.raw`)*`;
 const stateSubjectsOnly = new RegExp("^" + stateSubjectList + "$", "i");
@@ -359,11 +359,12 @@ function splitAssertions(text: string, separator: RegExp, keepBoundary = false) 
   return parts;
 }
 
-function conjoinedClauses(sentence: string, separator: RegExp, subjectsOnly: RegExp) {
+function conjoinedClauses(sentence: string, separator: RegExp, subjectsOnly: RegExp,
+    subjectText = (part: string) => plain(part, Infinity)) {
   const clauses: string[] = [];
   for (const fragment of splitAssertions(sentence, separator)) {
     const previous = clauses.at(-1);
-    if (previous !== undefined && subjectsOnly.test(plain(previous, Infinity))) {
+    if (previous !== undefined && subjectsOnly.test(subjectText(previous))) {
       clauses[clauses.length - 1] = previous + " and " + fragment;
     } else clauses.push(fragment);
   }
@@ -387,14 +388,38 @@ function stateClauses(sentence: string) {
   return clauses.filter(({ text }) => !text.endsWith("?") && !hasPendingStatePrerequisite(text) && !nonForgeState.test(text));
 }
 
-function assertionText(markdown: string) {
-  return markdown.replace(codeSpan, "[code]").replace(linkOrQuote, (token, _label, _href, quote) => quote ? "[quote]" : token);
+type AssertionLinks = ReadonlyMap<string, { label: string; href: string }>;
+const pullSubjectLabel = new RegExp("^" + completionIdentifier + "$", "i");
+
+function tokenizeAssertions(markdown: string) {
+  const links = new Map<string, { label: string; href: string }>();
+  const text = replaceMarkdownLinks(markdown, (label, href) => {
+    const kind = pullSubjectLabel.test(label) || pullRequestNumber(URL.parse(href)) ? "p" : "l";
+    const token = `\uE000${kind}${links.size}\uE001`;
+    links.set(token, { label, href });
+    return token;
+  }, (outside) => outside.replace(/[\uE000\uE001]/g, "\uFFFD"));
+  return { text: text.replace(codeSpan, "[code]").replace(quotedNote, "[quote]"), links };
 }
 
-function completionText(markdown: string) {
-  return plain(markdown.replace(inlineLink, (full, label, href) => {
+function* assertionLinksIn(text: string, links: AssertionLinks) {
+  for (const match of text.matchAll(new RegExp(assertionLink, "g"))) {
+    const link = links.get(match[0]);
+    if (link) yield { ...link, index: match.index };
+  }
+}
+
+function renderAssertionLinks(text: string, links: AssertionLinks, render: (label: string, href: string) => string) {
+  return text.replace(new RegExp(assertionLink, "g"), (token) => {
+    const link = links.get(token);
+    return link ? render(link.label, link.href) : token;
+  });
+}
+
+function completionText(markdown: string, links: AssertionLinks) {
+  return plain(renderAssertionLinks(markdown, links, (label, href) => {
     const number = pullRequestNumber(URL.parse(href));
-    return number && !/#\d+/.test(label) ? "PR #" + number : full;
+    return number && !/#\d+/.test(label) ? "PR #" + number : label;
   }), Infinity);
 }
 
@@ -418,7 +443,7 @@ function includesTarget(targets: AssertionTarget[], number: string, kind?: Forge
 }
 
 function withoutNotes(markdown: string) {
-  return markdown.replace(noteToken, (token, _label, _href, note) => note ? " " : token);
+  return markdown.replace(noteToken, (token, note) => note ? " " : token);
 }
 
 function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inherited: AssertionTarget[] = []) {
@@ -427,10 +452,11 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
   return unbound && !named.length ? undefined : [...inherited, ...uncertain, ...named];
 }
 
-function completionBeforeQuestion(markdown: string) {
+function completionBeforeQuestion(markdown: string, links: AssertionLinks) {
   const [assertion, question] = splitAssertions(markdown, reportQuestionJoin);
-  if (question === undefined || completionQuestionOpening.test(completionText(assertion))) return undefined;
-  const last = completionText(conjoinedClauses(assertion, nextCompletion, completionSubjectsOnly).at(-1)!);
+  if (question === undefined || completionQuestionOpening.test(completionText(assertion, links))) return undefined;
+  const subjectText = (part: string) => completionText(part, links);
+  const last = subjectText(conjoinedClauses(assertion, nextCompletion, completionSubjectsOnly, subjectText).at(-1)!);
   return [reportedMergeList, reportedMerge, reportedPassiveMergeList, reportedDeliveryList, reportedDelivery, reportedPassiveDeliveryList]
     .some((pattern) => pattern.test(last)) ? assertion : undefined;
 }
@@ -442,7 +468,7 @@ function noteEvidenceExclusions(note: string, offset: number, excluded: Set<numb
   const excludeNonEvidence = (end: number) => {
     const fragment = contents.slice(start, end);
     if ((!hasSubject || start !== 0) && independentEvidence.test(fragment)) return;
-    for (const link of fragment.matchAll(inlineLink)) excluded.add(offset + opening + start + link.index);
+    for (const link of fragment.matchAll(new RegExp(assertionLink, "g"))) excluded.add(offset + opening + start + link.index);
   };
   for (const token of contents.matchAll(noteEvidenceBoundary)) {
     if (!token.groups?.boundary) continue;
@@ -452,14 +478,15 @@ function noteEvidenceExclusions(note: string, offset: number, excluded: Set<numb
   excludeNonEvidence(contents.length);
 }
 
-function scopeUncertaintyNotes(markdown: string, repository?: string, previous: string[] = []) {
+function scopeUncertaintyNotes(markdown: string, repository?: string, previous: string[] = [], links?: AssertionLinks) {
   const uncertain: AssertionTarget[] = [];
   const excludedEvidence = new Set<number>();
   if (!markdown.includes("(")) return { text: markdown, uncertain, excludedEvidence };
-  const referenceText = (text: string) => plain(text.replace(inlineLink, (_full, _label, href) => assertionReference(repository, href)), Infinity);
+  const referenceText = (text: string) => plain(links ? renderAssertionLinks(text, links,
+    (_label, href) => assertionReference(repository, href)) : text, Infinity);
   const subjects = assertionTargets(referenceText(withoutNotes(markdown)));
   if (!subjects.length) subjects.push(...previous.map((number) => ({ number, kind: "pull-request" as const })));
-  const text = markdown.replace(noteToken, (token, _label, _href, note: string | undefined, offset: number) => {
+  const text = markdown.replace(noteToken, (token, note: string | undefined, offset: number) => {
     if (!note || !uncertaintyQualifier.test(note)) return token;
     const description = referenceText(note.trimStart().slice(1, -1));
     const named = noteSubjects.exec(description)?.[1];
@@ -478,7 +505,7 @@ type PullCorrection = PullCompletion & { correctedDay?: string };
 
 function recordedPullRequests(markdown: string, repository?: string): { claims: PullCompletion[]; retractions: PullCorrection[] } {
   if (repository) {
-    const assertions = assertionText(markdown);
+    const { text: assertions, links } = tokenizeAssertions(markdown);
     // Keep the original links with each assertion. Only clause boundaries outside
     // links, quotes and parentheses can start a different assertion.
     let start = 0;
@@ -486,13 +513,14 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     let canAttachSource = false;
     const clauses: { raw: string; inheritedUncertainty: AssertionTarget[] }[] = [];
     const addClause = (raw: string, boundary?: string) => {
-      const { text, uncertain } = scopeUncertaintyNotes(raw, repository);
-      const clause = completionText(text);
+      const { text, uncertain } = scopeUncertaintyNotes(raw, repository, [], links);
+      const clause = completionText(text, links);
+      const source = links.get(raw.trim());
       if (boundary === "?") {
-        const assertion = completionBeforeQuestion(raw);
+        const assertion = completionBeforeQuestion(raw, links);
         if (assertion !== undefined) clauses.push({ raw: assertion, inheritedUncertainty: [] });
         canAttachSource = false;
-      } else if (canAttachSource && sourceClause.test(raw)) {
+      } else if (canAttachSource && source && /^(?:source|evidence)$/i.test(source.label) && /^https:\/\//i.test(source.href)) {
         clauses[clauses.length - 1].raw += " (" + raw.trim() + ")";
       } else {
         const inherited = correctionContext && standaloneOpen.test(clause) ? correctionContext : undefined;
@@ -518,15 +546,15 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     let previous: string[] = [];
     let previousEvent: string | undefined;
     const completions = clauses.flatMap(({ raw, inheritedUncertainty }) => {
-      const clause = completionText(scopeUncertaintyNotes(raw, repository).text);
+      const clause = completionText(scopeUncertaintyNotes(raw, repository, [], links).text, links);
       if (conditionalOpening.test(clause) || uncertaintyOpening.test(clause)) return [];
       if (/^(?:after|before)\b/i.test(clause) && !completedReportOpening.test(clause)) return [];
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
-      const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly);
+      const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly, (part) => completionText(part, links));
       let continuation: AssertionTarget[] | undefined;
       return parts.map((part, index) => {
-        const current = scopeUncertaintyNotes(part, repository);
-        const currentClause = completionText(current.text);
+        const current = scopeUncertaintyNotes(part, repository, [], links);
+        const currentClause = completionText(current.text, links);
         if (correctionOpening.test(currentClause)) {
           const inherited = index === 0 ? inheritedUncertainty : [];
           continuation = correctionUncertainty(currentClause, current.uncertain, inherited);
@@ -541,11 +569,11 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
       });
     });
     for (const [sequence, { part, inheritedUncertainty }] of completions.entries()) {
-      const scoped = scopeUncertaintyNotes(part, repository, previous);
+      const scoped = scopeUncertaintyNotes(part, repository, previous, links);
       const uncertain = [...scoped.uncertain, ...inheritedUncertainty];
-      const clause = completionText(scoped.text);
+      const clause = completionText(scoped.text, links);
       const evidence = (number: string, targets: string[], establishingContext = false, selectorOnly = false) =>
-        pullEvidence(part, repository, number, targets, establishingContext, scoped.excludedEvidence, selectorOnly);
+        pullEvidence(part, links, repository, number, targets, establishingContext, scoped.excludedEvidence, selectorOnly);
       const activeMerge = reportedMergeList.exec(clause);
       // Only a separate, temporal verification can leave the preceding merge unconditional.
       const verification = activeMerge && independentVerification.exec(clause.slice(activeMerge[0].length))?.groups;
@@ -628,7 +656,7 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
         previousEvent = undefined;
       } else {
         const subjects = new Set(references);
-        for (const { index, 2: href } of part.matchAll(inlineLink)) {
+        for (const { index, href } of assertionLinksIn(part, links)) {
           if (scoped.excludedEvidence.has(index)) continue;
           const number = pullRequestNumber(URL.parse(href));
           if (number) subjects.add(number);
@@ -656,12 +684,12 @@ function pullRequestNumber(url: URL | null) {
   return url?.hostname === "github.com" ? /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/.exec(url.pathname)?.[1] : undefined;
 }
 
-function pullEvidence(markdown: string, repository: string, number: string, targets: string[], establishingContext: boolean,
+function pullEvidence(markdown: string, links: AssertionLinks, repository: string, number: string, targets: string[], establishingContext: boolean,
   excludedEvidence: ReadonlySet<number>, selectorOnly = false) {
   const canonical = `${repository}/pull/${number}`;
   const pr = new URL(canonical);
   let source: string | undefined;
-  for (const { index, 1: label, 2: href } of markdown.matchAll(inlineLink)) {
+  for (const { index, label, href } of assertionLinksIn(markdown, links)) {
     if (excludedEvidence.has(index)) continue;
     if (!establishingContext && comparisonLink.test(markdown.slice(0, index))) continue;
     const url = URL.parse(href);
@@ -815,7 +843,8 @@ function observedReferences(repository: string, lines: string[], activities: str
   }
   const fields = lines.filter((line) => /^\s*\|.*\|\s*$/.test(line)).slice(2).flatMap(cells);
   for (const field of fields) {
-    for (const [, , href] of assertionText(field).matchAll(inlineLink)) {
+    const { text, links } = tokenizeAssertions(field);
+    for (const { href } of assertionLinksIn(text, links)) {
       const reference = referenceAt(repository, href);
       if (!reference) continue;
       const { number, kind } = reference;
@@ -827,15 +856,16 @@ function observedReferences(repository: string, lines: string[], activities: str
     }
   }
   for (const field of fields) {
-    const detail = plain(field.replace(inlineLink, ""), Infinity);
+    const detail = plain(replaceMarkdownLinks(field, () => ""), Infinity);
     for (const [, label, id] of detail.matchAll(/\b(PR|pull request|issue) #([1-9]\d*)\b/gi)) {
       const number = Number(id);
       if (Number.isSafeInteger(number)) recordKind(number, label.toLowerCase() === "issue" ? "issue" : "pull-request");
     }
   }
-  const stateAssertions = activities.map((activity) => plain(assertionText(activity).replace(inlineLink, (_full, _label, href) =>
-    assertionReference(repository, href)), Infinity)).flatMap((activity) => splitAssertions(activity, stateSentenceBoundary, true))
-    .flatMap(stateClauses);
+  const stateAssertions = activities.map((activity) => {
+    const { text, links } = tokenizeAssertions(activity);
+    return plain(renderAssertionLinks(text, links, (_label, href) => assertionReference(repository, href)), Infinity);
+  }).flatMap((activity) => splitAssertions(activity, stateSentenceBoundary, true)).flatMap(stateClauses);
   for (const { text: assertion, uncertain } of stateAssertions) {
     const draftId = /^draft (?:PR|pull request) #([1-9]\d*)\b/i.exec(assertion);
     if (draftId) {
