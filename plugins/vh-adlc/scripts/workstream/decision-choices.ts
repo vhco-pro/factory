@@ -1,3 +1,5 @@
+import { markdownLinks } from "./forge";
+
 type Choice = { label: string; detail: string; recommended?: boolean; authorization?: string; reply?: string; replyChannel?: string };
 type DecisionChoices = { context: string; choices: Choice[]; replyProblem?: "malformed" | "ambiguous"; recommendation?: string };
 
@@ -46,7 +48,6 @@ const recommendationMark = /(?:\*\*)?\bRecommendation(?:\*\*)?:(?:\*\*)?/gi;
 const metadataHeading = /(?:^|\n[ \t]*|(?<=[.!?;]) +)(?:\*\*)?(?:Authorization|Recommendation|Target|Revision)(?:\*\*)?:/gi;
 const replyPunctuation = new RegExp([
   literalSpan.source,
-  /!?\[[^\]\r\n]+\]\((?:<[^>\r\n]+>|[^\s)]+)(?:[ \t]+"[^"\r\n]*")?\)/.source,
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s<>()"]*[^\s<>().!?;,:"]/.source,
   /\b(?:\d{4}-\d{2}-\d{2}T)?\d+(?::\d+)+(?:am|pm)?\b/.source,
   /(?<mark>:|[.!?;](?=[ \t]|$))/.source,
@@ -93,7 +94,13 @@ function malformedDestination(tail: string) {
   const operand = destinationOperand.exec(tail);
   const remainder = operand ? tail.slice(operand[0].length).trimStart().replace(/^\*\*[ \t]*/, "") : tail;
   // A colon in a later sentence belongs to prose, even on the same line.
-  const firstMark = [...remainder.matchAll(replyPunctuation)].find((match) => match.groups?.mark)?.groups?.mark;
+  const links = [...markdownLinks(remainder)];
+  let firstMark: string | undefined;
+  for (const match of remainder.matchAll(replyPunctuation)) {
+    if (!match.groups?.mark || links.some(({ index, end }) => match.index >= index && match.index < end)) continue;
+    firstMark = match.groups.mark;
+    break;
+  }
   const reserved = firstMark === ":" || /^["“\x60]/.test(remainder);
   if (!operand) {
     return { reserved };

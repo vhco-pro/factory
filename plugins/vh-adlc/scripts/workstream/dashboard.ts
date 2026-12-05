@@ -1,6 +1,6 @@
 import type { HubStore } from "./hub-store";
 import type { HubReport } from "./ledger";
-import { referenceAt, referenceUrl, repositoryLink } from "./forge";
+import { markdownLinks, referenceAt, referenceUrl, repositoryLink } from "./forge";
 import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
 import type { DashboardView } from "./reader";
 
@@ -431,7 +431,6 @@ type PrivateView = ReturnType<HubStore["view"]>;
 type BrowserState = PrivateView["state"] | "unavailable";
 type BrowserConfig = { scope: string; repository?: string };
 const forgeMention = new RegExp([
-  String.raw`\[(?<label>[^\[\]]+)\]\((?<href>[^\s)]+)\)`,
   String.raw`(?<url>https?://[^\s<>"'\x60]+)`,
   String.raw`(?<![\w./-])(?<qualifiedRepository>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?<qualifiedNumber>[1-9]\d*)\b`,
   String.raw`(?<![\w/#-])(?:(?<kind>PR|pull request|issue)(?:\s+#?\s*|\s*#\s*)|#)(?<number>[1-9]\d*)\b`,
@@ -478,14 +477,18 @@ function privateDashboard(config: BrowserConfig) {
 
   function forgeText(value: string, context?: "revision" | "target") {
     const repository = referenceRepository;
+    const matches = [
+      ...[...markdownLinks(value)].map(({ index, end, label, href }) =>
+        ({ index, full: value.slice(index, end), groups: { label, href } as Record<string, string> })),
+      ...[...value.matchAll(forgeMention)].map((match) => ({ index: match.index, full: match[0], groups: match.groups! })),
+    ].sort((left, right) => left.index - right.index);
     let markup = "";
     let start = 0;
-    for (const match of value.matchAll(forgeMention)) {
-      const { index } = match;
-      const [full] = match;
+    for (const { index, full, groups } of matches) {
+      if (index < start) continue;
       const { label, href, url, kind, number, directive, directiveKind, directiveNumber,
         directiveSeparator, directiveQuote, directiveRevision, codeRevision, commit, sha,
-        qualifiedRepository, qualifiedNumber } = match.groups!;
+        qualifiedRepository, qualifiedNumber } = groups;
       const id = Number(number ?? directiveNumber ?? qualifiedNumber);
       markup += text(value.slice(start, index));
       start = index + full.length;

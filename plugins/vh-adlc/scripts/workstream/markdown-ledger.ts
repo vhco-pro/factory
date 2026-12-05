@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { codeSpan, decisionChoices, fieldsOutsideLiterals, ledgerReplyFields, linesOutsideMarkdownFences,
   quotedNote } from "./decision-choices";
-import { referenceAt, repositoryLink } from "./forge";
+import { markdownLinks, referenceAt, repositoryLink } from "./forge";
 import { archivedActivity, forgeReferences, ReportFieldError, validateHubReport, validateSnapshot, type ForgeReference, type Outcome, type SessionState } from "./ledger";
 
 export type MarkdownLedger = { body: string; title: string; updatedAt: string };
@@ -9,7 +9,17 @@ export type MarkdownLedger = { body: string; title: string; updatedAt: string };
 const inlineLink = /!?\[([^\]]+)\]\(([^\s)]+)\)/g;
 
 function plain(value: string, limit = 500, repository?: string) {
-  const text = value.replace(inlineLink, (full, label) => repository ? full : label)
+  let source = value;
+  if (!repository && value.includes("](")) {
+    let tail = 0;
+    const parts: string[] = [];
+    for (const { index, end, label } of markdownLinks(value)) {
+      parts.push(value.slice(tail, index), label);
+      tail = end;
+    }
+    source = parts.join("") + value.slice(tail);
+  }
+  const text = source
     .replace(/\\([|*_])/g, "$1")
     .replace(/\*\*|(\x60[0-9a-f]{7,40}\x60)|\x60/gi, (_markup, revision) => repository && revision ? revision : "")
     .replace(/[\s\x00-\x1f\x7f]+/g, " ")
