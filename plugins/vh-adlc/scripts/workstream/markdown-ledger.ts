@@ -306,7 +306,11 @@ const evidenceLinkList = String.raw`${evidenceLink}(?:${listSeparator}${evidence
 const noteEvidenceBoundary = new RegExp(String.raw`${evidenceLinkList}|${parenthetical}|(?<boundary>[,;]|\.(?=\s|$)|[\u2013\u2014]| - )`, "gi");
 const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, "i");
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
-const linkedSubjectPrefix = new RegExp(String.raw`^(${itemIdentifier})(?: *${annotationSeparator} *| +)`, "i");
+const namedLinkOpening = String.raw`(?:(?:and|but) )?${itemIdentifier}`;
+const namedLinkPredicate = String.raw`(?:is|are|was|were|has|have|had|can|could|will|would|must|may|might|should|needs?|requires?|stays?|remains?)\b`;
+const linkSubjectBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>(?:[.;]\s*(?=${namedLinkOpening})|` +
+  String.raw`${annotationSeparator}\s*(?=${namedLinkOpening} (?:${namedLinkPredicate}|${linkCondition}))))`, "gi");
+const inlineLinkUncertainty = new RegExp(plainUncertainty + "|" + rehearsalQualifier.source, "i");
 const negatedLinkQualifier = /\b(?:not|no|never)(?: (?:just|only))? *$/i;
 const optionalNotesInstruction = /\b(?:see|consult|refer to) (?:the )?notes?,? if (?:needed|necessary|you need (?:more|further) details?)\b/gi;
 const foreignForgeItem = "[foreign GitHub item]";
@@ -431,7 +435,7 @@ function stateClauses(sentence: string) {
   return clauses.filter(({ text }) => !text.endsWith("?") && !hasPendingStatePrerequisite(text) && !nonForgeState.test(text));
 }
 
-type AssertionLink = { label: string; href: string; uncertain?: AssertionTarget };
+type AssertionLink = { label: string; href: string; subject?: AssertionTarget; uncertain?: AssertionTarget };
 type AssertionLinks = ReadonlyMap<string, AssertionLink>;
 type LinkQualifier = { suffix: RegExp; boundary: RegExp; distinguishCompletedChecks: boolean };
 
@@ -447,10 +451,10 @@ function tokenizeAssertions(markdown: string, repository: string, qualifier = co
   const links = new Map<string, AssertionLink>();
   const text = replaceMarkdownLinks(markdown, (label, href) => {
     const reference = referenceAt(repository, href);
-    const uncertain = reference && linkLabelUncertainty(label, { kind: reference.kind, number: String(reference.number) }, qualifier);
+    const scope = reference && linkLabelScope(label, { kind: reference.kind, number: String(reference.number) }, qualifier);
     const kind = pullSubjectLabel.test(label) || pullRequestNumber(URL.parse(href)) ? "p" : "l";
-    const token = `\uE000${kind}${uncertain ? "u" : ""}${links.size}\uE001`;
-    links.set(token, { label, href, uncertain });
+    const token = `\uE000${kind}${scope?.uncertain ? "u" : ""}${links.size}\uE001`;
+    links.set(token, { label, href, ...scope });
     return token;
   }, (outside) => outside.replace(/[\uE000\uE001]/g, "\uFFFD"));
   return { text: text.replace(codeSpan, "[code]").replace(quotedNote, "[quote]").replace(emphasizedLink, "$2"), links };
@@ -479,18 +483,14 @@ function linkedUncertainty(subjects: string, links: AssertionLinks) {
   return [...assertionLinksIn(subjects, links)].flatMap(({ uncertain }) => uncertain ? [uncertain] : []);
 }
 
-function completionText(markdown: string, links: AssertionLinks, repository: string) {
+function completionText(markdown: string, links: AssertionLinks) {
   let validatedSubjects: Set<string> | undefined;
   return plain(renderAssertionLinks(markdown, links, (label, href, token) => {
     const number = pullRequestNumber(URL.parse(href));
     if (!number) return label;
     if (!/#\d+/.test(label)) return "PR #" + number;
     if (pullSubjectLabel.test(label)) return label;
-    const destination = referenceAt(repository, href);
-    if (destination?.kind !== "pull-request") return label;
-    const qualifiedSubject = links.get(token)?.uncertain;
-    const named = qualifiedSubject ? [qualifiedSubject] : assertionTargets(label);
-    if (!named.length || named.some((target) => target.number !== number || target.kind === "issue")) return label;
+    if (links.get(token)?.subject?.kind !== "pull-request") return label;
     // Descriptions of the named subject are display text. A linked note elsewhere is still prose.
     validatedSubjects ??= new Set([...completionSubjects(markdown).matchAll(new RegExp(linkedPullSubject, "g"))]
       .map(([subject]) => subject));
@@ -527,10 +527,10 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
   return unbound && !named.length ? undefined : [...inherited, ...uncertain, ...named];
 }
 
-function completionBeforeQuestion(markdown: string, links: AssertionLinks, repository: string) {
+function completionBeforeQuestion(markdown: string, links: AssertionLinks) {
   const [assertion, question] = splitAssertions(markdown, reportQuestionJoin).map(({ text }) => text);
-  if (question === undefined || completionQuestionOpening.test(completionText(assertion, links, repository))) return undefined;
-  const subjectText = (part: string) => completionText(part, links, repository);
+  if (question === undefined || completionQuestionOpening.test(completionText(assertion, links))) return undefined;
+  const subjectText = (part: string) => completionText(part, links);
   const last = subjectText(conjoinedClauses(assertion, nextCompletion, completionSubjectsOnly, subjectText).at(-1)!.text);
   return [reportedMergeList, reportedMerge, reportedPassiveMergeList, reportedDeliveryList, reportedDelivery, reportedPassiveDeliveryList]
     .some((pattern) => pattern.test(last)) ? assertion : undefined;
@@ -587,38 +587,65 @@ function completedChecksInLabel(clause: string) {
     (!continuedChecks || checkNotesReference.test(rest.slice(continuedChecks[0].length).trimStart()));
 }
 
-function linkTextQualifies(text: string, qualifier: LinkQualifier) {
-  const description = withoutNotes(text).trim().replace(optionalNotesInstruction, "[note instruction]");
+function linkQualifierOnset(text: string, qualifier: LinkQualifier) {
+  const description = text.replace(optionalNotesInstruction, (instruction) => " ".repeat(instruction.length));
+  const inline = inlineLinkUncertainty.exec(description)?.index;
   let localTimingEnds = 0;
   for (const boundary of description.matchAll(qualifier.boundary)) {
     const start = boundary.index + boundary[0].length;
-    const clause = description.slice(start).trimStart();
+    const tail = description.slice(start);
+    const clause = tail.trimStart();
     if (!qualifier.suffix.test(clause) || start < localTimingEnds && linkTimingAtStart.test(clause)) continue;
     if (boundary.groups?.direct && localStateAtStart.test(clause) && negatedLinkQualifier.test(description.slice(0, boundary.index))) {
       const separator = linkClauseSeparator.exec(clause);
       localTimingEnds = separator ? start + separator.index : description.length;
       continue;
     }
-    if (!qualifier.distinguishCompletedChecks || !completedChecksInLabel(clause)) return true;
+    if (!qualifier.distinguishCompletedChecks || !completedChecksInLabel(clause)) {
+      const onset = start + tail.length - clause.length;
+      return inline === undefined ? onset : Math.min(inline, onset);
+    }
+  }
+  return inline;
+}
+
+function linkClauseScope(text: string, target: AssertionTarget, qualifier: LinkQualifier) {
+  const description = withoutNotes(text).trim();
+  const onset = linkQualifierOnset(description, qualifier);
+  // References in a prerequisite describe dependencies. They cannot change the subject of the link.
+  const competing = assertionTargets(description.slice(0, onset)).some(({ number, kind }) =>
+    number !== target.number || kind !== undefined && kind !== target.kind);
+  return { matches: !competing, qualifies: onset !== undefined };
+}
+
+function qualifyingLinkAnnotation(text: string, target: AssertionTarget, qualifier: LinkQualifier): boolean {
+  for (const [, annotation] of text.matchAll(noteToken)) {
+    if (!annotation) continue;
+    const contents = annotation.trim().slice(1, -1).trim();
+    for (const { text: part } of splitAssertions(contents, linkSubjectBoundary)) {
+      const note = part.trim();
+      const named = noteSubjects.exec(note);
+      if (named && !includesTarget(assertionTargets(named[1]), target.number, target.kind)) continue;
+      const body = named ? note.slice(named[0].length).trimStart() : note;
+      const scope = linkClauseScope(body, target, qualifier);
+      if (scope.matches && (scope.qualifies || nonFactualQualifier.test(`(${withoutNotes(body).trim()})`) ||
+        qualifyingLinkAnnotation(body, target, qualifier))) return true;
+    }
   }
   return false;
 }
 
-function linkLabelUncertainty(label: string, target: AssertionTarget, qualifier: LinkQualifier) {
+function linkLabelScope(label: string, target: AssertionTarget, qualifier: LinkQualifier) {
   const display = plain(label.replace(codeSpan, "[code]").replace(quotedNote, "[quote]"), Infinity);
-  const description = withoutNotes(display).trim();
-  const subject = linkedSubjectPrefix.exec(description);
-  const named = assertionTargets(subject?.[1] ?? description);
-  if (named.every(({ number, kind }) => number === target.number && (!kind || kind === target.kind)) &&
-    (nonFactualQualifier.test(description) || linkTextQualifies(description.slice(subject?.[0].length ?? 0), qualifier))) return target;
-  for (const [, annotation] of display.matchAll(noteToken)) {
-    if (!annotation) continue;
-    const note = annotation.trim().slice(1, -1).trim();
-    const named = noteSubjects.exec(note);
-    if (named && !includesTarget(assertionTargets(named[1]), target.number, target.kind)) continue;
-    const description = named ? note.slice(named[0].length) : note;
-    if (nonFactualQualifier.test(annotation) || linkTextQualifies(description, qualifier)) return target;
-  }
+  const [principal, ...later] = splitAssertions(display, linkSubjectBoundary);
+  const primary = linkClauseScope(principal.text, target, qualifier);
+  if (!primary.matches) return;
+  const uncertain = primary.qualifies || qualifyingLinkAnnotation(principal.text, target, qualifier) ||
+    later.some(({ text }) => {
+      const scope = linkClauseScope(text, target, qualifier);
+      return scope.matches && (scope.qualifies || qualifyingLinkAnnotation(text, target, qualifier));
+    });
+  return { subject: target, ...(uncertain ? { uncertain: target } : {}) };
 }
 
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };
@@ -635,10 +662,10 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     const clauses: { raw: string; inheritedUncertainty: AssertionTarget[] }[] = [];
     const addClause = (raw: string, boundary?: string) => {
       const { text, uncertain } = scopeUncertaintyNotes(raw, repository, [], links);
-      const clause = completionText(text, links, repository);
+      const clause = completionText(text, links);
       const source = links.get(raw.trim());
       if (boundary === "?") {
-        const assertion = completionBeforeQuestion(raw, links, repository);
+        const assertion = completionBeforeQuestion(raw, links);
         if (assertion !== undefined) clauses.push({ raw: assertion, inheritedUncertainty: [] });
         canAttachSource = false;
       } else if (canAttachSource && source && /^(?:source|evidence)$/i.test(source.label) && /^https:\/\//i.test(source.href)) {
@@ -667,15 +694,15 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     let previous: string[] = [];
     let previousEvent: string | undefined;
     const completions = clauses.flatMap(({ raw, inheritedUncertainty }) => {
-      const clause = completionText(scopeUncertaintyNotes(raw, repository, [], links).text, links, repository);
+      const clause = completionText(scopeUncertaintyNotes(raw, repository, [], links).text, links);
       if (conditionalOpening.test(clause) || uncertaintyOpening.test(clause)) return [];
       if (/^(?:after|before)\b/i.test(clause) && !completedReportOpening.test(clause)) return [];
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
-      const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly, (part) => completionText(part, links, repository));
+      const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly, (part) => completionText(part, links));
       let continuation: AssertionTarget[] | undefined;
       return parts.map(({ text: part }, index) => {
         const current = scopeUncertaintyNotes(part, repository, [], links);
-        const currentClause = completionText(current.text, links, repository);
+        const currentClause = completionText(current.text, links);
         if (correctionOpening.test(currentClause)) {
           const inherited = index === 0 ? inheritedUncertainty : [];
           continuation = correctionUncertainty(currentClause, current.uncertain, inherited);
@@ -692,7 +719,7 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     for (const [sequence, { part, inheritedUncertainty }] of completions.entries()) {
       const scoped = scopeUncertaintyNotes(part, repository, previous, links);
       const uncertain = [...scoped.uncertain, ...inheritedUncertainty];
-      const clause = completionText(scoped.text, links, repository);
+      const clause = completionText(scoped.text, links);
       const evidence = (number: string, targets: string[], establishingContext = false, selectorOnly = false) =>
         pullEvidence(part, links, repository, number, targets, establishingContext, scoped.excludedEvidence, selectorOnly);
       const activeMerge = reportedMergeList.exec(clause);
@@ -810,12 +837,12 @@ function pullEvidence(markdown: string, links: AssertionLinks, repository: strin
   const canonical = `${repository}/pull/${number}`;
   const pr = new URL(canonical);
   let source: string | undefined;
-  for (const { index, label, href } of assertionLinksIn(markdown, links)) {
+  for (const { index, label, href, subject } of assertionLinksIn(markdown, links)) {
     if (excludedEvidence.has(index)) continue;
     if (!establishingContext && comparisonLink.test(markdown.slice(0, index))) continue;
     const url = URL.parse(href);
     const destinationNumber = pullRequestNumber(url);
-    const labelled = [...label.matchAll(/#(\d+)/g)].map((match) => match[1]);
+    const labelled = subject ? [subject.number] : [...label.matchAll(/#(\d+)/g)].map((match) => match[1]);
     // The label binds a link to a claim before the destination is validated.
     if (!labelled.includes(number) && labelled.some((id) => targets.includes(id))) continue;
     const explicit = labelled.includes(number) || destinationNumber === number ||

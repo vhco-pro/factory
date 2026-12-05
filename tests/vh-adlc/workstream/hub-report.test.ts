@@ -2792,6 +2792,16 @@ test.each([
   ["explicit approval condition", "PR #43 if approved", false],
   ["approval condition on a generic label", "Dashboard proof only if approved", false],
   ["condition on a named PR depends on another PR", "PR #43 only if PR #44 merges", false],
+  ["condition on a generic label depends on another PR", "Dashboard proof only if PR #44 merges", false],
+  ["condition on a generic label references its factual sibling after onset", "Dashboard proof only if PR #41 merges", false],
+  ["different PR has its own semicolon clause", "PR #43; PR #44 is eligible only if approved", true],
+  ["factual sibling has a separately named clause in the link label", "PR #43; PR #41 is eligible only if approved", true],
+  ["another item owns the annotation in its own clause", "PR #43; PR #44 (only if approved)", true],
+  ["same item owns the annotation in its own clause", "PR #43; PR #43 (only if approved)", false],
+  ["different PR has its own comma clause", "PR #43 release candidate, and PR #44 is eligible only if approved", true],
+  ["generic label has a separate named item's clause", "Dashboard proof; Issue #44 stays open only if approved", true],
+  ["same PR has a later explicitly named condition", "Dashboard proof; PR #43 is eligible only if approved", false],
+  ["an independent clause is not a dependency before a later PR condition", "Dashboard proof only if PR #44 merges; PR #41 is open", false],
   ["quoted condition on a generic label", 'Dashboard proof "only if approved"', true],
   ["condition on a separate note instruction", "PR #43 (release candidate, after CI passed; see notes if needed)", true],
   ["independent instruction followed by a PR condition", "PR #43 (after CI passed; see notes if needed; only if approved)", false],
@@ -2811,12 +2821,14 @@ test.each([
   const link = `[${label}](${descriptiveCompletionSource})`;
   const checkedReference = { kind: "pull-request", number: 43, state: "closed" };
   const sibling = { kind: "pull-request", number: 41, state: "open" };
+  const siblingSource = descriptiveCompletionRepo + "/pull/41#sibling_(41):proof";
+  const siblingLink = `[PR #41](${siblingSource})`;
   const state = prepareLinkedAssertion(markdown.replace("working | wait", `PR #41 and ${link} are open. | wait`), [checkedReference]);
-  const promoted = prepareLinkedAssertion(markdown.replace("PR #20 merged.", `The owner merged PR #41 and ${link}.`)
+  const promoted = prepareLinkedAssertion(markdown.replace("PR #20 merged.", `The owner merged ${siblingLink} and ${link}.`)
     .replace("working | wait", "working | Inspect PR #43 and PR #41"), [checkedReference]);
   const retracted = prepareLinkedAssertion(markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
-    `- 2026-11-27: The owner merged PR #41 and [PR #43](${descriptiveCompletionSource}).`,
-    `- 2026-11-29: Correction to 2026-11-27: PR #41 and ${link} were never merged.`,
+    `- 2026-11-27: The owner merged ${siblingLink} and [PR #43](${descriptiveCompletionSource}).`,
+    `- 2026-11-29: Correction to 2026-11-27: ${siblingLink} and ${link} were never merged.`,
     "", "## Owner decisions",
   ].join("\n")).replace("working | wait", "working | Inspect PR #43 and PR #41"), [checkedReference]);
   for (const result of [state.plain, state.observed]) {
@@ -2826,7 +2838,8 @@ test.each([
   }
   for (const [phase, deliveryExpected] of [[promoted, confirmed], [retracted, !confirmed]] as const) {
     for (const result of [phase.plain, phase.observed, phase.checked]) {
-      expect(result.deliveries.some(({ id }: { id: string }) => id === "pr-41")).toBe(phase === promoted);
+      expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-41")?.source)
+        .toBe(phase === promoted ? siblingSource : undefined);
       expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-43")?.source)
         .toBe(deliveryExpected ? descriptiveCompletionSource : undefined);
     }
