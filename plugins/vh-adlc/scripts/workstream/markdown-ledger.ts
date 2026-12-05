@@ -413,9 +413,13 @@ const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | an
 const questionVerb = String.raw`(?:am|is|are|was|were|do|does|did|has|have|had|can|could|will|would|shall|should|may|might|must) +`;
 const questionItem = String.raw`(?:${completionIdentifier}|${assertionLink}|issue #[1-9]\d*)` + reportAnnotation;
 const questionItems = questionItem + String.raw`(?:(?:, and |, | and )${questionItem})*`;
-const questionSubject = String.raw`(?:${questionItems}|I|you|he|she|it|we|they|(?:the )?${reviewRole})`;
-const invertedQuestion = String.raw`(?:(?:when|why|how|where) )?${questionVerb}${questionSubject} +\S`;
-const reportQuestion = String.raw`(?:${invertedQuestion}|${invertedVerificationQuestion}(?=$|\?))`;
+const namedQuestionSubject = String.raw`(?:${questionItems}|(?:the )?${reviewRole})`;
+const pronounQuestionSubject = String.raw`(?:I|you|he|she|it|we|they)`;
+const pronounQuestionPredicate = String.raw`(?:not +)?(?!not\b)[a-z0-9]`;
+const invertedQuestion = String.raw`(?:(?:when|why|how|where) )?${questionVerb}` +
+  String.raw`(?:${namedQuestionSubject} +\S|${pronounQuestionSubject} +${pronounQuestionPredicate})`;
+const ellipticalItemQuestion = String.raw`(?:what|how) about ${questionItems}(?=$|\?)`;
+const reportQuestion = String.raw`(?:${invertedQuestion}|${invertedVerificationQuestion}(?=$|\?)|${ellipticalItemQuestion})`;
 const reportQuestionOpening = new RegExp("^" + reportQuestion, "i");
 const reportQuestionJoin = new RegExp(reportLiteral +
   String.raw`|(?<boundary>${contrastiveQuestionJoin}(?=${declarativeVerificationQuestion}(?=$|\?))|` +
@@ -448,7 +452,7 @@ const statedState = new RegExp("^" + stateAssertion, "i");
 const completedStateOpening = new RegExp(completedCheckOpening + "(?=" + stateAssertion +
   String.raw`|${draftStateSubject}[.!?;]?$)`, "i");
 const stateClaimAtStart = new RegExp("^" + stateItem, "i");
-const stateQuestion = String.raw`(?:${questionVerb}${stateItem}|${invertedQuestion}|${invertedVerificationQuestion})(?=[^?]*\?$)`;
+const stateQuestion = String.raw`(?:${questionVerb}${stateItem}|${reportQuestion})(?=[^?]*\?$)`;
 const terminalVerificationQuestion = String.raw`${declarativeVerificationQuestion}(?=\?)`;
 const stateQuestionAtStart = new RegExp(String.raw`^(?:${stateQuestion}|${terminalVerificationQuestion})`, "i");
 const stateSentenceBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>[.!?;]) +`, "g");

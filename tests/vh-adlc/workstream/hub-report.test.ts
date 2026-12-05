@@ -1936,6 +1936,7 @@ test.each([
   ["a linked issue question includes a time modifier",
     ", and is [issue #45](https://github.com/example/work/issues/45#status) now closed?", true],
   ["independent CI question follows a named pending check", filedPendingCheck + ", and has PR #45 passed CI?", false],
+  ["an elliptical question asks about a separate issue", ", and what about issue #45?", true],
 ])("Markdown Reports scope named pending checks within hard statement boundaries for %s", (_name, tail, factual) => {
   const subject = groupedVerificationLink(44, "z");
   const sibling = groupedVerificationLink(46, "separate");
@@ -1984,10 +1985,14 @@ test("Markdown State keeps an affirmative State before an inverted verification 
   }
 });
 
-test("Markdown Reports preserve a passive dated merge before an independent linked issue question", () => {
+test.each([
+  "is issue #45 now closed?",
+  "what about issue #45?",
+  "how about [issue #45](https://github.com/example/work/issues/45#status)?",
+])("Markdown Reports preserve a passive dated merge before %s", (question) => {
   const subject = groupedVerificationLink(44, "passive");
   const body = markdownWithPendingReports(
-    `- 2026-11-25: ${subject} was merged, and is issue #45 now closed?`,
+    `- 2026-11-25: ${subject} was merged, and ${question}`,
   ).replace("working | wait", "working | inspect issue #45");
   for (const result of preparedInBothMarkdownModes(body)) {
     expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)]))
@@ -2006,8 +2011,11 @@ test.each([
   }
 });
 
-test("Markdown State keeps the affirmative claim before an independent pronoun question", () => {
-  const activity = "PR #44 is open, but do we know whether issue #45 is closed?";
+test.each([
+  "but do we know whether issue #45 is closed?",
+  "and what about issue #45?",
+])("Markdown State keeps the affirmative claim before %s", (question) => {
+  const activity = `PR #44 is open, ${question}`;
   const body = markdown.replace("working | wait", `${activity} | wait`);
   for (const result of preparedInBothMarkdownModes(body)) {
     expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: "open" });
@@ -2020,6 +2028,29 @@ test("Markdown State keeps the affirmative claim before an independent pronoun q
   }, reportOptions);
   expect(checked.references).toContainEqual(observation);
   expect(checked.references).toContainEqual({ kind: "pull-request", number: 44, state: "open" });
+});
+
+test.each(["not", "..."])("Markdown keeps an inverted pronoun tag attached to its claim for %s", (tag) => {
+  const activity = `PR #44 is open, is it ${tag}?`;
+  const state = markdown.replace("working | wait", `${activity} | wait`);
+  for (const result of preparedInBothMarkdownModes(state)) {
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: "unknown" });
+    expect(result.sessions[0].activity).toBe(activity);
+  }
+  const subject = groupedVerificationLink(44, "z");
+  const delivery = markdownWithPendingReports(`- 2026-11-25: ${subject} was merged, was it ${tag}?`);
+  for (const result of preparedInBothMarkdownModes(delivery)) {
+    expect(result.deliveries).toEqual([]);
+  }
+  const correction = markdownWithPendingReports(
+    `- 2026-11-25: ${groupedVerificationLink(44, "a")} was merged.`,
+    `- 2026-11-25: ${subject} was merged.`,
+    `- 2026-11-28: Correction to 2026-11-25: ${subject} was never merged, was it ${tag}?`,
+  );
+  for (const result of preparedInBothMarkdownModes(correction)) {
+    expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)]))
+      .toEqual([["pr-44", groupedVerificationSource(44, "z"), "2026-11-25"]]);
+  }
 });
 
 const stateSubject = "[PR #51](https://github.com/example/work/pull/51#state)";
