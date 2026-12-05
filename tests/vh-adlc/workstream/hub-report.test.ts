@@ -2575,14 +2575,14 @@ test.each([
 });
 
 test.each([
-  ["a parenthetical request", " (can you confirm?)", true],
-  ["a parenthetical request with a demonstrative", " (can you confirm that?)", true],
-  ["a parenthetical request with a pronoun", " (can you confirm it?)", true],
+  ["a parenthetical request", " (can you confirm?)", true, undefined],
+  ["a parenthetical request with a demonstrative", " (can you confirm that?)", true, undefined],
+  ["a parenthetical request with a pronoun", " (can you confirm it?)", true, undefined],
   ["a parenthetical request to confirm the same full predicate", " (can you confirm it was merged?)", true, " (can you confirm it was never merged?)"],
-  ["a parenthetical request to confirm a different predicate", " (can you confirm it was delivered?)", false],
-  ["a parenthetical request naming a different PR", " (can you confirm PR #45 was merged?)", false],
-  ["a plain assertion", "", false],
-] satisfies [string, string, boolean, string?][])("Markdown Reports scope %s to the claim or correction it follows", (_name, ending, provisional, correctionEnding = ending) => {
+  ["a parenthetical request to confirm a different predicate", " (can you confirm it was delivered?)", false, undefined],
+  ["a parenthetical request naming a different PR", " (can you confirm PR #45 was merged?)", false, undefined],
+  ["a plain assertion", "", false, undefined],
+] satisfies [string, string, boolean, string | undefined][])("Markdown Reports scope %s to the claim or correction it follows", (_name, ending, provisional, correctionEnding = ending) => {
   const independent = `- 2026-11-24: ${groupedVerificationLink(46, "confirmed")} was merged.`;
   const subject = groupedVerificationLink(44, "z");
   const completion = markdownWithPendingReports(independent, `- 2026-11-25: ${subject} was merged${ending}.`)
@@ -2616,6 +2616,17 @@ test.each([
     states: provisional ? ["unknown", "unknown"] : ["merged", "merged"],
     corrections: [expectedCorrection, expectedCorrection, expectedCorrection],
   });
+});
+
+test("Markdown retains a joined Draft state when a Reports merge still needs confirmation", () => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-25: ${groupedVerificationLink(44, "questioned")} was merged (can you confirm it was merged?).`,
+  ).replace("working | wait", "PR #42 is open and PR #44 is draft. | wait");
+  for (const result of preparedInBothMarkdownModes(body)) {
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 42, state: "open" });
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: "draft" });
+    expect(result.deliveries.some(({ id }) => id === "pr-44")).toBe(false);
+  }
 });
 
 test.each([
