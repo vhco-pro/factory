@@ -246,6 +246,8 @@ const reportedDeliveries = [reportedDeliveryList, reportedDelivery, reportedPass
 const reportedCompletions = [...reportedMerges, ...reportedDeliveries];
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|simulated|rehearsal|dry[- ]run)`;
 const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last (?:night|week|month)|this (?:morning|week|month))[’']s) )?(?:(?:local|staging|test|sandbox|QA) )?` + exampleEvent;
+const rehearsalDescription = String.raw`${exampleContext}(?: only)?\b`;
+const nominalRehearsal = String.raw`(?:is|was|were) (?:(?:only|just) )?(?:(?:in|for|during) )?${rehearsalDescription}`;
 const reviewRole = String.raw`(?:owner|orchestrator|maintainer|reviewer)`;
 const questionActor = String.raw`(?:I|you|he|she|we|they|anyone|anybody|someone|somebody|(?:the )?${reviewRole})`;
 const verificationActionVerb = String.raw`(?:check|confirm|validate|verify)`;
@@ -274,8 +276,10 @@ const unverifiedPerfect = String.raw`(?:(?:has|have|had) (?:not|never)|(?:has|ha
   String.raw`(?:yet )?been (?:independently )?(?:checked|verified|confirmed|validated|substantiated)`;
 const unverifiedPredicate = String.raw`(?:(?:is|are|was|were|remains?) (?:(?:still|currently|now) )?${uncertainty}|${unverifiedPerfect})`;
 const referentialUncertainty = String.raw`(?:this|that|the) ${reportNoun} ${unverifiedPredicate}`;
+const referentialRehearsal = String.raw`(?:this|that|the current) (?:${reportNoun}|correction) ${nominalRehearsal}`;
+const referentialQualification = String.raw`(?:${referentialUncertainty}\b|${referentialRehearsal})`;
 const uncertaintyNote = String.raw`(?:(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?|` +
-  String.raw`${referentialUncertainty})${uncertaintyContext}` +
+  String.raw`${referentialQualification})${uncertaintyContext}` +
   String.raw`(?: (?:because|due to|until|while|since) (?:[^();]|\([^()]*\))+)?`;
 const standaloneUncertaintyNote = new RegExp("^" + uncertaintyNote + "$", "i");
 const annotatedUncertainty = String.raw`\((?:${annotationPart}*?${annotationSeparator})?\s*${uncertaintyNote}\s*` +
@@ -538,17 +542,17 @@ const statePredicateValue = String.raw`(?:(?:has been|have been|had been|is|are|
 const statePredicate = "(" + stateSubjectList + ") " + statePredicateValue;
 const namedStateOrCompletion = String.raw`(?:${statePredicateValue}|${passiveCompletionVerb})`;
 const namedConditionalPhrase = String.raw`${namedStateOrCompletion} ${linkCondition}`;
-const namedRehearsalPhrase = String.raw`(?:(?:${namedStateOrCompletion}|(?:was|were) opened) (?:(?:only|just) )?(?:in|for|during) |` +
-  String.raw`(?:is|was|were) (?:(?:only|just) )?(?:(?:in|for|during) )?)${exampleContext}(?: only)?\b`;
+const namedRehearsalPhrase = String.raw`(?:(?:${namedStateOrCompletion}|(?:was|were) opened) (?:(?:only|just) )?` +
+  String.raw`(?:in|for|during) ${rehearsalDescription}|${nominalRehearsal})`;
 const namedQualificationPhrase = String.raw`(?:${unverifiedPredicate}\b|${namedConditionalPhrase}|${namedRehearsalPhrase})`;
 const namedQualificationPredicate = new RegExp("^" + namedQualificationPhrase, "i");
 const namedNoteSubject = String.raw`${linkItemQuantity}${addressedReportItem}(?:${linkListSeparator}${addressedReportItem})*`;
 const confirmedVerificationPhrase = String.raw`(?:has|have|had) been (?:independently )?(?:checked|verified|confirmed|validated)\b`;
 const namedNoteClause = String.raw`${namedNoteSubject} (?:${namedQualificationPhrase}|${confirmedVerificationPhrase})`;
-const noteContrast = String.raw`(?:but|while|yet|whereas|although)`;
+const noteContrast = String.raw`(?:but|while|yet|whereas|although|(?:even )?though)`;
 const noteConnector = String.raw`(?:,?\s+${noteContrast}\s+|(?<listJoin>,?\s+and\s+|,\s*)|[\u2013\u2014]\s*| - |(?<colon>:\s*))`;
 const qualificationNoteBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$)|` +
-  String.raw`${noteConnector}(?=(?<named>${namedNoteClause})|(?<referential>${referentialUncertainty}\b)|` +
+  String.raw`${noteConnector}(?=(?<named>${namedNoteClause})|(?<referential>${referentialQualification})|` +
   String.raw`${evidenceLinkList}(?=$|[.,!?;](?=\s|$))|(?<citationWithContext>${evidenceLinkList})))`, "gi");
 const noteLeadingConnector = new RegExp(String.raw`^(?:and|${noteContrast})\s+`, "i");
 const statePredicateAtStart = new RegExp("^" + statePredicate, "i");

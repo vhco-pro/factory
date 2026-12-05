@@ -2761,6 +2761,10 @@ test.each([
   ["a rehearsal names the claim after a different check", " (PR #45 is still unverified, and {item} was opened in rehearsal)", true],
   ["a named claim was just a rehearsal after a verified sibling", " (PR #45 has been verified, and {item} was just a rehearsal)", true],
   ["a rehearsal after a colon still belongs to another item", " (PR #45 has been verified: PR #43 was just a rehearsal)", false],
+  ["the claim was just a rehearsal after a separately verified item", " (PR #45 has been verified, but this claim was just a rehearsal)", true],
+  ["the claim was just a rehearsal after a colon", " (PR #45 has been verified: this claim was just a rehearsal)", true],
+  ["a nominal rehearsal names the claim after even though", " (PR #45 has been verified even though {item} was just a rehearsal)", true],
+  ["a nominal rehearsal names another item after even though", " (PR #45 has been verified even though PR #43 was just a rehearsal)", false],
   ["a condition follows a separately named rehearsal", " (PR #45 was opened in rehearsal, and {item} was delivered only if approved)", true],
   ["both a named rehearsal and a condition belong to other items", " (PR #45 was opened in rehearsal, and PR #43 is open only if approved)", false],
 ] satisfies [string, string, boolean][])("Markdown preserves fallback and history with %s", (_name, note, provisional) => {
@@ -3056,6 +3060,8 @@ test.each([
   ["outstanding confirmation of its assertion", "PR #44 remains open", "we have yet to confirm whether PR #44 is open.", [44, 46]],
   ["outstanding confirmation of another PR", "PR #44 remains open", "we have yet to confirm whether PR #46 is open.", [46]],
   ["a pending verification of its assertion", "PR #44 remains open", "verification of PR #44 is pending.", [44, 46]],
+  ["a rehearsal of the correction following a verified sibling", "PR #44 remains open (PR #45 has been verified, but this correction was just a rehearsal)", "is PR #49 open?", [44, 46]],
+  ["a rehearsal of the correction following a colon", "PR #44 remains open (PR #45 has been verified: this correction was just a rehearsal)", "is PR #49 open?", [44, 46]],
 ] satisfies [string, string, string, number[]][])("Markdown Reports scope an open-state correction with %s", (_name, correction, followUp, retained) => {
   const body = markdownWithPendingReports(
     `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
