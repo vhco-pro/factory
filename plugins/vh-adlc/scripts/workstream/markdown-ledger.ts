@@ -394,10 +394,11 @@ const addressedReportVerification = new RegExp("^" + addressedReportClause(`(?<i
 const rawReportVerification = addressedReportClause(addressedReportItems, `(?:${verificationListTail}|${completedVerificationListTail})`);
 const reportCheckOrNote = String.raw`(?:${rawReportVerification}|${independentReportNote})`;
 const reportVerificationTails = reportCheckOrNote + String.raw`(?:${reportVerificationConnector}${reportCheckOrNote})*`;
+const reportStatementBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$))`, "gi");
 const reportPunctuation = new RegExp(reportLiteral +
-  String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|[.;](?=\s|$)|${reportVerificationRemainder}))|` +
+  String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|${reportVerificationRemainder}))|` +
   String.raw`(?<ordinaryAnd>${reportCommaAnd})(?!${reportCheckOrNoteOpening})|` +
-  String.raw`(?<boundary>[.!?;](?=\s|$)|${reportContrastBoundary})`, "gi");
+  String.raw`(?<boundary>${reportContrastBoundary})`, "gi");
 const reportFollowUpQualifier = new RegExp(String.raw`\b(?:${conditionalWords}|until|before|after)\b|` + nonFactualQualifier.source, "i");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
@@ -806,10 +807,22 @@ function linkLabelScope(label: string, target: AssertionTarget, qualifier: LinkQ
   return { subject: target, ...(uncertain ? { uncertain: target } : {}) };
 }
 
+function projectedReportVerification(markdown: string, repository: string, links: AssertionLinks) {
+  return plain(renderAssertionLinks(markdown, links, (_label, href) => assertionReference(repository, href)), Infinity);
+}
+
+function reportStatementUncertainty(statement: string, repository: string, links: AssertionLinks): AssertionTarget[] {
+  return splitAssertions(statement, reportVerificationJoin).flatMap(({ text }) => {
+    if (!reportVerificationOpening.test(text.trimStart())) return [];
+    const projected = projectedReportVerification(text, repository, links);
+    const verification = addressedReportVerification.exec(projected)?.groups;
+    return verification?.pending ? assertionTargets(verification.items) : [];
+  });
+}
+
 function scopeReportVerification(markdown: string, repository: string, links: AssertionLinks): { text: string; uncertain: AssertionTarget[] } {
   const original = { text: markdown, uncertain: [] };
-  const verification = addressedVerificationTails(markdown, (tail) =>
-    plain(renderAssertionLinks(tail, links, (_label, href) => assertionReference(repository, href)), Infinity));
+  const verification = addressedVerificationTails(markdown, (tail) => projectedReportVerification(tail, repository, links));
   if (!verification) return original;
   const claim = completionText(verification.text, links);
   const completeDelivery = reportedCompletions.some((pattern) => pattern.exec(claim)?.[0] === claim);
@@ -826,25 +839,24 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     const { text: assertions, links } = tokenizeAssertions(markdown, repository);
     // Keep the original links with each assertion. Only clause boundaries outside
     // links, quotes and parentheses can start a different assertion.
-    let start = 0;
     let correctionContext: AssertionTarget[] | undefined;
     let canAttachSource = false;
-    const clauses: { raw: string; inheritedUncertainty: AssertionTarget[] }[] = [];
-    const addClause = (raw: string, boundary?: string) => {
+    const clauses: { raw: string; inheritedUncertainty: AssertionTarget[]; statementUncertainty: AssertionTarget[] }[] = [];
+    const addClause = (raw: string, statementUncertainty: AssertionTarget[], boundary?: string) => {
       const verification = boundary === "?" ? { text: raw, uncertain: [] } : scopeReportVerification(raw, repository, links);
       const { text, uncertain } = scopeUncertaintyNotes(verification.text, repository, [], links);
       const clause = completionText(text, links);
       const source = links.get(raw.trim());
       if (boundary === "?") {
         const assertion = completionBeforeQuestion(raw, links);
-        if (assertion !== undefined) clauses.push({ raw: assertion, inheritedUncertainty: [] });
+        if (assertion !== undefined) clauses.push({ raw: assertion, inheritedUncertainty: [], statementUncertainty });
         canAttachSource = false;
       } else if (canAttachSource && source && /^(?:source|evidence)$/i.test(source.label) && /^https:\/\//i.test(source.href)) {
         clauses[clauses.length - 1].raw += " (" + raw.trim() + ")";
       } else {
         const inherited = correctionContext && standaloneOpen.test(clause) ? correctionContext : undefined;
         clauses.push({ raw: inherited ? "Correction: " + verification.text.trimStart() : verification.text,
-          inheritedUncertainty: [...(inherited ?? []), ...verification.uncertain] });
+          inheritedUncertainty: [...(inherited ?? []), ...verification.uncertain], statementUncertainty });
         // A standalone evidence link after a verification clause belongs to that clause.
         canAttachSource = verification.text === raw;
       }
@@ -854,33 +866,40 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
       }
       correctionContext = correctionUncertainty(clause, [...uncertain, ...verification.uncertain], correctionContext);
     };
-    const punctuation = [...assertions.matchAll(reportPunctuation)];
-    for (const [index, match] of punctuation.entries()) {
-      const { boundary: ordinary, contrast, verification, ordinaryAnd } = match.groups!;
-      const boundary = ordinary ?? contrast ?? ordinaryAnd;
-      if (!boundary) continue;
-      const preceding = assertions.slice(start, match.index);
-      if (verification) {
-        // Keep the boundary when none of the joined checks can be resolved as a forge target.
-        const candidate = assertions.slice(start, match.index + boundary.length + verification.length);
-        if (scopeReportVerification(candidate, repository, links).text !== candidate) continue;
-      } else if (ordinaryAnd) {
-        // Plain prose may follow scoped checks, but a possible shared qualifier must stay with the assertion.
-        if (scopeReportVerification(preceding, repository, links).text === preceding) continue;
-        const next = punctuation.slice(index + 1).find(({ groups }) => groups?.boundary || groups?.contrast);
-        const following = assertions.slice(match.index + boundary.length, next?.index);
-        if (reportFollowUpQualifier.test(completionText(following, links))) continue;
+    const statements = splitAssertions(assertions, reportStatementBoundary);
+    for (const [statementIndex, { text: statement }] of statements.entries()) {
+      // Keep check metadata separate from the ordinary clause and evidence parsing.
+      const finalBoundary = statements[statementIndex + 1]?.precedingBoundary;
+      const uncertainty = finalBoundary === "?" ? [] : reportStatementUncertainty(statement, repository, links);
+      let start = 0;
+      const punctuation = [...statement.matchAll(reportPunctuation)];
+      for (const [index, match] of punctuation.entries()) {
+        const { boundary: ordinary, contrast, verification, ordinaryAnd } = match.groups!;
+        const boundary = ordinary ?? contrast ?? ordinaryAnd;
+        if (!boundary) continue;
+        const preceding = statement.slice(start, match.index);
+        if (verification) {
+          // Keep the boundary when none of the joined checks can be resolved as a forge target.
+          const candidate = statement.slice(start, match.index + boundary.length + verification.length);
+          if (scopeReportVerification(candidate, repository, links).text !== candidate) continue;
+        } else if (ordinaryAnd) {
+          // Plain prose may follow scoped checks, but a possible shared qualifier must stay with the assertion.
+          if (scopeReportVerification(preceding, repository, links).text === preceding) continue;
+          const next = punctuation.slice(index + 1).find(({ groups }) => groups?.boundary || groups?.contrast);
+          const following = statement.slice(match.index + boundary.length, next?.index);
+          if (reportFollowUpQualifier.test(completionText(following, links))) continue;
+        }
+        addClause(preceding, uncertainty, boundary);
+        start = match.index + boundary.length;
       }
-      addClause(preceding, boundary);
-      start = match.index + boundary.length;
+      addClause(statement.slice(start), uncertainty, finalBoundary);
     }
-    addClause(assertions.slice(start));
 
     const events = new Map<string, PullCompletion>();
     const retractions: PullCorrection[] = [];
     let previous: string[] = [];
     let previousEvent: string | undefined;
-    const completions = clauses.flatMap(({ raw, inheritedUncertainty }) => {
+    const completions = clauses.flatMap(({ raw, inheritedUncertainty, statementUncertainty }) => {
       const clause = completionText(scopeUncertaintyNotes(raw, repository, [], links).text, links);
       if (conditionalOpening.test(clause) || uncertaintyOpening.test(clause)) return [];
       if (/^(?:after|before)\b/i.test(clause) && !completedReportOpening.test(clause)) return [];
@@ -895,19 +914,19 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
         const currentClause = completionText(current.text, links);
         if (correctionOpening.test(currentClause)) {
           continuation = correctionUncertainty(currentClause, current.uncertain, inherited);
-          return { part, inheritedUncertainty: inherited };
+          return { part, inheritedUncertainty: inherited, statementUncertainty };
         }
         if (continuation && standaloneOpen.test(currentClause)) {
           const inherited = continuation;
           continuation = correctionUncertainty(currentClause, current.uncertain, inherited);
-          return { part: "Correction: " + part, inheritedUncertainty: inherited };
+          return { part: "Correction: " + part, inheritedUncertainty: inherited, statementUncertainty };
         }
-        return { part, inheritedUncertainty: inherited };
+        return { part, inheritedUncertainty: inherited, statementUncertainty };
       });
     });
-    for (const [sequence, { part, inheritedUncertainty }] of completions.entries()) {
+    for (const [sequence, { part, inheritedUncertainty, statementUncertainty }] of completions.entries()) {
       const scoped = scopeUncertaintyNotes(part, repository, previous, links);
-      const uncertain = [...scoped.uncertain, ...inheritedUncertainty];
+      const uncertain = [...scoped.uncertain, ...inheritedUncertainty, ...statementUncertainty];
       const clause = completionText(scoped.text, links);
       const evidence = (number: string, targets: string[], establishingContext = false, selectorOnly = false) =>
         pullEvidence(part, links, repository, number, targets, establishingContext, scoped.excludedEvidence, selectorOnly);

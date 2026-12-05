@@ -1878,6 +1878,43 @@ test("Markdown verification scope keeps independent facts and undated correction
   }
 });
 
+const filedReportNotes = ", but the owner filed the release notes";
+test.each([
+  ["a pending check beyond filed notes", filedReportNotes + ", and independent verification of PR #44 is pending.", false],
+  ["a pending check names a different PR", filedReportNotes + ", and independent verification of PR #45 is pending.", true],
+  ["a pending check names the same foreign PR number",
+    filedReportNotes + `, and independent verification of ${verificationOtherRepo} is pending.`, true],
+  ["a pending check names the same issue number", filedReportNotes + ", and independent verification of issue #44 is pending.", true],
+  ["a pending check is in the next sentence", filedReportNotes + ". Independent verification of PR #44 is pending.", true],
+  ["a pending check is across a semicolon", filedReportNotes + "; independent verification of PR #44 is pending.", true],
+  ["a pending check is quoted", filedReportNotes + " “, and independent verification of PR #44 is pending”.", true],
+  ["a pending check is in code", filedReportNotes + " ` , and independent verification of PR #44 is pending `.", true],
+  ["a pending check is a query", filedReportNotes + ", and independent verification of PR #44 is pending?", true],
+])("Markdown Reports scope named pending checks within hard statement boundaries for %s", (_name, tail, factual) => {
+  const subject = groupedVerificationLink(44, "z");
+  const sibling = groupedVerificationLink(46, "separate");
+  const withReports = (...rows: string[]) => markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    ["## Reports", ...rows, "", "## Owner decisions"].join("\n"));
+  const delivery = prepareLinkedAssertion(withReports(
+    `- 2026-11-24: The owner merged ${sibling}.`,
+    `- 2026-11-25: The owner merged ${subject}${tail}`,
+  ));
+  const correction = prepareLinkedAssertion(withReports(
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "a")}.`,
+    `- 2026-11-25: The owner merged ${subject}.`,
+    `- 2026-11-28: Correction to 2026-11-25: ${subject} was never merged${tail}`,
+  ));
+  for (const result of [delivery.plain, delivery.observed]) {
+    const expected = factual ? [["pr-44", groupedVerificationSource(44, "z")]] : [];
+    expected.push(["pr-46", groupedVerificationSource(46, "separate")]);
+    expect(result.deliveries.map(({ id, source }: { id: string; source?: string }) => [id, source])).toEqual(expected);
+  }
+  for (const result of [correction.plain, correction.observed]) {
+    expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-44")?.source)
+      .toBe(groupedVerificationSource(44, factual ? "a" : "z"));
+  }
+});
+
 function assertVerificationTailScope(tail: string, confirmed: number[], connector = " and ") {
   const numbers = [44, 45, 46];
   const links = (anchor: string) => numbers.map((number) => groupedVerificationLink(number, anchor)).join(connector);
