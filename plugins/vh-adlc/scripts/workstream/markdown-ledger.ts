@@ -438,11 +438,13 @@ const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionItems}
 const invertedStatusQuestion = new RegExp(String.raw`^(?:has|have|had|is|are|was|were) +` +
   String.raw`(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
 const possibleCompletion = String.raw`${questionModifiers}${completionActions}`;
-const questionedCompletion = String.raw`(?<actions>[a-z][^!?;()]*?) +` +
-  String.raw`(?<items>${questionItems})${questionTimeSuffix}(?:${questionAlternative}[^?]+)?${questionEnd}`;
-const addressedCompletionQuestion = new RegExp(String.raw`^(?:${questionActor} +)?${questionedCompletion}`, "i");
-const invertedCompletionQuestion = new RegExp(String.raw`^(?:did|do|does) +${questionActor} +${questionedCompletion}`, "i");
 const questionChoiceSeparator = new RegExp(reportLiteral + String.raw`|(?<boundary>,\s*(?:or +)?| +or +)`, "gi");
+const completionQuestionAlternatives = new RegExp(reportLiteral + String.raw`|(?<boundary>${questionAlternative})`, "gi");
+const directCompletionQuestion = new RegExp(String.raw`^(?:did|do|does) +${questionActor} +`, "i");
+const questionActorOpening = new RegExp(String.raw`^${questionActor} +`, "i");
+const questionActionWithItems = new RegExp(String.raw`^(?<action>[a-z][^!?;()]*?) +` +
+  String.raw`(?<items>${questionItems})${questionTimeSuffix}$`, "i");
+const questionItemsOnly = new RegExp(String.raw`^(?<items>${questionItems})$`, "i");
 const statusQuestionChoice = new RegExp(String.raw`^${questionModifiers}(?<predicate>${statusNames})${questionTimeSuffix}$`, "i");
 const completionQuestionChoice = new RegExp(String.raw`^${questionModifiers}(?<predicate>${completionActions})$`, "i");
 const reportQuestion = String.raw`(?:${invertedQuestion}|${invertedVerificationQuestion}(?=$|\?)|` +
@@ -691,16 +693,53 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
   return unbound && !named.length ? undefined : [...inherited, ...uncertain, ...named];
 }
 
-function questionedPropositions(question: string) {
+type QuestionProposition = { items: string; predicates: string[] };
+
+function statusProposition(text: string, pattern: RegExp): QuestionProposition | undefined {
+  const proposition = pattern.exec(text)?.groups;
+  if (!proposition) return;
+  const predicates = splitAssertions(proposition.states, questionChoiceSeparator).flatMap(({ text: option }) => {
+    const predicate = statusQuestionChoice.exec(option.trim())?.groups?.predicate;
+    return predicate ? [predicate] : [];
+  });
+  return { items: proposition.items, predicates };
+}
+
+function completionPropositions(text: string) {
+  const propositions: QuestionProposition[] = [];
+  let sharedPredicates: string[] = [];
+  for (const { text: part } of splitAssertions(text, completionQuestionAlternatives)) {
+    const option = part.trim().replace(questionActorOpening, "").replace(/\?$/, "").trimEnd();
+    const onlyItems = questionItemsOnly.exec(option)?.groups;
+    const previous = propositions.at(-1);
+    if (onlyItems && previous) {
+      propositions.push({ items: onlyItems.items, predicates: [...previous.predicates] });
+      continue;
+    }
+    const addressed = questionActionWithItems.exec(option)?.groups;
+    const predicate = completionQuestionChoice.exec(addressed?.action ?? option)?.groups?.predicate;
+    if (predicate) sharedPredicates.push(predicate);
+    if (addressed) {
+      propositions.push({ items: addressed.items, predicates: sharedPredicates });
+      sharedPredicates = [];
+    }
+  }
+  propositions.at(-1)?.predicates.push(...sharedPredicates);
+  return propositions;
+}
+
+function questionedPropositions(question: string): QuestionProposition[] {
   const request = verificationRequest.exec(question);
   if (!request) {
-    const proposition = (invertedStatusQuestion.exec(question) ?? invertedCompletionQuestion.exec(question))?.groups;
-    return proposition ? [proposition] : [];
+    const status = statusProposition(question, invertedStatusQuestion);
+    if (status) return [status];
+    const completion = directCompletionQuestion.exec(question);
+    return completion ? completionPropositions(question.slice(completion[0].length)) : [];
   }
   const content = question.slice(request[0].length);
   return splitAssertions(content, addressedQuestionAlternatives).flatMap(({ text }) => {
-    const proposition = (addressedStatusQuestion.exec(text) ?? addressedCompletionQuestion.exec(text))?.groups;
-    return proposition ? [proposition] : [];
+    const status = statusProposition(text, addressedStatusQuestion);
+    return status ? [status] : completionPropositions(text);
   });
 }
 
@@ -710,12 +749,10 @@ function scopeTerminalQuestion(markdown: string, repository: string, links: Asse
   // Match questions by item and predicate so each alternative qualifies its own claim.
   const propositions = questions.flatMap((part) => splitAssertions(part.text, reportQuestionAlternatives))
     .flatMap((alternative) => questionedPropositions(alternative.text));
-  const uncertain = propositions.flatMap(({ items, states, actions }) => {
+  const uncertain = propositions.flatMap(({ items, predicates }) => {
     const targets = assertionTargets(projectedReportVerification(items, repository, links));
-    const choice = states === undefined ? completionQuestionChoice : statusQuestionChoice;
-    return splitAssertions(states ?? actions, questionChoiceSeparator).flatMap(({ text: option }) => {
-      const verb = choice.exec(option.trim())?.groups?.predicate.toLowerCase();
-      if (!verb) return [];
+    return predicates.flatMap((choice) => {
+      const verb = choice.toLowerCase();
       const predicate = verb === "merge" ? "merged" : verb === "deliver" ? "delivered" : verb;
       return targets.map((target) => ({ ...target, predicate }));
     });

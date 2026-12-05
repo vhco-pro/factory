@@ -2223,6 +2223,31 @@ test("Markdown keeps an exact grouped sibling when one item has an unrecognized 
   });
 });
 
+test.each([
+  "did the owner review PR #45 or merge PR #44?",
+  "did the owner merge PR #44 or review PR #45?",
+  "did the owner review PR #45 or did the owner merge PR #44?",
+  "did the owner deliver PR #46 or merge PR #44?",
+  "do we know whether the owner reviewed PR #45 or merged PR #44?",
+  "did the owner merge or deliver PR #44?",
+])("Markdown scopes each alternative to its own action and item for %s", (question) => {
+  const subject = groupedVerificationLink(44, "questioned");
+  const sibling = groupedVerificationLink(46, "confirmed");
+  const body = markdownWithPendingReports(
+    `- 2026-11-25: The owner merged ${subject} and ${sibling}, but ${question}`,
+  ).replace("working | wait", "working | inspect PR #44 and PR #46");
+  const reports = preparedInBothMarkdownModes(body);
+  const receipts = reports.map((result) => ({
+    delivery: result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)]),
+    states: [44, 46].map((expected) => result.references?.find(({ number }) => number === expected)?.state),
+  }));
+  const expected: typeof receipts[number] = {
+    delivery: [["pr-46", groupedVerificationSource(46, "confirmed"), "2026-11-25"]],
+    states: ["unknown", "merged"],
+  };
+  expect(receipts).toEqual([expected, expected]);
+});
+
 test("Markdown preserves a confirmed sibling and observed State beside a question about a grouped claim", () => {
   const activity = "PR #44 and PR #46 are open, but can you confirm PR #44 is open?";
   const state = markdown.replace("working | wait", `${activity} | wait`);
