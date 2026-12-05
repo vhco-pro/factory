@@ -476,7 +476,12 @@ function prerequisiteBelongsToLastState(clause: string, precedingBoundary: strin
 }
 
 function stateClauses(sentence: string) {
-  sentence = sentence.replace(completedStateOpening, "");
+  const [assertion, verification, ...additional] = splitAssertions(sentence, reportVerificationJoin);
+  // State projection has already distinguished local references from foreign item links.
+  const pending = verification && !additional.length && addressedReportVerification.exec(
+    verification.text.replace(new RegExp(assertionLink, "g"), ""))?.groups?.items;
+  const pendingTargets = pending ? assertionTargets(pending) : [];
+  sentence = (pending ? assertion.text : sentence).replace(completedStateOpening, "");
   const parts = conjoinedClauses(sentence, nextStateClaim, stateSubjectsOnly);
   const clauses = parts.map(({ text }) => scopeUncertaintyNotes(text));
   const first = clauses[0].text;
@@ -489,7 +494,8 @@ function stateClauses(sentence: string) {
     if (/\band\b/i.test(precedingBoundary) && hasPendingStatePrerequisite(last) &&
       !prerequisiteBelongsToLastState(last, precedingBoundary)) return [];
   }
-  return clauses.filter(({ text }) => !text.endsWith("?") && !hasPendingStatePrerequisite(text) && !nonForgeState.test(text));
+  return clauses.filter(({ text }) => !text.endsWith("?") && !hasPendingStatePrerequisite(text) && !nonForgeState.test(text))
+    .map((clause) => ({ ...clause, uncertain: [...clause.uncertain, ...pendingTargets] }));
 }
 
 type AssertionLink = { label: string; href: string; subject?: AssertionTarget; uncertain?: AssertionTarget };

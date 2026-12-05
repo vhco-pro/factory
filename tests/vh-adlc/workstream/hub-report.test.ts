@@ -1759,6 +1759,35 @@ test.each([
     .toContainEqual(checked);
 });
 
+const verificationStatePr = "[PR #44](https://github.com/example/work/pull/44#state_(44):exact)";
+const verificationOtherRepo = "[PR #44](https://github.com/example/other/pull/44#foreign)";
+
+test.each([
+  ["same PR", "PR #44 is open, and independent verification of PR #44 is pending.", "unknown", undefined],
+  ["different PR", "PR #44 is open, and independent verification of PR #45 is pending.", "open", "unknown"],
+  ["same linked PR", `${verificationStatePr} is open, and independent verification of ${verificationStatePr} is pending.`, "unknown", undefined],
+  ["foreign same-number PR", `PR #44 is open, and independent verification of ${verificationOtherRepo} is pending.`, "open", undefined],
+  ["mixed foreign and same local PR", `PR #44 is open, and independent verification of ${verificationOtherRepo} and PR #44 is pending.`, "unknown", undefined],
+  ["same number in a different kind", `${verificationStatePr} is open, and independent verification of issue #44 is pending.`, "open", undefined],
+  ["shared check names both PRs", "PR #44 and PR #45 are open, and independent verification of both PR #44 and PR #45 is pending.", "unknown", "unknown"],
+  ["check names one member of a shared assertion", "PR #44 and PR #45 are open, and independent verification of PR #44 is pending.", "unknown", "open"],
+  ["quoted verification", 'PR #44 is open, and the note quotes "independent verification of PR #44 is pending".', "open", undefined],
+  ["preceding state is conditional", "PR #44 is open if approved, and independent verification of PR #45 is pending.", "unknown", "unknown"],
+  ["a question still cannot establish fallback State", "PR #44 is open, and independent verification of PR #45 is pending?", "unknown", "unknown"],
+])("Markdown fallback State scopes trailing pending verification for %s", (_name, assertion, state, siblingState) => {
+  const activity = `PR #46 is closed. ${assertion}`;
+  const body = markdown.replace("working | wait", `${activity} | wait`);
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed]) {
+    expect(result.references).toContainEqual({ ...checkedReference, state });
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 46, state: "closed" });
+    if (siblingState) expect(result.references).toContainEqual({ kind: "pull-request", number: 45, state: siblingState });
+    expect(result.sessions[0].activity).toBe(activity);
+  }
+  expect(checked.references).toContainEqual(checkedReference);
+});
+
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
     "**Which next step?** Choose the next action.",
