@@ -349,10 +349,12 @@ const stateSentenceBoundary = new RegExp(parenthetical + String.raw`|(?<boundary
 const nextStateClaim = new RegExp(parenthetical + String.raw`|(?<boundary>,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` +
   questionVerb + ")?" + stateItem + ")", "gi");
 const statePrerequisite = new RegExp(String.raw`\b(?:after|before|` + conditionalWords + String.raw`)\b`, "i");
+const localStateQualifier = String.raw`\b(?:locally|(?:in|for|during) (?:an? |the )?local (?:run|test|check))\b`;
+const stateLinkQualifier = new RegExp(linkLabelQualifier.source +
+  String.raw`|\(\s*(?:${localStateQualifier}\s*\)|${statePrerequisite.source})`, "i");
 const completedStateTiming = new RegExp(String.raw`(\b(?:open|closed|merged|draft)|${stateNumber}) after ` + completedChecks +
   String.raw`(?=[.!?;]?$)`, "i");
-const nonForgeState = new RegExp(nonFactualQualifier.source +
-  String.raw`|\b(?:locally|(?:in|for|during) (?:an? |the )?local (?:run|test|check))\b`, "i");
+const nonForgeState = new RegExp(nonFactualQualifier.source + "|" + localStateQualifier, "i");
 const sharedQualifier = new RegExp(String.raw`\b(?:both|all)(?:(?: (?:only|just))? (?:` + conditionalWords +
   String.raw`|in|for|during)| (?:are |were )?` +
   uncertainty + String.raw`)\b`, "i");
@@ -403,11 +405,11 @@ type AssertionLink = { label: string; href: string; uncertain?: AssertionTarget 
 type AssertionLinks = ReadonlyMap<string, AssertionLink>;
 const pullSubjectLabel = new RegExp("^" + completionIdentifier + "$", "i");
 
-function tokenizeAssertions(markdown: string, repository: string) {
+function tokenizeAssertions(markdown: string, repository: string, qualifier = linkLabelQualifier) {
   const links = new Map<string, AssertionLink>();
   const text = replaceMarkdownLinks(markdown, (label, href) => {
     const reference = referenceAt(repository, href);
-    const uncertain = reference && linkLabelUncertainty(label, { kind: reference.kind, number: String(reference.number) });
+    const uncertain = reference && linkLabelUncertainty(label, { kind: reference.kind, number: String(reference.number) }, qualifier);
     const kind = pullSubjectLabel.test(label) || pullRequestNumber(URL.parse(href)) ? "p" : "l";
     const token = `\uE000${kind}${uncertain ? "u" : ""}${links.size}\uE001`;
     links.set(token, { label, href, uncertain });
@@ -535,12 +537,12 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   return { text: text.trim(), uncertain, excludedEvidence };
 }
 
-function linkLabelUncertainty(label: string, target: AssertionTarget) {
+function linkLabelUncertainty(label: string, target: AssertionTarget, qualifier: RegExp) {
   const display = plain(label.replace(codeSpan, "[code]").replace(quotedNote, "[quote]"), Infinity);
-  if (!linkLabelQualifier.test(display)) return;
+  if (!qualifier.test(display)) return;
   const name = (target.kind === "issue" ? "issue #" : "PR #") + target.number;
-  const { text, uncertain } = scopeUncertaintyNotes(name + " " + display, undefined, [], undefined, linkLabelQualifier);
-  if (linkLabelQualifier.test(text) || includesTarget(uncertain, target.number, target.kind)) return target;
+  const { text, uncertain } = scopeUncertaintyNotes(name + " " + display, undefined, [], undefined, qualifier);
+  if (qualifier.test(text) || includesTarget(uncertain, target.number, target.kind)) return target;
 }
 
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };
@@ -906,7 +908,7 @@ function observedReferences(repository: string, lines: string[], activities: str
     }
   }
   const stateAssertions = activities.flatMap((activity) => {
-    const { text, links } = tokenizeAssertions(activity, repository);
+    const { text, links } = tokenizeAssertions(activity, repository, stateLinkQualifier);
     // Keep qualifier tokens only beside their reference, then inspect the parsed subjects.
     const projected = plain(renderAssertionLinks(text, links, (_label, href, token) =>
       assertionReference(repository, href) + (links.get(token)?.uncertain ? token : "")), Infinity);

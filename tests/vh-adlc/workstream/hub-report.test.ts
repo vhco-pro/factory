@@ -2736,6 +2736,30 @@ test.each([
   }
 });
 
+test.each(["locally", "in a local check", "after approval"])("Markdown State keeps %s separate from Reports when linked", (qualifier) => {
+  const label = `PR #43 (${qualifier})`;
+  const link = `[${label}](${descriptiveCompletionSource})`;
+  const expected = { kind: "pull-request", number: 43, state: "unknown" };
+  const checkedReference = { ...expected, state: "closed" };
+  for (const [subject, source] of [[label, descriptiveCompletionRepo + "/pull/43"], [link, descriptiveCompletionSource]]) {
+    const assertion = subject === label ? `${subject} is open. PR #41 is open.` : `PR #41 and ${subject} are open.`;
+    const stateBody = markdown.replace("working | wait", `${assertion} | wait`);
+    const state = prepareLinkedAssertion(stateBody, [checkedReference]);
+    const reportBody = markdown.replace("PR #20 merged.", `The owner merged ${subject}.`);
+    const report = prepareLinkedAssertion(reportBody);
+    for (const result of [report.plain, report.observed]) {
+      expect(result.deliveries).toContainEqual(expect.objectContaining({ id: "pr-43", source }));
+      expect(result.references).toContainEqual({ ...expected, state: "merged" });
+    }
+    for (const result of [state.plain, state.observed]) {
+      expect(result.references).toEqual(expect.arrayContaining([
+        expected, { kind: "pull-request", number: 41, state: "open" },
+      ]));
+    }
+    expect(state.checked.references).toContainEqual(checkedReference);
+  }
+});
+
 test("balanced linked evidence preserves correction and comparison scope in both Markdown inputs", () => {
   const repository = "https://github.com/example/work";
   const a = `${repository}/pull/46#a-proof_(A):details`;
