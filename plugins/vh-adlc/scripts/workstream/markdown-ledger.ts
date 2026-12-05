@@ -374,11 +374,15 @@ const reportContrastBoundary = String.raw`,\s+(?:but|while)\s+`;
 const reportVerificationConnector = String.raw`(?:,? +and |${reportContrastBoundary})`;
 const reportVerificationJoin = new RegExp(reportLiteral +
   String.raw`|(?<boundary>${reportVerificationConnector})(?=${reportVerificationAddress} )`, "gi");
-const addressedReportItem = String.raw`(?:${identifiedItem}|${assertionLink})`;
+const reportVerificationContrast = new RegExp("^" + reportContrastBoundary, "i");
+const addressedReportItem = String.raw`(?:${identifiedItem}|${assertionLink}|\[unverified link\])`;
 const addressedReportItems = String.raw`${linkItemQuantity}${addressedReportItem}(?:${addressedItemSeparator}${addressedReportItem})*`;
-const addressedReportClause = (items: string) => String.raw`${reportVerificationAddress} ${items}${verificationListTail}`;
-const addressedReportVerification = new RegExp(String.raw`^${addressedReportClause(`(?<items>${addressedReportItems})`)}\.?$`, "i");
-const rawReportVerification = addressedReportClause(addressedReportItems);
+const completedVerificationListTail = String.raw`(?: |, )` +
+  String.raw`(?:${verificationCopula} ${verificationTime}(?:complete|completed|finished|done)|(?:has|have) been (?:completed|finished|done))\b`;
+const addressedReportClause = (items: string, tail: string) => String.raw`${reportVerificationAddress} ${items}${tail}`;
+const addressedReportVerification = new RegExp("^" + addressedReportClause(`(?<items>${addressedReportItems})`,
+  `(?:(?<pending>${verificationListTail})|${completedVerificationListTail})`) + String.raw`\.?$`, "i");
+const rawReportVerification = addressedReportClause(addressedReportItems, `(?:${verificationListTail}|${completedVerificationListTail})`);
 const reportVerificationTails = rawReportVerification + String.raw`(?:${reportVerificationConnector}${rawReportVerification})*`;
 const reportPunctuation = new RegExp(reportLiteral +
   String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|[.;](?=\s|$)))|` +
@@ -487,12 +491,20 @@ function addressedVerificationTails(text: string, project: (tail: string) => str
   const [assertion, ...checks] = splitAssertions(text, reportVerificationJoin);
   if (!checks.length) return;
   const uncertain: AssertionTarget[] = [];
-  for (const { text: check } of checks) {
-    const pending = addressedReportVerification.exec(project(check))?.groups?.items;
-    if (!pending) return;
-    uncertain.push(...assertionTargets(pending));
+  let resolved = false;
+  for (const { text: check, precedingBoundary } of checks) {
+    const verification = addressedReportVerification.exec(project(check))?.groups;
+    if (!verification) return;
+    const targets = assertionTargets(verification.items);
+    if (!targets.length && !verification.items.toLowerCase().includes(foreignForgeItem.toLowerCase())) {
+      // An unresolved leading contrast remains a boundary instead of qualifying the assertion before it.
+      if (!resolved && reportVerificationContrast.test(precedingBoundary)) return;
+      continue;
+    }
+    resolved = true;
+    if (verification.pending) uncertain.push(...targets);
   }
-  return { text: assertion.text, uncertain };
+  if (resolved) return { text: assertion.text, uncertain };
 }
 
 function stateClauses(sentence: string) {

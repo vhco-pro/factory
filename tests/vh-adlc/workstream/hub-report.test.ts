@@ -1796,6 +1796,20 @@ test.each([
   ["named checks follow mixed conjunctions", ", but independent verification of PR #45 is pending, and independent verification of PR #44 is pending", [46]],
   ["an unresolved check link keeps the existing contrast boundary",
     ", but independent verification of [the setup](https://example.invalid/no-forge-target) is pending, and independent verification of PR #45 is pending", [44, 45, 46]],
+  ["pending contrast followed by a completed check",
+    ", but independent verification of PR #44 is pending, and independent verification of PR #45 is complete", [45, 46]],
+  ["completed contrast followed by a pending check",
+    ", while independent verification of PR #45 is now complete, and independent verification of PR #44 is pending", [45, 46]],
+  ["completed and pending checks can name the same item",
+    ", and independent verification of PR #44 is complete, and owner confirmation for PR #44 is still pending", [45, 46]],
+  ["an unresolved coordinated check after a pending contrast",
+    ", but independent verification of PR #44 is pending, and independent verification of [PR #44](https://example.invalid/no-forge-target) is pending", [45, 46]],
+  ["an unresolved contrast after a pending check",
+    ", and independent verification of PR #44 is pending, but independent verification of [the setup](https://example.invalid/no-forge-target) is pending", [45, 46]],
+  ["an unresolved coordinated check before a pending check",
+    ", and independent verification of [the setup](https://example.invalid/no-forge-target) is pending, and independent verification of PR #44 is pending", [45, 46]],
+  ["completed checks alone do not introduce uncertainty",
+    ", but independent verification of PR #44 is complete, and owner confirmation for PR #45 has been completed", [44, 45, 46]],
 ])("Markdown verification scope aggregates multiple pending tails for %s", (_name, tail, confirmed) => {
   const numbers = [44, 45, 46];
   const links = (anchor: string) => numbers.map((number) => groupedVerificationLink(number, anchor)).join(" and ");
