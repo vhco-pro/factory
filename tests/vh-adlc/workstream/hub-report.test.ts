@@ -2272,6 +2272,39 @@ test.each([
 });
 
 test.each([
+  ["active future", "will the owner merge PR #44?", true],
+  ["passive future", "will PR #44 be merged?", true],
+  ["completed merge", "has the owner merged PR #44?", false],
+  ["expanded negative", "has the owner not merged PR #44?", false],
+  ["contracted negative", "hasn't the owner merged PR #44?", false],
+  ["contracted negative with curly apostrophe", "hasn’t the owner merged PR #44?", false],
+  ["completed merge of another PR", "hasn't the owner merged PR #45?", true],
+] satisfies [string, string, boolean][])("Markdown Reports distinguish recorded merges from %s questions", (_name, question, retainsRecorded) => {
+  const recorded = groupedVerificationLink(44, "recorded");
+  const independent = groupedVerificationLink(48, "confirmed");
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: The owner merged ${independent}.`,
+    `- 2026-11-25: The owner merged ${recorded}, but ${question}`,
+  ).replace("working | wait", "working | inspect PR #44 and PR #48");
+  const receipts = preparedInBothMarkdownModes(body).map((result) => ({
+    deliveries: result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)]),
+    states: [44, 48].map((expected) => result.references?.find(({ number }) => number === expected)?.state),
+  }));
+  const independentDelivery = ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24"];
+  const recordedDelivery = ["pr-44", groupedVerificationSource(44, "recorded"), "2026-11-25"];
+  const expected: typeof receipts[number] = {
+    deliveries: retainsRecorded ? [recordedDelivery, independentDelivery] : [independentDelivery],
+    states: [retainsRecorded ? "merged" : "unknown", "merged"],
+  };
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [checkedReference],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(checkedReference);
+  expect(receipts).toEqual([expected, expected]);
+});
+
+test.each([
   ["alternative with omitted copula", "is PR #44 open or PR #46 closed?"],
   ["alternative with repeated copula", "is PR #44 open or is PR #46 closed?"],
   ["conjunction with shared copula", "is PR #44 open and PR #46 closed?"],

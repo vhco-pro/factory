@@ -410,7 +410,11 @@ const reportPunctuation = new RegExp(reportLiteral +
 const reportFollowUpQualifier = new RegExp(String.raw`\b(?:${conditionalWords}|until|before|after)\b|` + nonFactualQualifier.source, "i");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
-const questionVerb = String.raw`(?:am|is|are|was|were|do|does|did|has|have|had|can|could|will|would|shall|should|may|might|must) +`;
+const factualQuestionAuxiliary = String.raw`(?:am|is|are|was|were|do|does|did|has|have|had)`;
+const modalQuestionAuxiliary = String.raw`(?:can|could|will|would|shall|should|may|might|must)`;
+const questionNegation = String.raw`(?:n['’]t)?`;
+const factualQuestionVerb = String.raw`${factualQuestionAuxiliary}${questionNegation} +`;
+const questionVerb = String.raw`(?:(?:${factualQuestionAuxiliary}|${modalQuestionAuxiliary})${questionNegation}|(?:can|won|shan)['’]t) +`;
 const questionItem = String.raw`(?:${completionIdentifier}|${assertionLink}|issue #[1-9]\d*)` + reportAnnotation;
 const questionItems = questionItem + String.raw`(?:(?:, and |, | and )${questionItem})*`;
 const questionItemEnd = String.raw`(?=$|\?|\s)`;
@@ -435,7 +439,7 @@ const questionStateLead = String.raw`${questionModifiers}(?:${questionStateVerb}
 const possibleStatus = String.raw`${questionStateLead}${statusNames}${questionTimeSuffix}`;
 const statusQuestionPredicate = String.raw`(?<states>[^?]+)${questionEnd}`;
 const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
-const invertedStatusQuestion = new RegExp(String.raw`^${questionVerb}` +
+const invertedStatusQuestion = new RegExp(String.raw`^${factualQuestionVerb}` +
   String.raw`(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
 const possibleCompletion = String.raw`${questionModifiers}${completionActions}`;
 const questionChoiceSeparator = new RegExp(reportLiteral + String.raw`|(?<boundary>${questionConjunction}|,\s*)`, "gi");
@@ -443,7 +447,7 @@ const questionActionOpening = String.raw`(?:${questionActor} +)?(?!${questionIte
   String.raw`(?:${possibleCompletion}\b|[a-z][^!?;(),]*? +${questionItems})`;
 const completionQuestionAlternatives = new RegExp(reportLiteral +
   String.raw`|(?<boundary>${questionConjunction}|,\s*(?=${questionActionOpening}))`, "gi");
-const directCompletionQuestion = new RegExp(String.raw`^${questionVerb}${questionActor} +`, "i");
+const directCompletionQuestion = new RegExp(String.raw`^${factualQuestionVerb}${questionActor} +`, "i");
 const questionActorOpening = new RegExp(String.raw`^${questionActor} +`, "i");
 const questionActionWithItems = new RegExp(String.raw`^(?<action>[a-z][^!?;()]*?) +` +
   String.raw`(?<items>${questionItems})${questionTimeSuffix}$`, "i");
