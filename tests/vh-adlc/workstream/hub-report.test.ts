@@ -2105,6 +2105,63 @@ test.each([
   }
 });
 
+test.each([
+  ["the shorthand confirmation", "Draft PR #44, is it not?", "unknown"],
+  ["the explicit confirmation", "PR #44 is draft, is it not?", "unknown"],
+  ["the plain shorthand", "Draft PR #44.", "draft"],
+] satisfies [string, string, "unknown" | "draft"][])("Markdown State scopes %s on a draft PR", (_name, assertion, state) => {
+  const body = markdown.replace("working | wait", `PR #46 is closed. ${assertion} | wait`);
+  const observation = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  for (const result of preparedInBothMarkdownModes(body)) {
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state });
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 46, state: "closed" });
+  }
+});
+
+test.each([
+  ["the active actor tag", (subject) => `The owner merged ${subject}, didn't they?`, false],
+  ["the passive subject tag", (subject) => `${subject} was merged, wasn't it?`, false],
+  ["the unqualified active merge", (subject) => `The owner merged ${subject}.`, true],
+] satisfies [string, (subject: string) => string, boolean][])("Markdown Reports retain the separate delivery after %s", (_name, render, keepsMerge) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-25: ${render(groupedVerificationLink(44, "recorded"))} ${groupedVerificationLink(46, "confirmed")} was delivered.`,
+  ).replace("working | wait", "working | inspect PR #44 and PR #46");
+  const merge = ["pr-44", groupedVerificationSource(44, "recorded"), "2026-11-25T00:00:00.000Z"];
+  const delivery = ["pr-46", groupedVerificationSource(46, "confirmed"), "2026-11-25T00:00:00.000Z"];
+  for (const result of preparedInBothMarkdownModes(body)) {
+    expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])).toEqual(keepsMerge ? [merge, delivery] : [delivery]);
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: keepsMerge ? "merged" : "unknown" });
+  }
+});
+
+test.each([
+  ["repeated predicates", "PR #42 is open and PR #44 is open", (first, last) => `${first} was merged and ${last} was merged`],
+  ["a shared predicate", "PR #42 and PR #44 are open", (first, last) => `${first} and ${last} were merged`],
+] satisfies [string, string, (first: string, last: string) => string][])("Markdown plural confirmation scopes %s and keeps separate facts", (_name, state, render) => {
+  const stateBody = markdown.replace("working | wait", `PR #46 is closed. ${state}, are they both open? | wait`);
+  const assertion = render(groupedVerificationLink(42, "first"), groupedVerificationLink(44, "second"));
+  const reportBody = markdownWithPendingReports(
+    `- 2026-11-24: ${groupedVerificationLink(46, "confirmed")} was delivered.`,
+    `- 2026-11-25: ${assertion}, were they both merged?`,
+  ).replace("working | wait", "working | inspect PR #42 and PR #44 and PR #46");
+  const observation = { kind: "pull-request", number: 44, state: "merged" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: stateBody, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  const states = preparedInBothMarkdownModes(stateBody).map((result) =>
+    [42, 44, 46].map((expected) => result.references?.find(({ number }) => number === expected)?.state));
+  const deliveries = preparedInBothMarkdownModes(reportBody).map((result) =>
+    result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt]));
+  const expectedStates: typeof states[number] = ["unknown", "unknown", "closed"];
+  const expectedReceipts = [["pr-46", groupedVerificationSource(46, "confirmed"), "2026-11-24T00:00:00.000Z"]];
+  expect({ states, deliveries }).toEqual({ states: [expectedStates, expectedStates], deliveries: [expectedReceipts, expectedReceipts] });
+});
+
 const ownershipQuestionTarget = "[issue #45](https://github.com/example/work/issues/45#discussion)";
 const confirmationQuestionTarget = "[PR #44](https://github.com/example/work/pull/44#verification)";
 const askForConfirmation = (target: string, predicate: string) => `but can you confirm ${target} ${predicate}?`;
@@ -2454,6 +2511,8 @@ test.each([
 
 test.each([
   ["a parenthetical request", " (can you confirm?)", true],
+  ["a parenthetical request with a demonstrative", " (can you confirm that?)", true],
+  ["a parenthetical request naming a different PR", " (can you confirm PR #45 was merged?)", false],
   ["a plain assertion", "", false],
 ] satisfies [string, string, boolean][])("Markdown Reports scope %s to the claim or correction it follows", (_name, ending, provisional) => {
   const independent = `- 2026-11-24: ${groupedVerificationLink(46, "confirmed")} was merged.`;
