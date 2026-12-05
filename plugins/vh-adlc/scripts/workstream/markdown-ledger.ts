@@ -292,8 +292,10 @@ const groupedRetraction = new RegExp(
 const completionTiming = /\b(?:never|not) (?:been )?(?:merge(?:d)?|deliver(?:ed)?)\b.*?\b(?:until|before)\b/i;
 const stillOpen = /\b(?:still|remains) open\b/i;
 // Shared link spans become parser-only tokens. Clause grammar never scans inside a URL.
-const assertionLink = String.raw`\uE000[lp]\d+\uE001`;
-const linkedPullSubject = String.raw`\uE000p\d+\uE001`;
+const assertionLink = String.raw`\uE000[lp]u?\d+\uE001`;
+const linkedPullSubject = String.raw`\uE000pu?\d+\uE001`;
+const qualifiedLink = new RegExp(String.raw`\uE000[lp]u\d+\uE001`);
+const emphasizedLink = new RegExp(String.raw`(?<!\\)(\*{1,3}|_{1,3})(${assertionLink})\1`, "g");
 const reportLiteral = assertionLink + "|" + parenthetical;
 const noteToken = new RegExp(assertionLink + "|( *" + parenthetical + ")", "gi");
 const evidenceLink = String.raw`(?:(?:source|evidence|proof):? )?${assertionLink}`;
@@ -321,28 +323,32 @@ const activeCompletionVerb = String.raw`(?:(?:the )?(?:owner|orchestrator) (?:th
 const completionAssertion = String.raw`(?:${correctionPrefix})?${completionSubjectList} ${passiveCompletionVerb}|` +
   String.raw`${activeCompletionVerb} ${completionSubject}`;
 const completionSubjectPosition = new RegExp(String.raw`^(?:${correctionPrefix})?(?:` +
-  String.raw`${activeCompletionVerb} (?<active>${completionSubjectList})|` +
+  String.raw`(?:${activeCompletionVerb}|(?:the )?(?:owner|orchestrator) (?:did not|never) (?:merge|deliver)) ` +
+  String.raw`(?<active>${completionSubjectList})|` +
   String.raw`(?<passive>${completionSubjectList})(?=$| ${passiveCompletionVerb}))`, "i");
 const nextCompletion = new RegExp(reportLiteral + String.raw`|(?<boundary>,\s*(?:and\s+)?|\s+and\s+)(?=` + completionAssertion + ")", "gi");
 const completedReportOpening = new RegExp(completedCheckOpening + "(?=" + completionAssertion + ")", "i");
 const correctionOpening = new RegExp("^" + correctionPrefix, "i");
 const followsPreviousClaim = new RegExp(String.raw`^(?:Update:\s*|${correctionPrefix}|(?:it|this|that|the merge|the delivery)\b)`, "i");
 const namedFollowUp = new RegExp(String.raw`^(?:Update:\s*|${correctionPrefix})?the (merge|delivery)\b`, "i");
-const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?#[1-9]\d*\b`;
+const stateNumber = String.raw`#[1-9]\d*\b(?:${assertionLink})?`;
+const stateItem = String.raw`(?:draft +)?(?:(?:PR|pull request|issue) +)?${stateNumber}`;
+const draftStateSubject = String.raw`draft (?:PR|pull request) #([1-9]\d*)\b(?:${assertionLink})?`;
+const draftState = new RegExp("^" + draftStateSubject, "i");
 const stateSubjectList = stateItem + String.raw`(?:(?:, and |, | and )` + stateItem + String.raw`)*`;
 const stateSubjectsOnly = new RegExp("^" + stateSubjectList + "$", "i");
 const stateAssertion = "(" + stateSubjectList + String.raw`) (?:(?:has been|have been|had been|is|are|was|were|stays?|remains?) )?` +
   sharedSubjects + String.raw`(?:(?:now|already|currently|still) )?(open|closed|merged|draft)\b(?!\s+(?:if|when|later)\b)`;
 const statedState = new RegExp("^" + stateAssertion, "i");
 const completedStateOpening = new RegExp(completedCheckOpening + "(?=" + stateAssertion +
-  String.raw`|draft (?:PR|pull request) #[1-9]\d*[.!?;]?$)`, "i");
+  String.raw`|${draftStateSubject}[.!?;]?$)`, "i");
 const stateClaimAtStart = new RegExp("^" + stateItem, "i");
 const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
 const stateSentenceBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>[.!?;]) +`, "g");
 const nextStateClaim = new RegExp(parenthetical + String.raw`|(?<boundary>,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` +
   questionVerb + ")?" + stateItem + ")", "gi");
 const statePrerequisite = new RegExp(String.raw`\b(?:after|before|` + conditionalWords + String.raw`)\b`, "i");
-const completedStateTiming = new RegExp(String.raw`(\b(?:open|closed|merged|draft)|#[1-9]\d*) after ` + completedChecks +
+const completedStateTiming = new RegExp(String.raw`(\b(?:open|closed|merged|draft)|${stateNumber}) after ` + completedChecks +
   String.raw`(?=[.!?;]?$)`, "i");
 const nonForgeState = new RegExp(nonFactualQualifier.source +
   String.raw`|\b(?:locally|(?:in|for|during) (?:an? |the )?local (?:run|test|check))\b`, "i");
@@ -392,18 +398,21 @@ function stateClauses(sentence: string) {
   return clauses.filter(({ text }) => !text.endsWith("?") && !hasPendingStatePrerequisite(text) && !nonForgeState.test(text));
 }
 
-type AssertionLinks = ReadonlyMap<string, { label: string; href: string }>;
+type AssertionLink = { label: string; href: string; uncertain?: AssertionTarget };
+type AssertionLinks = ReadonlyMap<string, AssertionLink>;
 const pullSubjectLabel = new RegExp("^" + completionIdentifier + "$", "i");
 
-function tokenizeAssertions(markdown: string) {
-  const links = new Map<string, { label: string; href: string }>();
+function tokenizeAssertions(markdown: string, repository: string) {
+  const links = new Map<string, AssertionLink>();
   const text = replaceMarkdownLinks(markdown, (label, href) => {
+    const reference = referenceAt(repository, href);
+    const uncertain = reference && linkLabelUncertainty(label, { kind: reference.kind, number: String(reference.number) });
     const kind = pullSubjectLabel.test(label) || pullRequestNumber(URL.parse(href)) ? "p" : "l";
-    const token = `\uE000${kind}${links.size}\uE001`;
-    links.set(token, { label, href });
+    const token = `\uE000${kind}${uncertain ? "u" : ""}${links.size}\uE001`;
+    links.set(token, { label, href, uncertain });
     return token;
   }, (outside) => outside.replace(/[\uE000\uE001]/g, "\uFFFD"));
-  return { text: text.replace(codeSpan, "[code]").replace(quotedNote, "[quote]"), links };
+  return { text: text.replace(codeSpan, "[code]").replace(quotedNote, "[quote]").replace(emphasizedLink, "$2"), links };
 }
 
 function* assertionLinksIn(text: string, links: AssertionLinks) {
@@ -420,10 +429,13 @@ function renderAssertionLinks(text: string, links: AssertionLinks, render: (labe
   });
 }
 
-function completionSubjectLinks(markdown: string) {
-  const subject = completionSubjectPosition.exec(markdown.trim().replace(completedReportOpening, ""))?.groups;
-  return new Set([...withoutNotes(subject?.active ?? subject?.passive ?? "").matchAll(new RegExp(linkedPullSubject, "g"))]
-    .map(([token]) => token));
+function completionSubjects(markdown: string) {
+  const subject = completionSubjectPosition.exec(plain(markdown, Infinity).replace(completedReportOpening, ""))?.groups;
+  return withoutNotes(subject?.active ?? subject?.passive ?? "");
+}
+
+function linkedUncertainty(subjects: string, links: AssertionLinks) {
+  return [...assertionLinksIn(subjects, links)].flatMap(({ uncertain }) => uncertain ? [uncertain] : []);
 }
 
 function completionText(markdown: string, links: AssertionLinks, repository: string) {
@@ -438,7 +450,8 @@ function completionText(markdown: string, links: AssertionLinks, repository: str
     const named = assertionTargets(label);
     if (!named.length || named.some((target) => target.number !== number || target.kind === "issue")) return label;
     // Descriptions of the named subject are display text. A linked note elsewhere is still prose.
-    validatedSubjects ??= completionSubjectLinks(markdown);
+    validatedSubjects ??= new Set([...completionSubjects(markdown).matchAll(new RegExp(linkedPullSubject, "g"))]
+      .map(([subject]) => subject));
     return validatedSubjects.has(token) ? "PR #" + number : label;
   }), Infinity);
 }
@@ -499,7 +512,7 @@ function noteEvidenceExclusions(note: string, offset: number, excluded: Set<numb
 }
 
 function scopeUncertaintyNotes(markdown: string, repository?: string, previous: string[] = [], links?: AssertionLinks) {
-  const uncertain: AssertionTarget[] = [];
+  const uncertain = links && qualifiedLink.test(markdown) ? linkedUncertainty(completionSubjects(markdown), links) : [];
   const excludedEvidence = new Set<number>();
   if (!markdown.includes("(")) return { text: markdown, uncertain, excludedEvidence };
   const referenceText = (text: string) => plain(links ? renderAssertionLinks(text, links,
@@ -520,12 +533,20 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   return { text: text.trim(), uncertain, excludedEvidence };
 }
 
+function linkLabelUncertainty(label: string, target: AssertionTarget) {
+  const display = plain(label.replace(codeSpan, "[code]").replace(quotedNote, "[quote]"), Infinity);
+  if (!uncertaintyQualifier.test(display)) return;
+  const name = (target.kind === "issue" ? "issue #" : "PR #") + target.number;
+  const { text, uncertain } = scopeUncertaintyNotes(name + " " + display);
+  if (uncertaintyQualifier.test(text) || includesTarget(uncertain, target.number, target.kind)) return target;
+}
+
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };
 type PullCorrection = PullCompletion & { correctedDay?: string };
 
 function recordedPullRequests(markdown: string, repository?: string): { claims: PullCompletion[]; retractions: PullCorrection[] } {
   if (repository) {
-    const { text: assertions, links } = tokenizeAssertions(markdown);
+    const { text: assertions, links } = tokenizeAssertions(markdown, repository);
     // Keep the original links with each assertion. Only clause boundaries outside
     // links, quotes and parentheses can start a different assertion.
     let start = 0;
@@ -863,7 +884,7 @@ function observedReferences(repository: string, lines: string[], activities: str
   }
   const fields = lines.filter((line) => /^\s*\|.*\|\s*$/.test(line)).slice(2).flatMap(cells);
   for (const field of fields) {
-    const { text, links } = tokenizeAssertions(field);
+    const { text, links } = tokenizeAssertions(field, repository);
     for (const { href } of assertionLinksIn(text, links)) {
       const reference = referenceAt(repository, href);
       if (!reference) continue;
@@ -882,12 +903,16 @@ function observedReferences(repository: string, lines: string[], activities: str
       if (Number.isSafeInteger(number)) recordKind(number, label.toLowerCase() === "issue" ? "issue" : "pull-request");
     }
   }
-  const stateAssertions = activities.map((activity) => {
-    const { text, links } = tokenizeAssertions(activity);
-    return plain(renderAssertionLinks(text, links, (_label, href) => assertionReference(repository, href)), Infinity);
-  }).flatMap((activity) => splitAssertions(activity, stateSentenceBoundary, true)).flatMap(stateClauses);
-  for (const { text: assertion, uncertain } of stateAssertions) {
-    const draftId = /^draft (?:PR|pull request) #([1-9]\d*)\b/i.exec(assertion);
+  const stateAssertions = activities.flatMap((activity) => {
+    const { text, links } = tokenizeAssertions(activity, repository);
+    // Keep qualifier tokens only beside their reference, then inspect the parsed subjects.
+    const projected = plain(renderAssertionLinks(text, links, (_label, href, token) =>
+      assertionReference(repository, href) + (links.get(token)?.uncertain ? token : "")), Infinity);
+    return splitAssertions(projected, stateSentenceBoundary, true).flatMap(stateClauses)
+      .map((assertion) => ({ ...assertion, links }));
+  });
+  for (const { text: assertion, uncertain, links } of stateAssertions) {
+    const draftId = draftState.exec(assertion);
     if (draftId) {
       const predicate = assertion.slice(draftId[0].length).trim();
       const notCurrent = /\b(?:(?:never|not(?: yet)?)(?: been)?|(?:will|would|may|might|could) be|yet to be) (?:(?:actually|ever|even) )?(?:created|opened|filed|drafted)\b/i.test(predicate) ||
@@ -897,10 +922,11 @@ function observedReferences(repository: string, lines: string[], activities: str
     }
     const detail = draftId ? assertion.slice("draft ".length) : assertion;
     const stated = statedState.exec(detail);
+    const unconfirmed = [...uncertain, ...linkedUncertainty(stated?.[1] ?? draftId?.[0] ?? "", links)];
     if (!stated) {
       const id = draftId?.[1];
       const number = Number(id);
-      if (id && Number.isSafeInteger(number) && !includesTarget(uncertain, id, "pull-request")) {
+      if (id && Number.isSafeInteger(number) && !includesTarget(unconfirmed, id, "pull-request")) {
         recordState({ number, kind: "pull-request", state: "draft" });
       }
       continue;
@@ -913,7 +939,7 @@ function observedReferences(repository: string, lines: string[], activities: str
       const number = Number(id);
       if (!Number.isSafeInteger(number)) continue;
       const kind = namedKind ?? references.get(number)?.kind ?? groupKind;
-      if (includesTarget(uncertain, id, kind)) continue;
+      if (includesTarget(unconfirmed, id, kind)) continue;
       if (kind === "issue" && (state === "open" || state === "closed")) recordState({ number, kind, state });
       if (kind === "pull-request" && (state === "open" || state === "closed" || state === "merged" || state === "draft")) {
         recordState({ number, kind, state });
