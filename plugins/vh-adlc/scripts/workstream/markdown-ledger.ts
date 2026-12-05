@@ -891,10 +891,8 @@ function questionTargets(propositions: QuestionProposition[], projectItems: (ite
   });
 }
 
-function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks) {
-  const [{ text }, ...questions] = splitAssertions(markdown, reportQuestionJoin);
-  if (!questions.length || reportQuestionOpening.test(completionText(text, links))) return;
-  const alternatives = questions.flatMap((part) => splitAssertions(part.text, reportQuestionAlternatives));
+function resolveClaimQuestions(questions: string[], text: string, repository: string, links: AssertionLinks) {
+  const alternatives = questions.flatMap((part) => splitAssertions(part, reportQuestionAlternatives));
   const propositions = alternatives.flatMap((alternative) => questionedPropositions(alternative.text));
   const tags = alternatives.flatMap(({ text: alternative }) => {
     const tag = bareConfirmationTag.exec(alternative)?.groups;
@@ -905,6 +903,36 @@ function scopeTerminalQuestion(markdown: string, repository: string, links: Asse
   const projectItems = (items: string) => projectedReportVerification(items, repository, links);
   const uncertain = [...questionTargets(propositions, projectItems, antecedents),
     ...tags.flatMap(({ pronoun, auxiliary }) => pronounTargets(pronoun, antecedents, { auxiliary }))];
+  const recognized = tags.length > 0 || propositions.some(({ predicates }) => predicates.length > 0);
+  return { recognized, uncertain };
+}
+
+function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks) {
+  const [{ text }, ...questions] = splitAssertions(markdown, reportQuestionJoin);
+  if (!questions.length || reportQuestionOpening.test(completionText(text, links))) return;
+  const { uncertain } = resolveClaimQuestions(questions.map((part) => part.text), text, repository, links);
+  return { text, uncertain };
+}
+
+function scopeParentheticalQuestions(markdown: string, repository: string, links: AssertionLinks) {
+  let retained = "";
+  let cursor = 0;
+  const uncertain: AssertionTarget[] = [];
+  const text = markdown.replace(noteToken, (token, note: string | undefined, offset: number) => {
+    if (!note) return token;
+    const description = note.trimStart().slice(1, -1).trim();
+    const [opening, ...following] = splitAssertions(description, reportStatementBoundary, true);
+    const question = opening.text.trimEnd();
+    if (!question.endsWith("?") || following.some(({ text }) => text.trim() && !independentEvidence.test(text))) return token;
+    const preceding = retained + markdown.slice(cursor, offset);
+    const resolution = resolveClaimQuestions([question], preceding, repository, links);
+    if (!resolution.recognized) return token;
+    uncertain.push(...resolution.uncertain);
+    // The question and any links it cites cannot supply Source evidence.
+    retained = preceding;
+    cursor = offset + token.length;
+    return "";
+  });
   return { text, uncertain };
 }
 
@@ -947,18 +975,8 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   const subjects = assertionTargets(referenceText(withoutNotes(markdown)));
   if (!subjects.length) subjects.push(...previous.map((number) => ({ number, kind: "pull-request" as const })));
   const text = markdown.replace(noteToken, (token, note: string | undefined, offset: number) => {
-    if (!note) return token;
+    if (!note || !uncertaintyQualifier.test(note)) return token;
     const description = referenceText(note.trimStart().slice(1, -1));
-    const request = description.endsWith("?") ? verificationRequest.exec(description) : null;
-    const questions = request ? addressedQuestionPropositions(description.slice(request[0].length)) : [];
-    if (subjects.length && questions.some(({ predicates }) => predicates.length > 0)) {
-      // Bind the question to the enclosing claims and keep its links out of Source evidence.
-      const targets = questionTargets(questions, (items) => items, [{ targets: subjects }]);
-      uncertain.push(...targets.filter(({ number, kind }) => includesTarget(subjects, number, kind)));
-      for (const link of note.matchAll(new RegExp(assertionLink, "g"))) excludedEvidence.add(offset + link.index);
-      return "";
-    }
-    if (!uncertaintyQualifier.test(note)) return token;
     const named = noteSubjects.exec(description)?.[1];
     noteEvidenceExclusions(note, offset, excludedEvidence, named !== undefined);
     if (!named) return token;
@@ -1164,13 +1182,14 @@ function recordedPullRequests(markdown: string, repository?: string, reportDay?:
       correctionContext = correctionUncertainty(clause, [...uncertain, ...verification.uncertain], correctionContext);
     };
     const statements = splitAssertions(assertions, reportStatementBoundary);
-    for (const [statementIndex, { text: statement }] of statements.entries()) {
+    for (const [statementIndex, { text: original }] of statements.entries()) {
       // Keep check metadata separate from the ordinary clause and evidence parsing.
       const finalBoundary = statements[statementIndex + 1]?.precedingBoundary;
+      const { text: statement, uncertain: nestedUncertainty } = scopeParentheticalQuestions(original, repository, links);
       const question = finalBoundary === "?" ? scopeTerminalQuestion(statement, repository, links) : undefined;
       const affirmative = finalBoundary === "?" ? question?.text : statement;
       const uncertainty = affirmative === undefined ? [] :
-        [...(question?.uncertain ?? []), ...reportStatementUncertainty(affirmative, repository, links)];
+        [...nestedUncertainty, ...(question?.uncertain ?? []), ...reportStatementUncertainty(affirmative, repository, links)];
       let start = 0;
       const punctuation = [...statement.matchAll(reportPunctuation)];
       for (const [index, match] of punctuation.entries()) {
@@ -1526,13 +1545,14 @@ function observedReferences(repository: string, lines: string[], activities: str
   }
   const stateAssertions = activities.flatMap((activity) => {
     const { text, links } = tokenizeAssertions(activity, repository, stateLinkQualifier);
-    return splitAssertions(plain(text, Infinity), stateSentenceBoundary, true).flatMap(({ text: sentence }) => {
+    return splitAssertions(plain(text, Infinity), stateSentenceBoundary, true).flatMap(({ text: original }) => {
       // Read named checks while their original Source links are still identifiable.
+      const { text: sentence, uncertain: nestedUncertainty } = scopeParentheticalQuestions(original, repository, links);
       const question = sentence.endsWith("?");
       const scope = question ? scopeTerminalQuestion(sentence, repository, links) : undefined;
       const affirmative = question ? scope?.text : sentence.replace(/[.!;]$/, "");
       const uncertainty = affirmative === undefined ? [] :
-        [...(scope?.uncertain ?? []), ...reportStatementUncertainty(affirmative, repository, links)];
+        [...nestedUncertainty, ...(scope?.uncertain ?? []), ...reportStatementUncertainty(affirmative, repository, links)];
       // Keep qualifier tokens only beside their reference, then inspect the parsed subjects.
       const stateText = question ? affirmative ?? sentence : sentence;
       const projected = plain(renderAssertionLinks(stateText, links, (_label, href, token) =>

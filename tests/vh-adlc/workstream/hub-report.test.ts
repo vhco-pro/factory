@@ -2575,12 +2575,65 @@ test.each([
 });
 
 test.each([
+  ["the direct parenthetical", " (was it merged?).", undefined],
+  ["the same direct terminal question", ", but was it merged?", undefined],
+  ["a confirmation with its own local evidence", " (can you confirm it was merged? [Check](https://github.com/example/work/pull/44#provisional)).", undefined],
+  ["a separate predicate with its own local evidence", " (can you confirm it was delivered? [Check](https://github.com/example/work/pull/44#provisional)).",
+    "https://github.com/example/work/pull/44"],
+] satisfies [string, string, string | undefined][])("Markdown keeps question evidence separate from a merge for %s", (_name, ending, source) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: ${groupedVerificationLink(46, "confirmed")} was delivered.`,
+    `- 2026-11-25: PR #44 was merged${ending}`,
+  ).replace("working | wait", "PR #44 is draft. | wait");
+  const observation = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  const reports = preparedInBothMarkdownModes(body);
+  const expectedDeliveries = [
+    ...(source ? [["pr-44", source, "2026-11-25T00:00:00.000Z"]] : []),
+    ["pr-46", groupedVerificationSource(46, "confirmed"), "2026-11-24T00:00:00.000Z"],
+  ];
+  expect({
+    states: reports.map((result) => result.references?.find(({ number }) => number === 44)?.state),
+    deliveries: [...reports, checked].map((result) => result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])),
+  }).toEqual({
+    states: source ? ["unknown", "unknown"] : ["draft", "draft"],
+    deliveries: [expectedDeliveries, expectedDeliveries, expectedDeliveries],
+  });
+});
+
+test.each([
+  ["the nested named request", " (can you confirm PR #44 was merged?)."],
+  ["the nested plural request", " (can you confirm they were both merged?)."],
+  ["the terminal plural question", ", were they both merged?"],
+])("Markdown scopes mixed completion predicates before %s", (_name, question) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-25: ${groupedVerificationLink(44, "merge")} was merged and ${groupedVerificationLink(46, "delivery")} was delivered${question}`,
+  ).replace("working | wait", "working | inspect PR #44 and PR #46");
+  const observation = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  for (const result of [...preparedInBothMarkdownModes(body), checked]) {
+    expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])).toEqual([
+      ["pr-46", groupedVerificationSource(46, "delivery"), "2026-11-25T00:00:00.000Z"],
+    ]);
+  }
+});
+
+test.each([
   ["a parenthetical request", " (can you confirm?)", true, undefined],
   ["a parenthetical request with a demonstrative", " (can you confirm that?)", true, undefined],
   ["a parenthetical request with a pronoun", " (can you confirm it?)", true, undefined],
   ["a parenthetical request to confirm the same full predicate", " (can you confirm it was merged?)", true, " (can you confirm it was never merged?)"],
   ["a parenthetical request to confirm a different predicate", " (can you confirm it was delivered?)", false, undefined],
   ["a parenthetical request naming a different PR", " (can you confirm PR #45 was merged?)", false, undefined],
+  ["a parenthetical request naming the same number in another repository",
+    " (can you confirm [PR #44](https://github.com/example/other/pull/44#check) was merged?)", false,
+    " (can you confirm [PR #44](https://github.com/example/other/pull/44#check) was never merged?)"],
   ["a plain assertion", "", false, undefined],
 ] satisfies [string, string, boolean, string | undefined][])("Markdown Reports scope %s to the claim or correction it follows", (_name, ending, provisional, correctionEnding = ending) => {
   const independent = `- 2026-11-24: ${groupedVerificationLink(46, "confirmed")} was merged.`;
