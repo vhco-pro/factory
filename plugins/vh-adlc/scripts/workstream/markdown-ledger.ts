@@ -310,7 +310,8 @@ const namedLinkOpening = String.raw`(?:(?:and|but) )?${itemIdentifier}`;
 const namedLinkPredicate = String.raw`(?:is|are|was|were|has|have|had|can|could|will|would|must|may|might|should|needs?|requires?|stays?|remains?)\b`;
 const linkSubjectBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>(?:[.;]\s*(?=${namedLinkOpening})|` +
   String.raw`${annotationSeparator}\s*(?=${namedLinkOpening} (?:${namedLinkPredicate}|${linkCondition}))))`, "gi");
-const inlineLinkUncertainty = new RegExp(plainUncertainty + "|" + rehearsalQualifier.source, "i");
+const inlineLinkUncertainty = new RegExp(plainUncertainty, "i");
+const linkedRehearsalQualifier = new RegExp(rehearsalQualifier.source, "gi");
 const negatedLinkQualifier = /\b(?:not|no|never)(?: (?:just|only))? *$/i;
 const optionalNotesInstruction = /\b(?:see|consult|refer to) (?:the )?notes?,? if (?:needed|necessary|you need (?:more|further) details?)\b/gi;
 const foreignForgeItem = "[foreign GitHub item]";
@@ -368,7 +369,7 @@ const completedLinkTiming = new RegExp("^after " + completedChecks, "i");
 const continuedLinkChecks = new RegExp(String.raw`^,\s*(?:(?:and|or|but) )?${checkSubject}\b`, "i");
 const checkNotesReference = /^(?:is|are|was|were) (?:listed|recorded|documented|described) in (?:the )?notes?\b/i;
 const pendingReview = String.raw`(?:(?:(?:the )?${reviewRole} (?:still )?|still )(?:(?:has|have) (?:yet )?to|needs? to|must) ` +
-  String.raw`(?:sign off|approve|confirm|review|verify|validate)|${verifyingRole}sign[- ]off (?:is )?(?:still )?(?:pending|required|outstanding))\b`;
+  String.raw`(?:still )?(?:sign off|approve|confirm|review|verify|validate)|${verifyingRole}sign[- ]off (?:is )?(?:still )?(?:pending|required|outstanding))\b`;
 const linkClauseSeparator = new RegExp(annotationSeparator);
 const stateLinkQualifier = linkQualifier(String.raw`(?:${linkCondition}|${localStateQualifier}|${statePrerequisite.source}|${pendingReview})`, true);
 const completedStateTiming = new RegExp(String.raw`(\b(?:open|closed|merged|draft)|${stateNumber}) after ` + completedChecks +
@@ -587,9 +588,17 @@ function completedChecksInLabel(clause: string) {
     (!continuedChecks || checkNotesReference.test(rest.slice(continuedChecks[0].length).trimStart()));
 }
 
+function linkRehearsalOnset(text: string) {
+  for (const match of text.matchAll(linkedRehearsalQualifier)) {
+    if (!negatedLinkQualifier.test(text.slice(0, match.index))) return match.index;
+  }
+}
+
 function linkQualifierOnset(text: string, qualifier: LinkQualifier) {
   const description = text.replace(optionalNotesInstruction, (instruction) => " ".repeat(instruction.length));
-  const inline = inlineLinkUncertainty.exec(description)?.index;
+  const firstUncertainty = Math.min(inlineLinkUncertainty.exec(description)?.index ?? Infinity,
+    linkRehearsalOnset(description) ?? Infinity);
+  const inline = Number.isFinite(firstUncertainty) ? firstUncertainty : undefined;
   let localTimingEnds = 0;
   for (const boundary of description.matchAll(qualifier.boundary)) {
     const start = boundary.index + boundary[0].length;
@@ -628,8 +637,9 @@ function qualifyingLinkAnnotation(text: string, target: AssertionTarget, qualifi
       if (named && !includesTarget(assertionTargets(named[1]), target.number, target.kind)) continue;
       const body = named ? note.slice(named[0].length).trimStart() : note;
       const scope = linkClauseScope(body, target, qualifier);
-      if (scope.matches && (scope.qualifies || nonFactualQualifier.test(`(${withoutNotes(body).trim()})`) ||
-        qualifyingLinkAnnotation(body, target, qualifier))) return true;
+      const annotation = `(${withoutNotes(body).trim()})`;
+      if (scope.matches && (scope.qualifies || uncertaintyQualifier.test(annotation) ||
+        linkRehearsalOnset(annotation) !== undefined || qualifyingLinkAnnotation(body, target, qualifier))) return true;
     }
   }
   return false;
