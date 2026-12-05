@@ -270,7 +270,10 @@ const rehearsalQualifier = new RegExp(
     String.raw`\b|` + exampleEvent + String.raw` only\b)|\(\s*` +
     String.raw`(?:(?!(?:not|no|never|after|following)\b|non-)[\w-]+ )*` + exampleEvent + String.raw`(?: only)?\s*\)`, "i");
 const nonFactualQualifier = new RegExp(rehearsalQualifier.source + "|" + uncertaintyQualifier.source, "i");
-const linkLabelQualifier = new RegExp(nonFactualQualifier.source + String.raw`|\(\s*${conditionalWords}\b`, "i");
+const linkCondition = String.raw`(?:only )?${conditionalWords}\b`;
+const linkLabelNote = new RegExp(nonFactualQualifier.source +
+  String.raw`|\(\s*(?:${annotationPart}*?${annotationSeparator}\s*)?${linkCondition}`, "i");
+const completionLinkQualifier = { note: linkLabelNote, suffix: new RegExp("^" + linkCondition, "i") };
 const correctionPrefix = String.raw`Correction(?: to \d{4}-\d{2}-\d{2})?:\s*`;
 const datedCorrection = /^Correction to (\d{4}-\d{2}-\d{2}):/i;
 const unconfirmedMerge = new RegExp(String.raw`\b(?:${correctionPrefix}|(?:still|remains) open\b)|` + nonFactualQualifier.source, "i");
@@ -304,6 +307,7 @@ const evidenceLinkList = String.raw`${evidenceLink}(?:${listSeparator}${evidence
 const noteEvidenceBoundary = new RegExp(String.raw`${evidenceLinkList}|${parenthetical}|(?<boundary>[,;]|\.(?=\s|$)|[\u2013\u2014]| - )`, "gi");
 const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, "i");
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
+const linkedSubjectPrefix = new RegExp(String.raw`^(${itemIdentifier})(?: *${annotationSeparator} *| +)`, "i");
 const foreignForgeItem = "[foreign GitHub item]";
 const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`;
 const noteSubjects = new RegExp(String.raw`^(?:for |on |about |regarding )?(${identifiedItem}(?:${listSeparator}${identifiedItem})*)`, "i");
@@ -338,8 +342,10 @@ const draftStateSubject = String.raw`draft (?:PR|pull request) #([1-9]\d*)\b(?:$
 const draftState = new RegExp("^" + draftStateSubject, "i");
 const stateSubjectList = stateItem + String.raw`(?:(?:, and |, | and )` + stateItem + String.raw`)*`;
 const stateSubjectsOnly = new RegExp("^" + stateSubjectList + "$", "i");
-const stateAssertion = "(" + stateSubjectList + String.raw`) (?:(?:has been|have been|had been|is|are|was|were|stays?|remains?) )?` +
-  sharedSubjects + String.raw`(?:(?:now|already|currently|still) )?(open|closed|merged|draft)\b(?!\s+(?:if|when|later)\b)`;
+const statePredicate = "(" + stateSubjectList + String.raw`) (?:(?:has been|have been|had been|is|are|was|were|stays?|remains?) )?` +
+  sharedSubjects + String.raw`(?:(?:now|already|currently|still) )?(open|closed|merged|draft)\b`;
+const statePredicateAtStart = new RegExp("^" + statePredicate, "i");
+const stateAssertion = statePredicate + String.raw`(?!\s+(?:if|when|later)\b)`;
 const statedState = new RegExp("^" + stateAssertion, "i");
 const completedStateOpening = new RegExp(completedCheckOpening + "(?=" + stateAssertion +
   String.raw`|${draftStateSubject}[.!?;]?$)`, "i");
@@ -350,8 +356,11 @@ const nextStateClaim = new RegExp(parenthetical + String.raw`|(?<boundary>,\s*(?
   questionVerb + ")?" + stateItem + ")", "gi");
 const statePrerequisite = new RegExp(String.raw`\b(?:after|before|` + conditionalWords + String.raw`)\b`, "i");
 const localStateQualifier = String.raw`\b(?:locally|(?:in|for|during) (?:an? |the )?local (?:run|test|check))\b`;
-const stateLinkQualifier = new RegExp(linkLabelQualifier.source +
-  String.raw`|\(\s*(?:${localStateQualifier}\s*\)|${statePrerequisite.source})`, "i");
+const stateLinkQualifier = {
+  note: new RegExp(linkLabelNote.source +
+    String.raw`|\(\s*(?:${localStateQualifier}(?=\s*(?:${annotationSeparator}|\)))|${statePrerequisite.source})`, "i"),
+  suffix: new RegExp(String.raw`^(?:${linkCondition}|${localStateQualifier}|${statePrerequisite.source})`, "i"),
+};
 const completedStateTiming = new RegExp(String.raw`(\b(?:open|closed|merged|draft)|${stateNumber}) after ` + completedChecks +
   String.raw`(?=[.!?;]?$)`, "i");
 const nonForgeState = new RegExp(nonFactualQualifier.source + "|" + localStateQualifier, "i");
@@ -360,25 +369,27 @@ const sharedQualifier = new RegExp(String.raw`\b(?:both|all)(?:(?: (?:only|just)
   uncertainty + String.raw`)\b`, "i");
 
 function splitAssertions(text: string, separator: RegExp, keepBoundary = false) {
-  const parts: string[] = [];
+  const parts: { text: string; precedingBoundary: string }[] = [];
   let start = 0;
+  let precedingBoundary = "";
   for (const token of text.matchAll(separator)) {
     const boundary = token.groups?.boundary;
     if (!boundary) continue;
-    parts.push(text.slice(start, token.index + (keepBoundary ? boundary.length : 0)));
+    parts.push({ text: text.slice(start, token.index + (keepBoundary ? boundary.length : 0)), precedingBoundary });
     start = token.index + token[0].length;
+    precedingBoundary = boundary;
   }
-  parts.push(text.slice(start));
+  parts.push({ text: text.slice(start), precedingBoundary });
   return parts;
 }
 
 function conjoinedClauses(sentence: string, separator: RegExp, subjectsOnly: RegExp,
     subjectText = (part: string) => plain(part, Infinity)) {
-  const clauses: string[] = [];
+  const clauses: ReturnType<typeof splitAssertions> = [];
   for (const fragment of splitAssertions(sentence, separator)) {
     const previous = clauses.at(-1);
-    if (previous !== undefined && subjectsOnly.test(subjectText(previous))) {
-      clauses[clauses.length - 1] = previous + " and " + fragment;
+    if (previous !== undefined && subjectsOnly.test(subjectText(previous.text))) {
+      previous.text += " and " + fragment.text;
     } else clauses.push(fragment);
   }
   return clauses;
@@ -388,24 +399,38 @@ function hasPendingStatePrerequisite(clause: string) {
   return statePrerequisite.test(clause.replace(completedStateTiming, "$1")) || uncertaintyQualifier.test(clause);
 }
 
+function prerequisiteBelongsToLastState(clause: string, precedingBoundary: string) {
+  const state = statePredicateAtStart.exec(clause);
+  if (!state) return false;
+  if (precedingBoundary.startsWith(",")) return true;
+  const subjects = assertionTargets(state[1]);
+  const named = assertionTargets(clause.slice(state[0].length));
+  return named.length > 0 && named.every(({ number, kind }) => includesTarget(subjects, number, kind));
+}
+
 function stateClauses(sentence: string) {
   sentence = sentence.replace(completedStateOpening, "");
   const parts = conjoinedClauses(sentence, nextStateClaim, stateSubjectsOnly);
-  const clauses = parts.map((clause) => scopeUncertaintyNotes(clause));
+  const clauses = parts.map(({ text }) => scopeUncertaintyNotes(text));
   const first = clauses[0].text;
   const last = clauses.at(-1)!.text;
   if (!stateClaimAtStart.test(first) && (hasPendingStatePrerequisite(first) || nonForgeState.test(first))) return [];
   if (sentence.endsWith("?") && !stateQuestionAtStart.test(last)) return [];
-  const joinedByAnd = /\band +$/i.test(sentence.slice(0, sentence.length - parts.at(-1)!.length));
-  if (clauses.length > 1 && (sharedQualifier.test(last) || joinedByAnd && hasPendingStatePrerequisite(last))) return [];
+  if (clauses.length > 1) {
+    const { precedingBoundary } = parts.at(-1)!;
+    if (sharedQualifier.test(last)) return [];
+    if (/\band\b/i.test(precedingBoundary) && hasPendingStatePrerequisite(last) &&
+      !prerequisiteBelongsToLastState(last, precedingBoundary)) return [];
+  }
   return clauses.filter(({ text }) => !text.endsWith("?") && !hasPendingStatePrerequisite(text) && !nonForgeState.test(text));
 }
 
 type AssertionLink = { label: string; href: string; uncertain?: AssertionTarget };
 type AssertionLinks = ReadonlyMap<string, AssertionLink>;
+type LinkQualifier = { note: RegExp; suffix: RegExp };
 const pullSubjectLabel = new RegExp("^" + completionIdentifier + "$", "i");
 
-function tokenizeAssertions(markdown: string, repository: string, qualifier = linkLabelQualifier) {
+function tokenizeAssertions(markdown: string, repository: string, qualifier = completionLinkQualifier) {
   const links = new Map<string, AssertionLink>();
   const text = replaceMarkdownLinks(markdown, (label, href) => {
     const reference = referenceAt(repository, href);
@@ -489,10 +514,10 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
 }
 
 function completionBeforeQuestion(markdown: string, links: AssertionLinks, repository: string) {
-  const [assertion, question] = splitAssertions(markdown, reportQuestionJoin);
+  const [assertion, question] = splitAssertions(markdown, reportQuestionJoin).map(({ text }) => text);
   if (question === undefined || completionQuestionOpening.test(completionText(assertion, links, repository))) return undefined;
   const subjectText = (part: string) => completionText(part, links, repository);
-  const last = subjectText(conjoinedClauses(assertion, nextCompletion, completionSubjectsOnly, subjectText).at(-1)!);
+  const last = subjectText(conjoinedClauses(assertion, nextCompletion, completionSubjectsOnly, subjectText).at(-1)!.text);
   return [reportedMergeList, reportedMerge, reportedPassiveMergeList, reportedDeliveryList, reportedDelivery, reportedPassiveDeliveryList]
     .some((pattern) => pattern.test(last)) ? assertion : undefined;
 }
@@ -537,12 +562,15 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   return { text: text.trim(), uncertain, excludedEvidence };
 }
 
-function linkLabelUncertainty(label: string, target: AssertionTarget, qualifier: RegExp) {
+function linkLabelUncertainty(label: string, target: AssertionTarget, qualifier: LinkQualifier) {
   const display = plain(label.replace(codeSpan, "[code]").replace(quotedNote, "[quote]"), Infinity);
-  if (!qualifier.test(display)) return;
+  const subject = linkedSubjectPrefix.exec(display);
+  if (subject && qualifier.suffix.test(display.slice(subject[0].length)) &&
+    includesTarget(assertionTargets(subject[1]), target.number, target.kind)) return target;
+  if (!qualifier.note.test(display)) return;
   const name = (target.kind === "issue" ? "issue #" : "PR #") + target.number;
-  const { text, uncertain } = scopeUncertaintyNotes(name + " " + display, undefined, [], undefined, qualifier);
-  if (qualifier.test(text) || includesTarget(uncertain, target.number, target.kind)) return target;
+  const { text, uncertain } = scopeUncertaintyNotes(name + " " + display, undefined, [], undefined, qualifier.note);
+  if (qualifier.note.test(text) || includesTarget(uncertain, target.number, target.kind)) return target;
 }
 
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };
@@ -597,7 +625,7 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly, (part) => completionText(part, links, repository));
       let continuation: AssertionTarget[] | undefined;
-      return parts.map((part, index) => {
+      return parts.map(({ text: part }, index) => {
         const current = scopeUncertaintyNotes(part, repository, [], links);
         const currentClause = completionText(current.text, links, repository);
         if (correctionOpening.test(currentClause)) {
@@ -912,7 +940,7 @@ function observedReferences(repository: string, lines: string[], activities: str
     // Keep qualifier tokens only beside their reference, then inspect the parsed subjects.
     const projected = plain(renderAssertionLinks(text, links, (_label, href, token) =>
       assertionReference(repository, href) + (links.get(token)?.uncertain ? token : "")), Infinity);
-    return splitAssertions(projected, stateSentenceBoundary, true).flatMap(stateClauses)
+    return splitAssertions(projected, stateSentenceBoundary, true).flatMap(({ text }) => stateClauses(text))
       .map((assertion) => ({ ...assertion, links }));
   });
   for (const { text: assertion, uncertain, links } of stateAssertions) {

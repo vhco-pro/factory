@@ -1124,6 +1124,31 @@ test("an explicitly shared trailing State qualifier applies to each part", () =>
   }
 });
 
+test.each([
+  ["the reported comma-and case", "PR #41 is open, and PR #43 stays closed if the owner approves #43.", "open"],
+  ["a trailing condition on the named last item", "PR #41 is open and PR #43 stays closed if the owner approves PR #43.", "open"],
+  ["two full clauses with a comma", "PR #41 is open, and PR #43 stays closed if the owner approves.", "open"],
+  ["a semicolon boundary", "PR #41 is open; PR #43 stays closed if the owner approves #43.", "open"],
+  ["an ambiguous trailing condition", "PR #41 is open and PR #43 stays closed if the owner approves.", "unknown"],
+  ["an explicitly shared condition", "PR #41 is open, and PR #43 stays closed, both only if the owner approves #43.", "unknown"],
+  ["a shared leading condition", "If the owner approves #43, PR #41 is open, and PR #43 stays closed.", "unknown"],
+])("Markdown State scopes separate and shared prerequisites for %s", (_name, text, firstState) => {
+  const body = markdown.replace("working | wait", text + " | Inspect PR #41 and PR #43");
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  const repository = "https://github.com/example/work";
+  const plain = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  const first = { kind: "pull-request", number: 41, state: firstState };
+  const second = { kind: "pull-request", number: 43, state: "unknown" };
+  for (const result of [plain, observed]) {
+    expect(result.references).toEqual(expect.arrayContaining([first, second]));
+  }
+  const checked = { ...second, state: "closed" };
+  const verified = prepared({ repository, markdown: body, references: [checked] }, ["--markdown-observations", ...args]);
+  expect(verified.references).toEqual(expect.arrayContaining([first, checked]));
+});
+
 test("the latest delivery can follow an unretracted merged state", () => {
   const doc = markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
     "## Reports\n- 2026-11-27: PR #41 was merged.\n- 2026-11-28: PR #41 was delivered.\n\n## Owner decisions");
@@ -2758,6 +2783,60 @@ test.each(["locally", "in a local check", "after approval"])("Markdown State kee
     }
     expect(state.checked.references).toContainEqual(checkedReference);
   }
+});
+
+test.each([
+  ["explicit approval condition", "PR #43 if approved", false],
+  ["comma before an approval condition", "PR #43, if approved", false],
+  ["dash and an exclusive approval condition", "PR #43 — only if approved", false],
+  ["parenthetical condition after a description", "PR #43 (release candidate, only if approved)", false],
+  ["quoted approval condition", 'PR #43 "if approved"', true],
+  ["explicitly unconditional label", "PR #43 with no approval condition", true],
+])("Markdown direct conditions on linked subjects remain local for %s", (_name, label, confirmed) => {
+  const link = `[${label}](${descriptiveCompletionSource})`;
+  const checkedReference = { kind: "pull-request", number: 43, state: "closed" };
+  const sibling = { kind: "pull-request", number: 41, state: "open" };
+  const state = prepareLinkedAssertion(markdown.replace("working | wait", `PR #41 and ${link} are open. | wait`), [checkedReference]);
+  const promoted = prepareLinkedAssertion(markdown.replace("PR #20 merged.", `The owner merged PR #41 and ${link}.`)
+    .replace("working | wait", "working | Inspect PR #43 and PR #41"), [checkedReference]);
+  const retracted = prepareLinkedAssertion(markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-27: The owner merged PR #41 and [PR #43](${descriptiveCompletionSource}).`,
+    `- 2026-11-29: Correction to 2026-11-27: PR #41 and ${link} were never merged.`,
+    "", "## Owner decisions",
+  ].join("\n")).replace("working | wait", "working | Inspect PR #43 and PR #41"), [checkedReference]);
+  for (const result of [state.plain, state.observed]) {
+    expect(result.references).toEqual(expect.arrayContaining([
+      sibling, { ...checkedReference, state: confirmed ? "open" : "unknown" },
+    ]));
+  }
+  for (const [phase, deliveryExpected] of [[promoted, confirmed], [retracted, !confirmed]] as const) {
+    for (const result of [phase.plain, phase.observed, phase.checked]) {
+      expect(result.deliveries.some(({ id }: { id: string }) => id === "pr-41")).toBe(phase === promoted);
+      expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-43")?.source)
+        .toBe(deliveryExpected ? descriptiveCompletionSource : undefined);
+    }
+    expect(phase.plain.references).toContainEqual({ ...checkedReference, state: deliveryExpected ? "merged" : "unknown" });
+    expect(phase.observed.references).toEqual(phase.plain.references);
+  }
+  for (const phase of [state, promoted, retracted]) expect(phase.checked.references).toContainEqual(checkedReference);
+});
+
+test.each([
+  ["PR #43 (locally, smoke test)", "unknown"],
+  ["PR #43 locally after smoke tests", "unknown"],
+  ['PR #43 (the notes said "locally, smoke test")', "open"],
+  ["PR #43 (not locally, checked on GitHub)", "open"],
+])("Markdown State keeps a linked local annotation scoped for %s", (label, expected) => {
+  const link = `[${label}](${descriptiveCompletionSource})`;
+  const checkedReference = { kind: "pull-request", number: 43, state: "closed" };
+  const body = markdown.replace("working | wait", `PR #41 and ${link} are open. | wait`);
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed]) {
+    expect(result.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 41, state: "open" }, { ...checkedReference, state: expected },
+    ]));
+  }
+  expect(checked.references).toContainEqual(checkedReference);
 });
 
 test("balanced linked evidence preserves correction and comparison scope in both Markdown inputs", () => {
