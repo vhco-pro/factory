@@ -270,7 +270,10 @@ const clockTime = String.raw`(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: UTC)?`;
 const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check|review|verification)|` +
   String.raw`this (?:morning|afternoon|evening)|today|yesterday|\d{4}-\d{2}-\d{2}|${clockTime})|` +
   String.raw` (?:from|per) ${verifyingRole}(?:the )?(?:notes?|reports?|ledger))?`;
-const referentialUncertainty = String.raw`(?:this|that|the) ${reportNoun} (?:is|was|remains?) (?:(?:still|currently|now) )?${uncertainty}`;
+const unverifiedPerfect = String.raw`(?:(?:has|have|had) (?:not|never)|(?:has|have|had)n['’]t) ` +
+  String.raw`(?:yet )?been (?:independently )?(?:checked|verified|confirmed|validated|substantiated)`;
+const referentialUncertainty = String.raw`(?:this|that|the) ${reportNoun} (?:` +
+  String.raw`(?:is|was|remains?) (?:(?:still|currently|now) )?${uncertainty}|${unverifiedPerfect})`;
 const uncertaintyNote = String.raw`(?:(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?|` +
   String.raw`${referentialUncertainty})${uncertaintyContext}` +
   String.raw`(?: (?:because|due to|until|while|since) (?:[^();]|\([^()]*\))+)?`;
@@ -922,23 +925,25 @@ function scopeTerminalQuestion(markdown: string, repository: string, links: Asse
 function citedPullRequest(href: string) {
   const url = URL.parse(href);
   const number = pullRequestNumber(url);
-  return url?.protocol === "https:" && number ? { number, path: url.pathname.split("/", 5).join("/") } : undefined;
+  return url?.protocol === "https:" && number ? { number, href: url.href } : undefined;
 }
 
 function independentQuestionCitation(text: string, preceding: string, repository: string, links: AssertionLinks,
     questions: string[], questioned: AssertionTarget[]) {
   if (!independentEvidence.test(text)) return false;
-  const enclosing = questionAntecedents(preceding, repository, links).at(-1)?.targets ?? [];
+  const enclosing = questionAntecedents(preceding, repository, links).at(-1);
+  if (!enclosing) return false;
+  const correctionDay = datedCorrection.exec(completionText(preceding, links))?.[1];
   const questionLinks = new Set(questions.flatMap((question) => [...assertionLinksIn(question, links)])
-    .map(({ href }) => citedPullRequest(href)?.path));
+    .map(({ href }) => citedPullRequest(href)?.href));
   const citations = [...assertionLinksIn(text, links)];
   return citations.length > 0 && citations.every(({ label, href }) => {
     const item = citedPullRequest(href);
-    if (!item || /^(?:check|verify|confirmation)\b/i.test(label) || questionLinks.has(item.path)) return false;
+    if (!item || /^(?:check|verify|confirmation)\b/i.test(label) || questionLinks.has(item.href)) return false;
     const reference = referenceAt(repository, href);
-    const questionedLocally = reference && questioned.some(({ number, kind }) =>
-      number === String(reference.number) && (!kind || kind === reference.kind));
-    return !questionedLocally && enclosing.some(({ number, kind }) => number === item.number && kind !== "issue");
+    const questionedLocally = reference && includesTarget(questioned, String(reference.number), reference.kind,
+      enclosing.predicate, correctionDay);
+    return !questionedLocally && enclosing.targets.some(({ number, kind }) => number === item.number && kind !== "issue");
   });
 }
 
