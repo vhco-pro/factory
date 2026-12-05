@@ -2041,6 +2041,7 @@ test.each([
   ["bare negation", "is it not?", "was it not?"],
   ["punctuation-only tag", "is it ...?", "was it ...?"],
   ["confirmation of the premise", "is it true?", "is it true?"],
+  ["explicit state and merge words", "is it still open?", "was it merged?"],
 ])("Markdown keeps a referential question attached to its claim for %s", (_name, stateQuestion, reportQuestion) => {
   const activity = `PR #44 is open, ${stateQuestion}`;
   const state = markdown.replace("working | wait", `${activity} | wait`);
@@ -2382,6 +2383,35 @@ test.each([
 });
 
 test.each([
+  ["the omitted predicate on the recorded day", "PR #46 and PR #47 on 2026-11-25", [44]],
+  ["the repeated predicate on the recorded day", "PR #46 and PR #47 merged on 2026-11-25", [44]],
+  ["the omitted predicate on a different day", "PR #46 and PR #47 on 2026-11-24", [44, 46, 47]],
+] satisfies [string, string, number[]][])("Markdown Reports scope a second passive group with %s", (_name, alternative, retained) => {
+  const asserted = [44, 46, 47].map((number) => groupedVerificationLink(number, "recorded")).join(" and ");
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
+    `- 2026-11-25: The owner merged ${asserted}, but was PR #44 merged on 2026-11-24 or ${alternative}?`,
+  ).replace("working | wait", "working | inspect PR #44, PR #46, PR #47 and PR #48");
+  const expectedDeliveries = [
+    ...retained.map((number) => [`pr-${number}`, groupedVerificationSource(number, "recorded"), "2026-11-25T00:00:00.000Z"]),
+    ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"],
+  ];
+  const observation = { kind: "pull-request", number: 46, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  const reports = preparedInBothMarkdownModes(body);
+  expect([...reports, checked].map((result) => result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])))
+    .toEqual([expectedDeliveries, expectedDeliveries, expectedDeliveries]);
+  for (const result of reports) {
+    for (const number of [44, 46, 47, 48]) {
+      expect(result.references).toContainEqual({ kind: "pull-request", number, state: number === 48 || retained.includes(number) ? "merged" : "unknown" });
+    }
+  }
+});
+
+test.each([
   ["the corrected date", "2026-11-25", true],
   ["the correction's note date", "2026-11-28", false],
   ["an unrelated date", "2026-11-24", false],
@@ -2430,6 +2460,7 @@ test.each([
   ["the corrected PR", "PR #44 remains open", "is PR #44 open?", [44, 46]],
   ["an unrelated PR", "PR #44 remains open", "is PR #46 open?", [46]],
   ["a unique pronoun antecedent", "PR #44 remains open", "is it still open?", [44, 46]],
+  ["a unique pronoun in a confirmation request", "PR #44 remains open", "can we confirm whether it is still open?", [44, 46]],
   ["an ambiguous pronoun antecedent", "PR #44 and PR #46 remain open", "is it still open?", []],
   ["the correction's assertion day with as of", "PR #44 remains open", "is PR #44 open as of 2026-11-28?", [44, 46]],
   ["a different assertion day with as of", "PR #44 remains open", "is PR #44 open as of 2026-11-27?", [46]],
