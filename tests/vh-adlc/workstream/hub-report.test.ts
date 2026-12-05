@@ -2607,6 +2607,33 @@ test.each([
   expect(legacy.asks?.[1].source).toBe(evidence);
 });
 
+const descriptiveCompletionRepo = "https://github.com/example/work";
+const descriptiveCompletionSource = descriptiveCompletionRepo + "/pull/43#event_(43):details";
+
+test.each([
+  ["active subject", `The owner merged [PR #43: CI proof](${descriptiveCompletionSource}).`, true],
+  ["passive subject", `[PR #43: CI proof](${descriptiveCompletionSource}) was merged.`, true],
+  ["subject in a group", `The owner merged PR #41 and [PR #43: CI proof](${descriptiveCompletionSource}).`, true],
+  ["descriptive subject after a completed check", `After CI passed, the owner merged [PR #43: CI proof](${descriptiveCompletionSource}).`, true],
+  ["different linked PR", `The owner merged [PR #43: CI proof](${descriptiveCompletionRepo}/pull/42#checked).`, false],
+  ["foreign linked PR", "The owner merged [PR #43: CI proof](https://github.com/example/other/pull/43#checked).", false],
+  ["conflicting issue label", `The owner merged [Issue #43: CI proof](${descriptiveCompletionSource}).`, false],
+  ["multiple numbered references in the label", `The owner merged [PR #43 and PR #42: CI proof](${descriptiveCompletionSource}).`, false],
+  ["prerequisite before a linked subject", `If CI passes, the owner merged [PR #43: CI proof](${descriptiveCompletionSource}).`, false],
+  ["non-subject evidence in a plan", `Schedule a merge review of [PR #43: CI proof](${descriptiveCompletionSource}).`, false],
+])("Markdown completion resolves a descriptive linked PR for %s", (_name, text, merged) => {
+  const body = markdown.replace("PR #20 merged.", text).replace("working | wait", "working | Inspect PR #43 and PR #42");
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  const plain = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository: descriptiveCompletionRepo, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  const matching = plain.deliveries.filter(({ id }: { id: string }) => id === "pr-43" || id === "pr-42");
+  expect(matching).toMatchObject(merged ? [{ id: "pr-43", title: "PR #43 merged", source: descriptiveCompletionSource }] : []);
+  expect(plain.references).toContainEqual({ kind: "pull-request", number: 43, state: merged ? "merged" : "unknown" });
+  expect(observed.deliveries).toEqual(plain.deliveries);
+  expect(observed.references).toEqual(plain.references);
+});
+
 test("balanced linked evidence preserves correction and comparison scope in both Markdown inputs", () => {
   const repository = "https://github.com/example/work";
   const a = `${repository}/pull/46#a-proof_(A):details`;
@@ -2625,6 +2652,25 @@ test("balanced linked evidence preserves correction and comparison scope in both
   expect(plain.deliveries).toMatchObject([{ id: "pr-46", source: a }]);
   expect(observed.deliveries).toEqual(plain.deliveries);
   expect(observed.references).toEqual(plain.references);
+});
+
+test("a linked CI badge supplies the outer PR identity and complete evidence in both Markdown inputs", () => {
+  const repository = "https://github.com/example/work";
+  const stateUrl = repository + "/pull/42";
+  const deliveryUrl = repository + "/pull/43#event_(43):details";
+  const badge = (destination: string) => `[![CI passed](https://img.shields.io/badge/ci-pass-green)](${destination})`;
+  const body = markdown.replace("working | wait", `${badge(stateUrl)} is open. | wait`)
+    .replace("PR #20 merged.", `The owner merged ${badge(deliveryUrl)}.`);
+  const args = ["--workspace", "local", "--workstream", "mac", "--source", "Mac status", "--ledger-url", ledgerUrl,
+    "--observed-at", observedAt];
+  const plain = prepared(body, ["--markdown", ...args]);
+  const observed = prepared({ repository, markdown: body, references: [] }, ["--markdown-observations", ...args]);
+  for (const result of [plain, observed]) {
+    expect(result.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 42, state: "open" }, { kind: "pull-request", number: 43, state: "merged" },
+    ]));
+    expect(result.deliveries).toContainEqual(expect.objectContaining({ id: "pr-43", title: "PR #43 merged", source: deliveryUrl }));
+  }
 });
 
 test("links inside code and negated draft creation do not establish forge facts", () => {
