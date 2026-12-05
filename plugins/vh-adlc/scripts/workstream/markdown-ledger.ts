@@ -439,7 +439,10 @@ const invertedStatusQuestion = new RegExp(String.raw`^(?:has|have|had|is|are|was
   String.raw`(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
 const possibleCompletion = String.raw`${questionModifiers}${completionActions}`;
 const questionChoiceSeparator = new RegExp(reportLiteral + String.raw`|(?<boundary>,\s*(?:or +)?| +or +)`, "gi");
-const completionQuestionAlternatives = new RegExp(reportLiteral + String.raw`|(?<boundary>${questionAlternative})`, "gi");
+const questionActionOpening = String.raw`(?:${questionActor} +)?(?!${questionItems})` +
+  String.raw`(?:${possibleCompletion}\b|[a-z][^!?;(),]*? +${questionItems})`;
+const completionQuestionAlternatives = new RegExp(reportLiteral +
+  String.raw`|(?<boundary>${questionAlternative}|,\s*(?=${questionActionOpening}))`, "gi");
 const directCompletionQuestion = new RegExp(String.raw`^(?:did|do|does) +${questionActor} +`, "i");
 const questionActorOpening = new RegExp(String.raw`^${questionActor} +`, "i");
 const questionActionWithItems = new RegExp(String.raw`^(?<action>[a-z][^!?;()]*?) +` +
@@ -695,14 +698,16 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
 
 type QuestionProposition = { items: string; predicates: string[] };
 
-function statusProposition(text: string, pattern: RegExp): QuestionProposition | undefined {
+function statusPropositions(text: string, pattern: RegExp): QuestionProposition[] | undefined {
   const proposition = pattern.exec(text)?.groups;
   if (!proposition) return;
-  const predicates = splitAssertions(proposition.states, questionChoiceSeparator).flatMap(({ text: option }) => {
-    const predicate = statusQuestionChoice.exec(option.trim())?.groups?.predicate;
-    return predicate ? [predicate] : [];
+  let items = proposition.items;
+  return splitAssertions(proposition.states, questionChoiceSeparator).flatMap(({ text: option }) => {
+    const alternative = addressedStatusQuestion.exec(option.trim())?.groups;
+    if (alternative) items = alternative.items;
+    const predicate = statusQuestionChoice.exec((alternative?.states ?? option).trim())?.groups?.predicate;
+    return predicate ? [{ items, predicates: [predicate] }] : [];
   });
-  return { items: proposition.items, predicates };
 }
 
 function completionPropositions(text: string) {
@@ -731,16 +736,14 @@ function completionPropositions(text: string) {
 function questionedPropositions(question: string): QuestionProposition[] {
   const request = verificationRequest.exec(question);
   if (!request) {
-    const status = statusProposition(question, invertedStatusQuestion);
-    if (status) return [status];
+    const status = statusPropositions(question, invertedStatusQuestion);
+    if (status) return status;
     const completion = directCompletionQuestion.exec(question);
     return completion ? completionPropositions(question.slice(completion[0].length)) : [];
   }
   const content = question.slice(request[0].length);
-  return splitAssertions(content, addressedQuestionAlternatives).flatMap(({ text }) => {
-    const status = statusProposition(text, addressedStatusQuestion);
-    return status ? [status] : completionPropositions(text);
-  });
+  return splitAssertions(content, addressedQuestionAlternatives).flatMap(({ text }) =>
+    statusPropositions(text, addressedStatusQuestion) ?? completionPropositions(text));
 }
 
 function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks) {

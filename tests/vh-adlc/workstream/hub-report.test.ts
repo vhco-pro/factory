@@ -2248,6 +2248,48 @@ test.each([
   expect(receipts).toEqual([expected, expected]);
 });
 
+test("Markdown Reports bind comma-separated actions to their own items and outcomes", () => {
+  const subject = groupedVerificationLink(44, "questioned");
+  const sibling = groupedVerificationLink(46, "confirmed");
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: The owner merged ${sibling}.`,
+    `- 2026-11-25: The owner merged ${subject}, but did the owner review PR #45, merge PR #44, or deliver PR #46?`,
+  ).replace("working | wait", "working | inspect PR #44 and PR #46");
+  const receipts = preparedInBothMarkdownModes(body).map((result) => ({
+    delivery: result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)]),
+    states: [44, 46].map((expected) => result.references?.find(({ number }) => number === expected)?.state),
+  }));
+  const expected: typeof receipts[number] = {
+    delivery: [["pr-46", groupedVerificationSource(46, "confirmed"), "2026-11-24"]],
+    states: ["unknown", "merged"],
+  };
+  expect(receipts).toEqual([expected, expected]);
+});
+
+test.each([
+  ["omitted", ""],
+  ["repeated", "is "],
+])("Markdown scopes both State alternatives with the %s second copula and keeps a checked observation", (_name, copula) => {
+  const activity = `PR #44 is open and PR #46 is closed, but is PR #44 open or ${copula}PR #46 closed?`;
+  const body = markdown.replace("working | wait", `${activity} | wait`);
+  const reports = preparedInBothMarkdownModes(body);
+  const observed = { kind: "pull-request", number: 46, state: "merged" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observed],
+  }, reportOptions);
+  const openClaim = { kind: "pull-request", number: 44, state: "unknown" } as const;
+  const closedClaim = { kind: "pull-request", number: 46, state: "unknown" } as const;
+  expect({
+    fallback: reports.map((result) => result.references?.filter(({ number }) => number === 44 || number === 46)),
+    activity: reports.map((result) => result.sessions[0].activity),
+    checked: checked.references?.filter(({ number }) => number === 44 || number === 46),
+  }).toEqual({
+    fallback: [[openClaim, closedClaim], [openClaim, closedClaim]],
+    activity: [activity, activity],
+    checked: [openClaim, observed],
+  });
+});
+
 test("Markdown preserves a confirmed sibling and observed State beside a question about a grouped claim", () => {
   const activity = "PR #44 and PR #46 are open, but can you confirm PR #44 is open?";
   const state = markdown.replace("working | wait", `${activity} | wait`);
