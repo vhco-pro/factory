@@ -2728,14 +2728,17 @@ test.each([
   ["the claim or state is still confirmed", " (this claim is still confirmed)", false],
   ["the claim or state has not been verified", " (this claim has not been verified)", true],
   ["a named independent item has not been verified", " (PR #45 has not been verified)", false],
+  ["the named item of the assertion has not been verified", " ({item} has not been verified)", true],
+  ["the named item of the assertion has been verified", " ({item} has been verified)", false],
   ["the claim or state has been verified", " (this claim has been verified)", false],
 ] satisfies [string, string, boolean][])("Markdown preserves fallback and history with %s", (_name, note, provisional) => {
+  const noteFor = (number: number) => note.replace("{item}", `PR #${number}`);
   const body = markdownWithPendingReports(
     `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
     `- 2026-11-25: ${groupedVerificationLink(44, "original")} was merged.`,
-    `- 2026-11-26: ${groupedVerificationLink(46, "new")} was merged${note}.`,
-    `- 2026-11-28: Correction: PR #44 was never merged${note}.`,
-  ).replace("working | wait", `PR #49 is closed. PR #47 is open${note.replace("this claim", "this status")}. | wait`);
+    `- 2026-11-26: ${groupedVerificationLink(46, "new")} was merged${noteFor(46)}.`,
+    `- 2026-11-28: Correction: PR #44 was never merged${noteFor(44)}.`,
+  ).replace("working | wait", `PR #49 is closed. PR #47 is open${noteFor(47).replace("this claim", "this status")}. | wait`);
   const observation = { kind: "pull-request", number: 47, state: "closed" } as const;
   const checked = prepareObservedMarkdownReport({
     repository: descriptiveCompletionRepo, markdown: body, references: [observation],
@@ -2837,6 +2840,10 @@ test.each([
   ["an unmatched selector after a question about a different merge day", "Was PR #46 merged on 2026-11-24? [Merge evidence](https://github.com/example/work/pull/46#unmatched)", "original"],
   ["the exact selector after a question about delivery", "Was PR #46 delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier"],
   ["the exact selector after a question about a different merge day", "Was PR #46 merged on 2026-11-24? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier"],
+  ["an unmatched selector sharing its URL with a different-event question",
+    "Was [PR #46](https://github.com/example/work/pull/46#unmatched) delivered? [Merge evidence](https://github.com/example/work/pull/46#unmatched)", "original"],
+  ["the exact selector sharing its URL with a different-event question",
+    "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier"],
 ] satisfies [string, string, "original" | "a-earlier" | null][])("Markdown preserves correction selector identity for %s", (_name, note, retainedAnchor) => {
   const body = markdownWithPendingReports(
     `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,

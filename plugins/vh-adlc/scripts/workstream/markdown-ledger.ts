@@ -272,6 +272,7 @@ const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check
   String.raw` (?:from|per) ${verifyingRole}(?:the )?(?:notes?|reports?|ledger))?`;
 const unverifiedPerfect = String.raw`(?:(?:has|have|had) (?:not|never)|(?:has|have|had)n['’]t) ` +
   String.raw`(?:yet )?been (?:independently )?(?:checked|verified|confirmed|validated|substantiated)`;
+const namedUnverifiedPredicate = new RegExp(String.raw`^${unverifiedPerfect}\b`, "i");
 const referentialUncertainty = String.raw`(?:this|that|the) ${reportNoun} (?:` +
   String.raw`(?:is|was|remains?) (?:(?:still|currently|now) )?${uncertainty}|${unverifiedPerfect})`;
 const uncertaintyNote = String.raw`(?:(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?|` +
@@ -939,10 +940,12 @@ function independentQuestionCitation(text: string, preceding: string, repository
   const citations = [...assertionLinksIn(text, links)];
   return citations.length > 0 && citations.every(({ label, href }) => {
     const item = citedPullRequest(href);
-    if (!item || /^(?:check|verify|confirmation)\b/i.test(label) || questionLinks.has(item.href)) return false;
+    if (!item || /^(?:check|verify|confirmation)\b/i.test(label)) return false;
     const reference = referenceAt(repository, href);
     const questionedLocally = reference && includesTarget(questioned, String(reference.number), reference.kind,
       enclosing.predicate, correctionDay);
+    const separatelyLabelled = reference && /\b(?:source|evidence|proof)\b/i.test(label);
+    if (questionLinks.has(item.href) && !separatelyLabelled) return false;
     return !questionedLocally && enclosing.targets.some(({ number, kind }) => number === item.number && kind !== "issue");
   });
 }
@@ -1022,8 +1025,11 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   const text = markdown.replace(noteToken, (token, note: string | undefined, offset: number) => {
     if (!note) return token;
     const description = referenceText(note.trimStart().slice(1, -1));
-    const named = noteSubjects.exec(description)?.[1];
-    if (!uncertaintyQualifier.test(note) && !(named && rehearsalQualifier.test(description))) return token;
+    const subject = noteSubjects.exec(description);
+    const named = subject?.[1];
+    const namedQualifier = subject && (rehearsalQualifier.test(description) ||
+      namedUnverifiedPredicate.test(description.slice(subject[0].length).trimStart()));
+    if (!uncertaintyQualifier.test(note) && !namedQualifier) return token;
     noteEvidenceExclusions(note, offset, excludedEvidence, named !== undefined);
     if (!named) return token;
     const targets = assertionTargets(named);
