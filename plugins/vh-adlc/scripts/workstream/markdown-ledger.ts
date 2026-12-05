@@ -246,8 +246,8 @@ const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last
 const reviewRole = String.raw`(?:owner|orchestrator|maintainer|reviewer)`;
 const verifyingRole = String.raw`(?:(?:the )?${reviewRole}(?:[’']s)? )?`;
 const verificationTopic = String.raw`(?:approval|confirmation|review|verification|validation)`;
-const provisionalQualifier = String.raw`(?:(?:pending|awaiting|subject to) ` + verifyingRole +
-  verificationTopic + "|" +
+const verificationSubject = String.raw`${verifyingRole}(?:independent )?${verificationTopic}`;
+const provisionalQualifier = String.raw`(?:(?:pending|awaiting|subject to) ${verificationSubject}|` +
   String.raw`reported,?(?: but)? not (?:yet )?(?:independently )?(?:checked|confirmed|verified|validated))`;
 const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|` +
   provisionalQualifier + ")";
@@ -309,18 +309,28 @@ const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, 
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
 const linkItemList = String.raw`${itemIdentifier}(?:${listSeparator}${itemIdentifier})*`;
 const linkTargetPreposition = String.raw`(?:for|on|about|regarding)`;
-const pendingVerification = String.raw`${verifyingRole}${verificationTopic} (?:is )?(?:still )?pending`;
-const missingIndependentVerification = String.raw`not (?:yet )?independently (?:checked|verified|confirmed|validated)`;
+const targetEmphasis = String.raw`(?:only|specifically)`;
+const linkTargetConnector = String.raw`(?:${targetEmphasis} )?${linkTargetPreposition}(?: ${targetEmphasis})?`;
+const addressedLinkItemList = String.raw`${itemIdentifier}(?:${listSeparator}(?:also )?(?:${linkTargetConnector} )?${itemIdentifier})*`;
+const pendingVerificationPredicate = String.raw`(?:(?:is|are|remains?) )?(?:still )?pending\b`;
+const pendingVerification = String.raw`${verificationSubject} ${pendingVerificationPredicate}`;
+const missingIndependentVerification = String.raw`(?:(?:not (?:yet )?(?:been )?|yet to be )independently (?:checked|verified|confirmed|validated)|` +
+  String.raw`(?:missing|awaits?|lacks?) independent ${verificationTopic})`;
 const linkedUncertaintyWords = String.raw`(?:${uncertainty}|${pendingVerification}|${missingIndependentVerification})`;
-const scopedLinkUncertainty = String.raw`${linkedUncertaintyWords}(?: ${reportNoun})? ${linkTargetPreposition} (?<items>${linkItemList})`;
+const verificationAddress = String.raw`${verificationSubject} ${linkTargetConnector}`;
+const pendingVerificationForItems = String.raw`${verificationAddress} ${addressedLinkItemList} ${pendingVerificationPredicate}`;
+const scopedLinkUncertainty = String.raw`(?:${linkedUncertaintyWords}(?: ${reportNoun})? ${linkTargetConnector} (?<items>${addressedLinkItemList})|` +
+  String.raw`${verificationAddress} (?<subjectItems>${addressedLinkItemList}) ${pendingVerificationPredicate})`;
 const linkUncertaintyForItem = new RegExp(String.raw`\b${scopedLinkUncertainty}`, "i");
 const linkUncertaintyPredicate = new RegExp(
-  String.raw`^(?:is|are|was|were|remains?) (?:(?:still|currently|now) )?(?=${linkedUncertaintyWords}\b)`, "i");
+  String.raw`^(?:is|are|was|were|remains?|has|have|had) (?:(?:still|currently|now) )?(?=${linkedUncertaintyWords}\b)`, "i");
 const sharedLinkSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemList}$`, "i");
 const namedLinkOpening = String.raw`(?:(?:and|but) )?${itemIdentifier}`;
 const namedLinkPredicate = String.raw`(?:is|are|was|were|has|have|had|can|could|will|would|must|may|might|should|needs?|requires?|stays?|remains?)\b`;
 const addressedLinkBoundary = String.raw`(?:${annotationSeparator}\s*(?:(?:and|but) )?| +(?:and|but) +)`;
-const linkSubjectBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>(?:${addressedLinkBoundary}(?=${scopedLinkUncertainty})|` +
+// Keep a list of verification targets together when the pending predicate follows it.
+const linkSubjectBoundary = new RegExp(parenthetical + "|" + pendingVerificationForItems +
+  String.raw`|(?<boundary>(?:${addressedLinkBoundary}(?=${scopedLinkUncertainty})|` +
   String.raw`[.;]\s*(?=${namedLinkOpening})|${annotationSeparator}\s*(?:(?:and|but) )?(?=${itemIdentifier} (?:${namedLinkPredicate}|${linkCondition}))|` +
   String.raw` +(?:and|but) +(?=${itemIdentifier} ${namedLinkPredicate})))`, "gi");
 const inlineLinkUncertainty = new RegExp(
@@ -660,7 +670,7 @@ function linkClauseScope(text: string, target: AssertionTarget, qualifier: LinkQ
   // References in a prerequisite describe dependencies. An uncertainty phrase may explicitly address another item.
   const competing = assertionTargets(description.slice(0, Math.min(onset, scoped?.index ?? end))).some(({ number, kind }) =>
     number !== target.number || kind !== undefined && kind !== target.kind);
-  const addressedLabel = scoped?.index === onset ? scoped.groups?.items : undefined;
+  const addressedLabel = scoped?.index === onset ? scoped.groups?.items ?? scoped.groups?.subjectItems : undefined;
   const addressedItems = addressedLabel ? assertionTargets(addressedLabel) : undefined;
   const qualifies = onset < end && (!addressedItems || includesTarget(addressedItems, target.number, target.kind));
   return { matches: !competing, qualifies, hasAddress: addressedItems !== undefined || Boolean(scoped && negated) };
