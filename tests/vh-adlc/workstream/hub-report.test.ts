@@ -2074,6 +2074,17 @@ function askAboutAlternatives(target: string, predicate: string) {
   return `but did the owner never merge ${target}, or not?`;
 }
 
+function askAboutAnUnrecognizedAlternative(predicate: string, recognizedFirst: boolean) {
+  if (predicate === "is open") {
+    return recognizedFirst
+      ? "but is PR #44 open or waiting for the checks?"
+      : "but is PR #44 waiting for the checks or open?";
+  }
+  return recognizedFirst
+    ? "but was PR #44 merged or closed without merging?"
+    : "but was PR #44 closed without merging or merged?";
+}
+
 test.each([
   ["indefinite ownership subject", () => "and does anyone own issue #45?", true],
   ["modal subject-WH ownership", () => `and who can take ${ownershipQuestionTarget}?`, true],
@@ -2110,6 +2121,15 @@ test.each([
     if (predicate === "is open") return "but do we know whether PR #44 is open or PR #44 is closed?";
     if (predicate === "was merged") return "but can you confirm whether the owner merged or delivered PR #44?";
     return "but can you confirm whether the owner never merged PR #44 or the owner delivered PR #44?";
+  }, false],
+  ["a recognized option is followed by different wording",
+    (predicate: string) => askAboutAnUnrecognizedAlternative(predicate, true), false],
+  ["a recognized option follows different wording",
+    (predicate: string) => askAboutAnUnrecognizedAlternative(predicate, false), false],
+  ["an action question includes a separate phrase", (predicate: string) => {
+    if (predicate === "is open") return "but can you confirm PR #44 is open or waiting for the checks?";
+    if (predicate === "was merged") return "but did the owner review the change or merge PR #44?";
+    return "but did the owner never merge PR #44 or leave it to the maintainer?";
   }, false],
 ] satisfies [string, (predicate: string) => string, boolean][])(
   "Markdown distinguishes an independent item question from confirmation of the same claim for %s", (_name, question, factual) => {
@@ -2177,6 +2197,30 @@ test("Markdown Reports keep an active merge unconfirmed before coordinated alter
     expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)]))
       .toEqual([["pr-46", groupedVerificationSource(46, "confirmed"), "2026-11-24"]]);
   }
+});
+
+test("Markdown keeps an exact grouped sibling when one item has an unrecognized question alternative", () => {
+  const subject = groupedVerificationLink(44, "questioned");
+  const sibling = groupedVerificationLink(46, "confirmed");
+  const activity = `PR #44 and PR #46 are open, ${askAboutAnUnrecognizedAlternative("is open", true)}`;
+  const state = preparedInBothMarkdownModes(markdown.replace("working | wait", `${activity} | wait`));
+  const delivery = preparedInBothMarkdownModes(markdownWithPendingReports(
+    `- 2026-11-25: The owner merged ${subject} and ${sibling}, ${askAboutAnUnrecognizedAlternative("was merged", false)}`,
+  ));
+  const groupedState = [
+    { kind: "pull-request", number: 44, state: "unknown" },
+    { kind: "pull-request", number: 46, state: "open" },
+  ] as const;
+  const exactDelivery = [["pr-46", groupedVerificationSource(46, "confirmed"), "2026-11-25"]];
+  expect({
+    state: state.map((result) => result.references?.filter(({ number }) => number === 44 || number === 46)),
+    activity: state.map((result) => result.sessions[0].activity),
+    delivery: delivery.map((result) => result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)])),
+  }).toEqual({
+    state: [[...groupedState], [...groupedState]],
+    activity: [activity, activity],
+    delivery: [exactDelivery, exactDelivery],
+  });
 });
 
 test("Markdown preserves a confirmed sibling and observed State beside a question about a grouped claim", () => {
