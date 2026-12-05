@@ -738,7 +738,7 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
   return unbound && !named.length ? undefined : [...inherited, ...uncertain, ...named];
 }
 
-type QuestionPredicate = { verb: string; day?: string };
+type QuestionPredicate = { verb: string; day?: string; both?: boolean };
 type QuestionProposition = { items: string; predicates: QuestionPredicate[] };
 
 function datedQuestion(choice: string) {
@@ -761,7 +761,7 @@ function statusPropositions(text: string, pattern: RegExp): QuestionProposition[
     const predicate = alternative?.states.trim() ?? choice.text;
     const match = statusQuestionChoice.exec(predicate) ?? (proposition.auxiliary
       ? statusQuestionChoice.exec(`${proposition.auxiliary} ${predicate}`) : null);
-    return { day: choice.day, verb: match?.groups?.predicate, items: subjects ?? alternative?.items,
+    return { day: choice.day, verb: match?.groups?.predicate, both: match !== null && /\bboth\b/i.test(match[0]), items: subjects ?? alternative?.items,
       inheritsPredicate: subjects !== undefined || choice.text === "" };
   });
   // A final date can apply to shared predicates. A new subject or separately dated predicate starts its own scope.
@@ -769,11 +769,11 @@ function statusPropositions(text: string, pattern: RegExp): QuestionProposition[
     ? sharedQuestionDay(options) : undefined;
   let items = proposition.items;
   let previousVerb = options.find(({ verb }) => verb !== undefined)?.verb;
-  return options.flatMap(({ items: namedItems, verb, day, inheritsPredicate }) => {
+  return options.flatMap(({ items: namedItems, verb, day, both, inheritsPredicate }) => {
     items = namedItems ?? items;
     const predicate = inheritsPredicate ? previousVerb : verb;
     previousVerb = predicate;
-    return predicate ? [{ items, predicates: [{ verb: predicate, day: day ?? sharedDay }] }] : [];
+    return predicate ? [{ items, predicates: [{ verb: predicate, day: day ?? sharedDay, both }] }] : [];
   });
 }
 
@@ -826,7 +826,7 @@ function questionedPropositions(question: string): QuestionProposition[] {
   return addressedQuestionPropositions(question.slice(request[0].length));
 }
 
-type QuestionClaim = { targets: AssertionTarget[]; predicate: string; hasActor?: boolean };
+type QuestionClaim = { targets: AssertionTarget[]; predicate?: string; hasActor?: boolean };
 
 function completionQuestionClaim(raw: string, repository: string, links: AssertionLinks): QuestionClaim | undefined {
   const completion = completionText(raw, links);
@@ -859,28 +859,31 @@ function questionAntecedents(text: string, repository: string, links: AssertionL
   return stateClauses(projected, []).map((clause) => stateQuestionClaim(clause.text));
 }
 
-function pronounTargets(pronoun: string, antecedents: (QuestionClaim | undefined)[], auxiliary?: string) {
+function pronounTargets(pronoun: string, antecedents: (QuestionClaim | undefined)[],
+    { auxiliary, both }: { auxiliary?: string; both?: boolean } = {}) {
   const last = antecedents.at(-1);
   if (!last) return [];
   if (pronoun.toLowerCase() === "it") return last.targets.length === 1 ? last.targets : [];
   if (auxiliary && /^did(?:n['’]t)?$/i.test(auxiliary) && last.hasActor) return last.targets;
   const targets = new Map<string, AssertionTarget>();
   for (const claim of antecedents.toReversed()) {
-    if (claim?.predicate !== last.predicate) break;
+    if (!claim || (!both && claim.predicate !== last.predicate)) break;
     for (const target of claim.targets) targets.set(`${target.kind ?? ""}:${target.number}`, target);
+    if (both && targets.size >= 2) return targets.size === 2 ? [...targets.values()] : [];
   }
   return targets.size > 1 ? [...targets.values()] : [];
 }
 
 const questionPronounOnly = new RegExp("^" + questionPronoun + "$", "i");
 
-function questionTargets(propositions: QuestionProposition[], repository: string, links: AssertionLinks,
+function questionTargets(propositions: QuestionProposition[], projectItems: (items: string) => string,
     antecedents: (QuestionClaim | undefined)[] = []) {
   // Each alternative qualifies a matching item, predicate and explicit date.
   return propositions.flatMap(({ items, predicates }) => {
-    const targets = questionPronounOnly.test(items) ? pronounTargets(items, antecedents)
-      : assertionTargets(projectedReportVerification(items, repository, links));
-    return predicates.flatMap(({ verb: choice, day }) => {
+    const namedTargets = questionPronounOnly.test(items) ? undefined
+      : assertionTargets(projectItems(items));
+    return predicates.flatMap(({ verb: choice, day, both }) => {
+      const targets = namedTargets ?? pronounTargets(items, antecedents, { both });
       const verb = choice.toLowerCase();
       const predicate = verb === "merge" ? "merged" : verb === "deliver" ? "delivered" : verb;
       return targets.map((target) => ({ ...target, predicate, day }));
@@ -899,8 +902,9 @@ function scopeTerminalQuestion(markdown: string, repository: string, links: Asse
   });
   const antecedents = tags.length || propositions.some(({ items }) => questionPronounOnly.test(items))
     ? questionAntecedents(text, repository, links) : [];
-  const uncertain = [...questionTargets(propositions, repository, links, antecedents),
-    ...tags.flatMap(({ pronoun, auxiliary }) => pronounTargets(pronoun, antecedents, auxiliary))];
+  const projectItems = (items: string) => projectedReportVerification(items, repository, links);
+  const uncertain = [...questionTargets(propositions, projectItems, antecedents),
+    ...tags.flatMap(({ pronoun, auxiliary }) => pronounTargets(pronoun, antecedents, { auxiliary }))];
   return { text, uncertain };
 }
 
@@ -943,8 +947,18 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   const subjects = assertionTargets(referenceText(withoutNotes(markdown)));
   if (!subjects.length) subjects.push(...previous.map((number) => ({ number, kind: "pull-request" as const })));
   const text = markdown.replace(noteToken, (token, note: string | undefined, offset: number) => {
-    if (!note || !uncertaintyQualifier.test(note)) return token;
+    if (!note) return token;
     const description = referenceText(note.trimStart().slice(1, -1));
+    const request = description.endsWith("?") ? verificationRequest.exec(description) : null;
+    const questions = request ? addressedQuestionPropositions(description.slice(request[0].length)) : [];
+    if (subjects.length && questions.some(({ predicates }) => predicates.length > 0)) {
+      // Bind the question to the enclosing claims and keep its links out of Source evidence.
+      const targets = questionTargets(questions, (items) => items, [{ targets: subjects }]);
+      uncertain.push(...targets.filter(({ number, kind }) => includesTarget(subjects, number, kind)));
+      for (const link of note.matchAll(new RegExp(assertionLink, "g"))) excludedEvidence.add(offset + link.index);
+      return "";
+    }
+    if (!uncertaintyQualifier.test(note)) return token;
     const named = noteSubjects.exec(description)?.[1];
     noteEvidenceExclusions(note, offset, excludedEvidence, named !== undefined);
     if (!named) return token;
@@ -1096,7 +1110,8 @@ function reportStatementUncertainty(statement: string, repository: string, links
     const requested = outstandingConfirmation.exec(clause);
     if (requested) {
       const antecedents = index > 0 ? questionAntecedents(clauses[index - 1].text, repository, links) : [];
-      return questionTargets(addressedQuestionPropositions(clause.slice(requested[0].length)), repository, links, antecedents);
+      const projectItems = (items: string) => projectedReportVerification(items, repository, links);
+      return questionTargets(addressedQuestionPropositions(clause.slice(requested[0].length)), projectItems, antecedents);
     }
     const verification = reportPendingCheck.exec(clause);
     if (!verification?.groups || !independentCheckSuffix(clause.slice(verification[0].length).trim(), links)) return [];
