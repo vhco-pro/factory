@@ -2252,6 +2252,7 @@ test.each([
   ["comma-separated", "did the owner review PR #45, merge PR #44, or deliver PR #46?", 46],
   ["shared action subject", "did the owner review PR #45 and merge PR #44?", 48],
   ["repeated action subject", "did the owner review PR #45 and did the owner merge PR #44?", 48],
+  ["shared perfect auxiliary", "has the owner reviewed PR #45 and merged PR #44?", 48],
 ] satisfies [string, string, number][])("Markdown Reports bind coordinated question actions to their own items for %s", (_name, question, siblingNumber) => {
   const subject = groupedVerificationLink(44, "questioned");
   const sibling = groupedVerificationLink(siblingNumber, "confirmed");
@@ -2271,12 +2272,13 @@ test.each([
 });
 
 test.each([
-  ["alternative with omitted copula", "or", ""],
-  ["alternative with repeated copula", "or", "is "],
-  ["conjunction with shared copula", "and", ""],
-  ["conjunction with repeated copula", "and", "is "],
-])("Markdown scopes both State predicates and keeps a checked observation for %s", (_name, conjunction, copula) => {
-  const activity = `PR #44 is open and PR #46 is closed, but is PR #44 open ${conjunction} ${copula}PR #46 closed?`;
+  ["alternative with omitted copula", "is PR #44 open or PR #46 closed?"],
+  ["alternative with repeated copula", "is PR #44 open or is PR #46 closed?"],
+  ["conjunction with shared copula", "is PR #44 open and PR #46 closed?"],
+  ["conjunction with repeated copula", "is PR #44 open and is PR #46 closed?"],
+  ["conjunction with do-support", "is PR #44 open and does PR #46 remain closed?"],
+])("Markdown scopes both State predicates and keeps a checked observation for %s", (_name, question) => {
+  const activity = `PR #44 is open and PR #46 is closed, but ${question}`;
   const body = markdown.replace("working | wait", `${activity} | wait`);
   const reports = preparedInBothMarkdownModes(body);
   const observed = { kind: "pull-request", number: 46, state: "merged" } as const;
