@@ -2729,10 +2729,17 @@ test.each([
   ["the claim or state has not been verified", " (this claim has not been verified)", true],
   ["a named independent item has not been verified", " (PR #45 has not been verified)", false],
   ["the named item of the assertion has not been verified", " ({item} has not been verified)", true],
+  ["the named item of the assertion is still unverified", " ({item} is still unverified)", true],
+  ["the named item is still unverified after a verified sibling", " (PR #45 has been verified; {item} is still unverified)", true],
+  ["the named item has not been verified after a verified sibling", " (PR #45 has been verified. {item} has not been verified)", true],
+  ["the named item is still unverified before a verified sibling", " ({item} is still unverified; PR #45 has been verified)", true],
+  ["the named item stays verified when a sibling is unverified", " ({item} has been verified; PR #45 is still unverified)", false],
+  ["the named item stays verified when a foreign item is unverified", " ({item} has been verified; [{item}](https://github.com/example/other/pull/{number}) is still unverified)", false],
+  ["the named item is unverified after a contrasted verified sibling", " (PR #45 has been verified, but {item} remains unverified)", true],
   ["the named item of the assertion has been verified", " ({item} has been verified)", false],
   ["the claim or state has been verified", " (this claim has been verified)", false],
 ] satisfies [string, string, boolean][])("Markdown preserves fallback and history with %s", (_name, note, provisional) => {
-  const noteFor = (number: number) => note.replace("{item}", `PR #${number}`);
+  const noteFor = (number: number) => note.replaceAll("{item}", `PR #${number}`).replace("{number}", String(number));
   const body = markdownWithPendingReports(
     `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
     `- 2026-11-25: ${groupedVerificationLink(44, "original")} was merged.`,
@@ -2844,10 +2851,12 @@ test.each([
     "Was [PR #46](https://github.com/example/work/pull/46#unmatched) delivered? [Merge evidence](https://github.com/example/work/pull/46#unmatched)", "original"],
   ["the exact selector sharing its URL with a different-event question",
     "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier"],
-] satisfies [string, string, "original" | "a-earlier" | null][])("Markdown preserves correction selector identity for %s", (_name, note, retainedAnchor) => {
+  ["delivery evidence sharing its URL with a delivery question",
+    "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Delivery evidence](https://github.com/example/work/pull/46#original)", "original", true],
+] satisfies [string, string, "original" | "a-earlier" | null, boolean?][])("Markdown preserves correction selector identity for %s", (_name, note, retainedAnchor, twoRecords = false) => {
   const body = markdownWithPendingReports(
     `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
-    ...(retainedAnchor === "a-earlier" ? ["- 2026-11-25: [PR #46](https://github.com/example/work/pull/46#a-earlier) was merged."] : []),
+    ...(twoRecords || retainedAnchor === "a-earlier" ? ["- 2026-11-25: [PR #46](https://github.com/example/work/pull/46#a-earlier) was merged."] : []),
     "- 2026-11-25: [PR #46](https://github.com/example/work/pull/46#original) was merged.",
     `- 2026-11-28: Correction to 2026-11-25: PR #46 was never merged (${note}).`,
   );
@@ -2857,7 +2866,7 @@ test.each([
   }, reportOptions);
   expect(checked.references).toContainEqual(observation);
   const expectedDeliveries = [
-    ...(retainedAnchor ? [["pr-46", `https://github.com/example/work/pull/46#${retainedAnchor}`, "2026-11-25T00:00:00.000Z"]] : []),
+    ...(retainedAnchor ? [["pr-46", `https://github.com/example/work/pull/46#${retainedAnchor}`, "2026-11-25T00:00:00.000Z"]]: []),
     ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"],
   ];
   expect([...preparedInBothMarkdownModes(body), checked].map((result) =>
