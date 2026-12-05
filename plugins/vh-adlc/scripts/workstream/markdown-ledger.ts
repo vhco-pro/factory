@@ -423,9 +423,12 @@ const reportVerificationTails = reportCheckOrNote + String.raw`(?:${reportVerifi
 const reportStatementBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$))`, "gi");
 const namedVerificationSubject = String.raw`${linkItemQuantity}${addressedReportItem}(?:${linkListSeparator}${addressedReportItem})*`;
 const namedVerificationClause = String.raw`${namedVerificationSubject} (?:${unverifiedPredicate}|(?:has|have|had) been (?:independently )?(?:checked|verified|confirmed|validated))\b`;
-const verificationNoteConnector = String.raw`(?:,?\s+but\s+|(?<listJoin>,?\s+and\s+|,\s*)|\s*[\u2013\u2014]\s*| - )`;
+const verificationNoteContrast = String.raw`(?:but|while|yet|whereas|although)`;
+const verificationNoteConnector = String.raw`(?:,?\s+${verificationNoteContrast}\s+|(?<listJoin>,?\s+and\s+|,\s*)|\s*[\u2013\u2014]\s*| - )`;
 const namedVerificationBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$)|` +
-  String.raw`${verificationNoteConnector}(?=(?<named>${namedVerificationClause})|${referentialUncertainty}\b|${evidenceLinkList}(?=$|[.,!?;](?=\s|$))))`, "gi");
+  String.raw`${verificationNoteConnector}(?=(?<named>${namedVerificationClause})|${referentialUncertainty}\b|` +
+  String.raw`${evidenceLinkList}(?=$|[.,!?;](?=\s|$))|(?<citationWithContext>${evidenceLinkList})))`, "gi");
+const verificationNoteLeadingConnector = new RegExp(String.raw`^(?:and|${verificationNoteContrast})\s+`, "i");
 const reportPunctuation = new RegExp(reportLiteral +
   String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|${reportVerificationRemainder}))|` +
   String.raw`(?<ordinaryAnd>${reportCommaAnd})(?!${reportCheckOrNoteOpening})|` +
@@ -539,8 +542,10 @@ const draftStateSubject = String.raw`draft (?:PR|pull request) #([1-9]\d*)\b(?:$
 const draftState = new RegExp("^" + draftStateSubject, "i");
 const stateSubjectList = stateItem + String.raw`(?:(?:, and |, | and )` + stateItem + String.raw`)*`;
 const stateSubjectsOnly = new RegExp("^" + stateSubjectList + "$", "i");
-const statePredicate = "(" + stateSubjectList + String.raw`) (?:(?:has been|have been|had been|is|are|was|were|stays?|remains?) )?` +
+const statePredicateValue = String.raw`(?:(?:has been|have been|had been|is|are|was|were|stays?|remains?) )?` +
   sharedSubjects + String.raw`(?:(?:now|already|currently|still) )?(open|closed|merged|draft)\b`;
+const statePredicate = "(" + stateSubjectList + ") " + statePredicateValue;
+const namedConditionalPredicate = new RegExp(String.raw`^(?:${statePredicateValue}|${passiveCompletionVerb}) ${linkCondition}`, "i");
 const statePredicateAtStart = new RegExp("^" + statePredicate, "i");
 const stateAssertion = statePredicate + String.raw`(?!\s+(?:if|when|later)\b)`;
 const statedState = new RegExp("^" + stateAssertion, "i");
@@ -1034,11 +1039,14 @@ function noteEvidenceExclusions(note: string, offset: number, excluded: Set<numb
   excludeNonEvidence(contents.length);
 }
 
-function verificationNoteParts(contents: string, project: (text: string) => string) {
+function verificationNoteParts(contents: string, project: (text: string) => string, links?: AssertionLinks) {
   const parts: { text: string; start: number }[] = [];
   let start = 0;
   for (const token of contents.matchAll(namedVerificationBoundary)) {
     if (!token.groups?.boundary) continue;
+    const citation = token.groups.citationWithContext;
+    if (citation && !labelledNoteEvidence.test(citation) &&
+      !(links && [...assertionLinksIn(citation, links)].some(({ label }) => sourceLabel.test(label) || citationEvent(label)))) continue;
     const text = contents.slice(start, token.index);
     if (token.groups.listJoin && token.groups.named) {
       const description = project(text);
@@ -1063,20 +1071,22 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
     if (!note) return token;
     const opening = note.indexOf("(") + 1;
     const contents = note.slice(opening, -1);
-    let hasScopedVerification = false;
-    const ordinary = verificationNoteParts(contents, referenceText).flatMap(({ text: part, start }) => {
-      const description = referenceText(part).replace(/^(?:and|but)\s+/i, "");
+    let hasScopedQualifier = false;
+    const ordinary = verificationNoteParts(contents, referenceText, links).flatMap(({ text: part, start }) => {
+      const description = referenceText(part).replace(verificationNoteLeadingConnector, "");
       const subject = noteSubjects.exec(description);
-      const named = subject && namedUnverifiedPredicate.test(description.slice(subject[0].length).trimStart());
+      const predicate = subject ? description.slice(subject[0].length).trimStart() : "";
+      const named = subject && (namedUnverifiedPredicate.test(predicate) ||
+        rehearsalQualifier.test(predicate) || namedConditionalPredicate.test(predicate));
       const generic = !named && standaloneUncertaintyNote.test(description);
       const targets = named ? assertionTargets(subject[1]) : [];
       if ((!named && !generic) || (!subjects.length && targets.length)) return [part.trim()];
-      hasScopedVerification = true;
+      hasScopedQualifier = true;
       for (const link of part.matchAll(new RegExp(assertionLink, "g"))) excludedEvidence.add(offset + opening + start + link.index);
       uncertain.push(...targets.filter(({ number, kind }) => includesTarget(subjects, number, kind)));
       return generic ? [part.trim()] : [];
     }).filter(Boolean);
-    if (hasScopedVerification) return ordinary.length ? " (" + ordinary.join("; ") + ")" : "";
+    if (hasScopedQualifier) return ordinary.length ? " (" + ordinary.join("; ") + ")" : "";
     const description = referenceText(contents);
     const subject = noteSubjects.exec(description);
     const named = subject?.[1];
