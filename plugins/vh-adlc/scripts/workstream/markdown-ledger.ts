@@ -893,11 +893,14 @@ function scopeTerminalQuestion(markdown: string, repository: string, links: Asse
   if (!questions.length || reportQuestionOpening.test(completionText(text, links))) return;
   const alternatives = questions.flatMap((part) => splitAssertions(part.text, reportQuestionAlternatives));
   const propositions = alternatives.flatMap((alternative) => questionedPropositions(alternative.text));
-  const tags = alternatives.flatMap((alternative) => bareConfirmationTag.exec(alternative.text)?.groups ?? []);
+  const tags = alternatives.flatMap(({ text: alternative }) => {
+    const tag = bareConfirmationTag.exec(alternative)?.groups;
+    return tag ? [{ pronoun: tag.pronoun, auxiliary: tag.tagAuxiliary }] : [];
+  });
   const antecedents = tags.length || propositions.some(({ items }) => questionPronounOnly.test(items))
     ? questionAntecedents(text, repository, links) : [];
   const uncertain = [...questionTargets(propositions, repository, links, antecedents),
-    ...tags.flatMap(({ pronoun, tagAuxiliary }) => pronounTargets(pronoun, antecedents, tagAuxiliary))];
+    ...tags.flatMap(({ pronoun, auxiliary }) => pronounTargets(pronoun, antecedents, auxiliary))];
   return { text, uncertain };
 }
 
