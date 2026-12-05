@@ -2089,6 +2089,13 @@ test.each([
     if (predicate === "was merged") return "but did the owner actually merge PR #44?";
     return "but can you tell whether the owner never merged PR #44?";
   }, false],
+  ["an explicit or-not alternative questions the same claim", (predicate: string) =>
+    predicate === "is open" ? "but is PR #44 still open or not?" : "but was PR #44 actually merged or not?", false],
+  ["an active question offers the negation as an alternative", (predicate: string) => {
+    if (predicate === "is open") return "but can you confirm PR #44 is open or not?";
+    if (predicate === "was merged") return "but did the owner merge PR #44 or not?";
+    return "but do we know whether the owner never merged PR #44 or not?";
+  }, false],
 ] satisfies [string, (predicate: string) => string, boolean][])(
   "Markdown distinguishes an independent item question from confirmation of the same claim for %s", (_name, question, factual) => {
     const activity = `PR #44 is open, ${question("is open")}`;
@@ -2123,6 +2130,22 @@ test.each([
       delivery: [expectedDelivery, expectedDelivery],
       correction: [expectedCorrection, expectedCorrection],
     });
+  },
+);
+
+test.each([
+  ["either the preceding open state or a closed state", "open", "is PR #44 open or closed?", "unknown"],
+  ["either an open state or the preceding closed state", "closed", "is PR #44 open or closed?", "unknown"],
+  ["one of three named states", "closed", "is PR #44 open, draft, or closed?", "unknown"],
+  ["reviewer assignment is a separate fact", "closed", "can you confirm PR #44 has a reviewer?", "closed"],
+] satisfies [string, "open" | "closed", string, "unknown" | "closed"][])(
+  "Markdown State applies explicit alternatives to the claim they question for %s", (_name, preceding, question, expected) => {
+    const activity = `PR #44 is ${preceding}, but ${question}`;
+    const body = markdown.replace("working | wait", `${activity} | wait`);
+    for (const result of preparedInBothMarkdownModes(body)) {
+      expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: expected });
+      expect(result.sessions[0].activity).toBe(activity);
+    }
   },
 );
 
