@@ -386,9 +386,13 @@ const reportVerificationJoin = new RegExp(reportLiteral +
 const reportRemainderBoundary = new RegExp("^" + reportVerificationRemainder, "i");
 const addressedReportItem = String.raw`(?:${identifiedItem}|${assertionLink}|\[unverified link\])`;
 const addressedReportItems = String.raw`${linkItemQuantity}${addressedReportItem}(?:${addressedItemSeparator}${addressedReportItem})*`;
+const addressedVerificationQuestion = String.raw`(?:is|are) ${reportVerificationAddress} ${addressedReportItems} ${verificationStatus}(?=$|\?)`;
 const completedVerificationListTail = String.raw`(?: |, )` +
   String.raw`(?:${verificationCopula} ${verificationTime}(?:complete|completed|finished|done)|(?:has|have) been (?:completed|finished|done))\b`;
 const addressedReportClause = (items: string, tail: string) => String.raw`${reportVerificationAddress} ${items}${tail}`;
+const reportPendingCheck = new RegExp("^" + addressedReportClause(`(?<items>${addressedReportItems})`, verificationListTail), "i");
+const reportCheckContinuation = new RegExp(String.raw`^and (?:the )?${reviewRole} \S`, "i");
+const sourceLabel = /^(?:source|evidence|proof)\b/i;
 const addressedReportVerification = new RegExp("^" + addressedReportClause(`(?<items>${addressedReportItems})`,
   `(?:(?<pending>${verificationListTail})|${completedVerificationListTail})`) + String.raw`\.?$`, "i");
 const rawReportVerification = addressedReportClause(addressedReportItems, `(?:${verificationListTail}|${completedVerificationListTail})`);
@@ -406,9 +410,10 @@ const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should
 const completionQuestion = String.raw`(?:${questionVerb}${completionSubjectList} ` +
   String.raw`(?:(?:been|still|already|yet) ){0,2}(?:merge(?:d)?|deliver(?:ed)?|open|closed)\b|` +
   String.raw`did (?:the )?(?:owner|orchestrator) (?:merge|deliver) ${completionSubject})`;
-const completionQuestionOpening = new RegExp("^" + completionQuestion, "i");
+const reportQuestion = String.raw`(?:${completionQuestion}|${addressedVerificationQuestion})`;
+const reportQuestionOpening = new RegExp("^" + reportQuestion, "i");
 const reportQuestionJoin = new RegExp(reportLiteral +
-  String.raw`|(?<boundary>,\s*(?:(?:and|but) )?|\s+(?:and|but) )(?=${completionQuestion})`, "gi");
+  String.raw`|(?<boundary>,\s*(?:(?:and|but) )?|\s+(?:and|but) )(?=${reportQuestion})`, "gi");
 const passiveCompletionVerb = String.raw`(?:(?:(?:was|were) )?(?:(?:only|just) )?(?:merged|delivered)|(?:${deniedCompletion})` +
   String.raw`(?:merged|delivered)|${openPredicate})\b`;
 const activeCompletionVerb = String.raw`(?:(?:the )?(?:owner|orchestrator) (?:then (?=merged ))?)?(?:merged|delivered)`;
@@ -437,10 +442,11 @@ const statedState = new RegExp("^" + stateAssertion, "i");
 const completedStateOpening = new RegExp(completedCheckOpening + "(?=" + stateAssertion +
   String.raw`|${draftStateSubject}[.!?;]?$)`, "i");
 const stateClaimAtStart = new RegExp("^" + stateItem, "i");
-const stateQuestionAtStart = new RegExp("^" + questionVerb + stateItem, "i");
+const stateQuestion = String.raw`(?:${questionVerb}${stateItem}|${addressedVerificationQuestion})`;
+const stateQuestionAtStart = new RegExp("^" + stateQuestion, "i");
 const stateSentenceBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>[.!?;]) +`, "g");
-const nextStateClaim = new RegExp(parenthetical + String.raw`|(?<boundary>,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:` +
-  questionVerb + ")?" + stateItem + ")", "gi");
+const nextStateClaim = new RegExp(parenthetical +
+  String.raw`|(?<boundary>,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=${stateQuestion}|${stateItem})`, "gi");
 const stateTiming = String.raw`(?:after|before)\b`;
 const statePrerequisite = new RegExp(String.raw`\b(?:${stateTiming}|${conditionalWords}\b)`, "i");
 const linkTimingAtStart = new RegExp("^" + stateTiming, "i");
@@ -639,12 +645,22 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
   return unbound && !named.length ? undefined : [...inherited, ...uncertain, ...named];
 }
 
-function completionBeforeQuestion(markdown: string, links: AssertionLinks) {
+function affirmativeBeforeReportQuestion(markdown: string, links: AssertionLinks) {
   const [assertion, question] = splitAssertions(markdown, reportQuestionJoin).map(({ text }) => text);
-  if (question === undefined || completionQuestionOpening.test(completionText(assertion, links))) return undefined;
+  if (question !== undefined && !reportQuestionOpening.test(completionText(assertion, links))) return assertion;
+}
+
+function exactReportCorrection(clause: string) {
+  return correctionOpening.test(clause) &&
+    [groupedRetraction, retractedMerge].some((pattern) => pattern.exec(clause)?.[0] === clause);
+}
+
+function completionBeforeQuestion(markdown: string, links: AssertionLinks) {
+  const assertion = affirmativeBeforeReportQuestion(markdown, links);
+  if (assertion === undefined) return;
   const subjectText = (part: string) => completionText(part, links);
   const last = subjectText(conjoinedClauses(assertion, nextCompletion, completionSubjectsOnly, subjectText).at(-1)!.text);
-  return reportedCompletions.some((pattern) => pattern.test(last)) ? assertion : undefined;
+  return reportedCompletions.some((pattern) => pattern.test(last)) || exactReportCorrection(last) ? assertion : undefined;
 }
 
 function noteEvidenceExclusions(note: string, offset: number, excluded: Set<number>, hasSubject: boolean) {
@@ -811,12 +827,20 @@ function projectedReportVerification(markdown: string, repository: string, links
   return plain(renderAssertionLinks(markdown, links, (_label, href) => assertionReference(repository, href)), Infinity);
 }
 
+function independentCheckSuffix(suffix: string, links: AssertionLinks) {
+  if (!suffix || suffix === ".") return true;
+  if (reportCheckContinuation.test(suffix)) return !reportFollowUpQualifier.test(suffix);
+  const evidence = suffix.replace(/^,\s*/, "").replace(/^\((.*)\)$/, "$1");
+  return independentEvidence.test(evidence) && (sourceLabel.test(evidence) ||
+    [...assertionLinksIn(evidence, links)].some(({ label }) => sourceLabel.test(label)));
+}
+
 function reportStatementUncertainty(statement: string, repository: string, links: AssertionLinks): AssertionTarget[] {
   return splitAssertions(statement, reportVerificationJoin).flatMap(({ text }) => {
-    if (!reportVerificationOpening.test(text.trimStart())) return [];
-    const projected = projectedReportVerification(text, repository, links);
-    const verification = addressedReportVerification.exec(projected)?.groups;
-    return verification?.pending ? assertionTargets(verification.items) : [];
+    const clause = plain(text, Infinity);
+    const verification = reportPendingCheck.exec(clause);
+    if (!verification?.groups || !independentCheckSuffix(clause.slice(verification[0].length).trim(), links)) return [];
+    return assertionTargets(projectedReportVerification(verification.groups.items, repository, links));
   });
 }
 
@@ -826,9 +850,7 @@ function scopeReportVerification(markdown: string, repository: string, links: As
   if (!verification) return original;
   const claim = completionText(verification.text, links);
   const completeDelivery = reportedCompletions.some((pattern) => pattern.exec(claim)?.[0] === claim);
-  const completeCorrection = correctionOpening.test(claim) &&
-    [groupedRetraction, retractedMerge].some((pattern) => pattern.exec(claim)?.[0] === claim);
-  return completeDelivery || completeCorrection ? verification : original;
+  return completeDelivery || exactReportCorrection(claim) ? verification : original;
 }
 
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };
@@ -870,7 +892,8 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     for (const [statementIndex, { text: statement }] of statements.entries()) {
       // Keep check metadata separate from the ordinary clause and evidence parsing.
       const finalBoundary = statements[statementIndex + 1]?.precedingBoundary;
-      const uncertainty = finalBoundary === "?" ? [] : reportStatementUncertainty(statement, repository, links);
+      const affirmative = finalBoundary === "?" ? affirmativeBeforeReportQuestion(statement, links) : statement;
+      const uncertainty = affirmative === undefined ? [] : reportStatementUncertainty(affirmative, repository, links);
       let start = 0;
       const punctuation = [...statement.matchAll(reportPunctuation)];
       for (const [index, match] of punctuation.entries()) {

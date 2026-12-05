@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { prepareHubReport, ReportFieldError, validateSnapshot } from "../../../plugins/vh-adlc/scripts/workstream/ledger";
 import { decisionChoices } from "../../../plugins/vh-adlc/scripts/workstream/decision-choices";
-import { readMarkdownLedger, readMarkdownLedgerView } from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
+import {
+  prepareMarkdownReport,
+  prepareObservedMarkdownReport,
+  readMarkdownLedger,
+  readMarkdownLedgerView,
+} from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
 import { bunChild } from "./fixtures/runtime";
 
 const cli = fileURLToPath(new URL("../../../plugins/vh-adlc/scripts/workstream/cli.ts", import.meta.url));
@@ -1879,8 +1884,29 @@ test("Markdown verification scope keeps independent facts and undated correction
 });
 
 const filedReportNotes = ", but the owner filed the release notes";
+const filedPendingCheck = filedReportNotes + ", and independent verification of PR #44 is pending";
+const pendingSource = "[Source](https://github.com/example/work/pull/44#verification)";
+const reportOptions = { ...context, ledgerUrl, observedAt };
+
+function preparedInBothMarkdownModes(body: string) {
+  return [
+    prepareMarkdownReport(body, reportOptions),
+    prepareObservedMarkdownReport({ repository: descriptiveCompletionRepo, markdown: body, references: [] }, reportOptions),
+  ];
+}
+
+function markdownWithPendingReports(...rows: string[]) {
+  return markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
+    ["## Reports", ...rows, "", "## Owner decisions"].join("\n"));
+}
+
 test.each([
-  ["a pending check beyond filed notes", filedReportNotes + ", and independent verification of PR #44 is pending.", false],
+  ["a pending check beyond filed notes", filedPendingCheck + ".", false],
+  ["an ordinary continuation follows the pending check", filedPendingCheck + " and the maintainer logged the follow-up.", false],
+  ["inline Source evidence follows the pending check", filedPendingCheck + ` ${pendingSource}.`, false],
+  ["parenthetical evidence follows the pending check", filedPendingCheck + ` (Source: ${pendingSource}).`, false],
+  ["a question about a different PR follows the pending check", filedPendingCheck + ", but was PR #45 merged?", false],
+  ["a condition still qualifies the pending check", filedPendingCheck + " if the release is approved.", true],
   ["a pending check names a different PR", filedReportNotes + ", and independent verification of PR #45 is pending.", true],
   ["a pending check names the same foreign PR number",
     filedReportNotes + `, and independent verification of ${verificationOtherRepo} is pending.`, true],
@@ -1890,28 +1916,50 @@ test.each([
   ["a pending check is quoted", filedReportNotes + " “, and independent verification of PR #44 is pending”.", true],
   ["a pending check is in code", filedReportNotes + " ` , and independent verification of PR #44 is pending `.", true],
   ["a pending check is a query", filedReportNotes + ", and independent verification of PR #44 is pending?", true],
+  ["an inverted question follows a confirmed claim", ", and is independent verification of PR #44 pending?", true],
 ])("Markdown Reports scope named pending checks within hard statement boundaries for %s", (_name, tail, factual) => {
   const subject = groupedVerificationLink(44, "z");
   const sibling = groupedVerificationLink(46, "separate");
-  const withReports = (...rows: string[]) => markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
-    ["## Reports", ...rows, "", "## Owner decisions"].join("\n"));
-  const delivery = prepareLinkedAssertion(withReports(
+  const delivery = preparedInBothMarkdownModes(markdownWithPendingReports(
     `- 2026-11-24: The owner merged ${sibling}.`,
     `- 2026-11-25: The owner merged ${subject}${tail}`,
   ));
-  const correction = prepareLinkedAssertion(withReports(
+  const correction = preparedInBothMarkdownModes(markdownWithPendingReports(
     `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "a")}.`,
     `- 2026-11-25: The owner merged ${subject}.`,
     `- 2026-11-28: Correction to 2026-11-25: ${subject} was never merged${tail}`,
   ));
-  for (const result of [delivery.plain, delivery.observed]) {
+  for (const result of delivery) {
     const expected = factual ? [["pr-44", groupedVerificationSource(44, "z")]] : [];
     expected.push(["pr-46", groupedVerificationSource(46, "separate")]);
     expect(result.deliveries.map(({ id, source }: { id: string; source?: string }) => [id, source])).toEqual(expected);
   }
-  for (const result of [correction.plain, correction.observed]) {
+  for (const result of correction) {
     expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-44")?.source)
       .toBe(groupedVerificationSource(44, factual ? "a" : "z"));
+  }
+});
+
+test.each(["--markdown", "--markdown-observations"])("hub prepare %s preserves the prior delivery for a pending check", (mode) => {
+  const subject = groupedVerificationLink(44, "requested");
+  const sibling = groupedVerificationLink(46, "prior");
+  const markdown = markdownWithPendingReports(
+    `- 2026-11-24: The owner merged ${sibling}.`,
+    `- 2026-11-25: The owner merged ${subject}${filedPendingCheck} and the maintainer logged the follow-up.`,
+  );
+  const input = mode === "--markdown" ? markdown : { repository: descriptiveCompletionRepo, markdown, references: [] };
+  const report = prepared(input, [mode, "--workspace", context.workspaceId, "--workstream", context.workstreamId,
+    "--source", context.source, "--ledger-url", ledgerUrl, "--observed-at", observedAt]);
+  expect(report.deliveries.map(({ id, source }: { id: string; source?: string }) => [id, source]))
+    .toEqual([["pr-46", groupedVerificationSource(46, "prior")]]);
+});
+
+test("Markdown State keeps an affirmative State before an inverted verification question", () => {
+  const subject = groupedVerificationLink(53, "state");
+  const activity = `${subject} is open, but is independent verification of PR #53 pending?`;
+  for (const result of preparedInBothMarkdownModes(markdown.replace("working | wait", `${activity} | wait`))) {
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 53, state: "open" });
+    expect(result.sessions[0].activity).toBe(activity);
   }
 });
 
