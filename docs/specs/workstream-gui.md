@@ -1356,6 +1356,7 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-106 returned not met at `67085f95`.
       Evidence: R-105 returned not met at `a71dbcbb`.
 - [ ] AC-04: Dashboard reads, preparation, rejected inputs and owner publication create no forge write, model call or harness send. The ordinary orchestration procedure continues with or without preparation.
+      Evidence: At `28d4efdb`, a Seatbelt rehearsal allowed loopback TCP and fixture Unix sockets. Routine and requested prepare emitted matching reports, copy preserved the exact bytes, and confirmed PTY publication updated an already-open Chromium page with a matching receipt. Cancelling preserved revision zero. Chromium recorded no off-origin page requests. The kernel logged a denial for the independent network control and no matched denials for tracked application or sampled browser processes. The ordinary host status and dated-answer replay remains open.
       Evidence: R-146 returned not verified at `28d4efdb`.
       Evidence: R-145 returned not verified at `adfce160`.
       Evidence: R-144 returned not verified at `291d9495`.
