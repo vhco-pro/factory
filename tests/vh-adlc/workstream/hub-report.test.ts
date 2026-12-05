@@ -554,6 +554,8 @@ test.each([
   'Please reply in "Worker" at https://example.invalid:8443/chat. Read PR #41: it has the checklist.',
   'Please reply in "Worker" using [the checklist](https://github.com/example/work/pull/41) tomorrow. Read PR #41: it has the checklist.',
   "Please reply in the Worker chat using [PR #41: checklist](https://github.com/example/work/pull/41#check:guide) tomorrow. Read PR #41: it has the checklist.",
+  'Please reply in "Worker" using [the checklist](https://example.invalid/a_(b)#check:guide) tomorrow. Read PR #41: it has the checklist.',
+  "Please reply in the Worker chat using [PR #41: checklist](https://example.invalid/a_(b_(c))#check:guide) tomorrow. Read PR #41: it has the checklist.",
 ])("both Markdown preparers preserve ordinary instructions before later prose: %s", (prose) => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".',
     '**Which next step?** Review the checklist.\n  A: ' + prose + ' Reply in "Worker": "check  it".');

@@ -126,6 +126,8 @@ const unquotedReplyProse = "Please reply in the Worker chat tomorrow. Read PR #4
 const timedReplyProse = 'Please reply in "Worker" at 10:30 UTC. Read PR #41: it has the checklist.';
 const linkedReplyProse = "Please reply in the Worker chat using [PR #41: checklist](https://github.com/example/project/pull/41#check:guide) tomorrow. Read PR #41: it has the checklist.";
 const linkedReplyDetail = "Please reply in the Worker chat using PR #41: checklist tomorrow. Read PR #41: it has the checklist.";
+const balancedChecklist = "[the checklist](https://example.invalid/a_(b)#check:guide)";
+const nestedChecklist = "[PR #41: checklist](https://example.invalid/a_(b_(c))#check:guide)";
 
 test.each([
   ['Reply in "": "park".', quotedReplyProse, undefined],
@@ -134,6 +136,16 @@ test.each([
   ["**Reply in Worker queue**: wait now.", unquotedReplyProse, undefined],
   ["Reply in Worker queue: wait now. Read PR #42: check this first.", timedReplyProse, undefined],
   ["Reply in Worker queue: wait now. Read PR #42: check this first.", linkedReplyProse, linkedReplyDetail],
+  [
+    "Reply in Worker queue: " + balancedChecklist + ".",
+    'Please reply in "Worker" using ' + balancedChecklist + " tomorrow. Read PR #41: it has the checklist.",
+    'Please reply in "Worker" using the checklist tomorrow. Read PR #41: it has the checklist.',
+  ],
+  [
+    "Reply in Worker queue: " + nestedChecklist + ".",
+    "Please reply in the Worker chat using " + nestedChecklist + " tomorrow. Read PR #41: it has the checklist.",
+    linkedReplyDetail,
+  ],
 ] as const)("the legacy reader blocks a malformed declaration (%s) and keeps sibling prose (%s)",
 async (declaration, siblingProse, siblingDetail) => {
   const malformed = [
