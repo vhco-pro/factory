@@ -386,12 +386,15 @@ const reportVerificationJoin = new RegExp(reportLiteral +
 const reportRemainderBoundary = new RegExp("^" + reportVerificationRemainder, "i");
 const addressedReportItem = String.raw`(?:${identifiedItem}|${assertionLink}|\[unverified link\])`;
 const addressedReportItems = String.raw`${linkItemQuantity}${addressedReportItem}(?:${addressedItemSeparator}${addressedReportItem})*`;
-const addressedVerificationQuestion = String.raw`(?:is|are) ${reportVerificationAddress} ${addressedReportItems} ${verificationStatus}(?=$|\?)`;
 const completedVerificationListTail = String.raw`(?: |, )` +
   String.raw`(?:${verificationCopula} ${verificationTime}(?:complete|completed|finished|done)|(?:has|have) been (?:completed|finished|done))\b`;
 const addressedReportClause = (items: string, tail: string) => String.raw`${reportVerificationAddress} ${items}${tail}`;
+const invertedVerificationQuestion = String.raw`(?:is|are) ${reportVerificationAddress} ${addressedReportItems} ${verificationStatus}`;
+const declarativeVerificationQuestion = addressedReportClause(addressedReportItems, verificationListTail);
+const contrastiveQuestionJoin = String.raw`(?:,\s*|\s+)but\s+`;
 const reportPendingCheck = new RegExp("^" + addressedReportClause(`(?<items>${addressedReportItems})`, verificationListTail), "i");
-const reportCheckContinuation = new RegExp(String.raw`^and (?:the )?${reviewRole} \S`, "i");
+const reportCheckContinuation = new RegExp(
+  String.raw`^and (?:the )?${reviewRole} (?!(?:${conditionalWords}|until|before|after)\b)\S`, "i");
 const sourceLabel = /^(?:source|evidence|proof)\b/i;
 const addressedReportVerification = new RegExp("^" + addressedReportClause(`(?<items>${addressedReportItems})`,
   `(?:(?<pending>${verificationListTail})|${completedVerificationListTail})`) + String.raw`\.?$`, "i");
@@ -410,10 +413,11 @@ const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should
 const completionQuestion = String.raw`(?:${questionVerb}${completionSubjectList} ` +
   String.raw`(?:(?:been|still|already|yet) ){0,2}(?:merge(?:d)?|deliver(?:ed)?|open|closed)\b|` +
   String.raw`did (?:the )?(?:owner|orchestrator) (?:merge|deliver) ${completionSubject})`;
-const reportQuestion = String.raw`(?:${completionQuestion}|${addressedVerificationQuestion})`;
+const reportQuestion = String.raw`(?:(?:when )?${completionQuestion}|${invertedVerificationQuestion}(?=$|\?))`;
 const reportQuestionOpening = new RegExp("^" + reportQuestion, "i");
 const reportQuestionJoin = new RegExp(reportLiteral +
-  String.raw`|(?<boundary>,\s*(?:(?:and|but) )?|\s+(?:and|but) )(?=${reportQuestion})`, "gi");
+  String.raw`|(?<boundary>${contrastiveQuestionJoin}(?=${declarativeVerificationQuestion}(?=$|\?))|` +
+  String.raw`(?:,\s*(?:(?:and|but) )?|\s+(?:and|but) )(?=${reportQuestion}))`, "gi");
 const passiveCompletionVerb = String.raw`(?:(?:(?:was|were) )?(?:(?:only|just) )?(?:merged|delivered)|(?:${deniedCompletion})` +
   String.raw`(?:merged|delivered)|${openPredicate})\b`;
 const activeCompletionVerb = String.raw`(?:(?:the )?(?:owner|orchestrator) (?:then (?=merged ))?)?(?:merged|delivered)`;
@@ -442,11 +446,13 @@ const statedState = new RegExp("^" + stateAssertion, "i");
 const completedStateOpening = new RegExp(completedCheckOpening + "(?=" + stateAssertion +
   String.raw`|${draftStateSubject}[.!?;]?$)`, "i");
 const stateClaimAtStart = new RegExp("^" + stateItem, "i");
-const stateQuestion = String.raw`(?:${questionVerb}${stateItem}|${addressedVerificationQuestion})`;
-const stateQuestionAtStart = new RegExp("^" + stateQuestion, "i");
+const stateQuestion = String.raw`(?:${questionVerb}${stateItem}|when ${completionQuestion}|${invertedVerificationQuestion}(?=\?))`;
+const terminalVerificationQuestion = String.raw`${declarativeVerificationQuestion}(?=\?)`;
+const stateQuestionAtStart = new RegExp(String.raw`^(?:${stateQuestion}|${terminalVerificationQuestion})`, "i");
 const stateSentenceBoundary = new RegExp(parenthetical + String.raw`|(?<boundary>[.!?;]) +`, "g");
 const nextStateClaim = new RegExp(parenthetical +
-  String.raw`|(?<boundary>,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=${stateQuestion}|${stateItem})`, "gi");
+  String.raw`|(?<boundary>${contrastiveQuestionJoin}(?=${terminalVerificationQuestion})|` +
+  String.raw`(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=${stateQuestion}|${stateItem}))`, "gi");
 const stateTiming = String.raw`(?:after|before)\b`;
 const statePrerequisite = new RegExp(String.raw`\b(?:${stateTiming}|${conditionalWords}\b)`, "i");
 const linkTimingAtStart = new RegExp("^" + stateTiming, "i");
@@ -829,7 +835,7 @@ function projectedReportVerification(markdown: string, repository: string, links
 
 function independentCheckSuffix(suffix: string, links: AssertionLinks) {
   if (!suffix || suffix === ".") return true;
-  if (reportCheckContinuation.test(suffix)) return !reportFollowUpQualifier.test(suffix);
+  if (reportCheckContinuation.test(suffix)) return true;
   const evidence = suffix.replace(/^,\s*/, "").replace(/^\((.*)\)$/, "$1");
   return independentEvidence.test(evidence) && (sourceLabel.test(evidence) ||
     [...assertionLinksIn(evidence, links)].some(({ label }) => sourceLabel.test(label)));

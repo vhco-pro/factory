@@ -1917,6 +1917,13 @@ test.each([
   ["a pending check is in code", filedReportNotes + " ` , and independent verification of PR #44 is pending `.", true],
   ["a pending check is a query", filedReportNotes + ", and independent verification of PR #44 is pending?", true],
   ["an inverted question follows a confirmed claim", ", and is independent verification of PR #44 pending?", true],
+  ["timing qualifies a separate role-led follow-up", filedPendingCheck +
+    " and the maintainer logged the follow-up after the review.", false],
+  ["a condition qualifies a separate role-led follow-up", filedPendingCheck +
+    " and the maintainer logged the follow-up if additional evidence was needed.", false],
+  ["timing qualifies the pending check itself", filedPendingCheck + " after the review.", true],
+  ["a trailing when question about another PR", filedPendingCheck + ", but when was PR #45 merged?", false],
+  ["a declarative question follows a confirmed claim", ", but independent verification of PR #45 is pending?", true],
 ])("Markdown Reports scope named pending checks within hard statement boundaries for %s", (_name, tail, factual) => {
   const subject = groupedVerificationLink(44, "z");
   const sibling = groupedVerificationLink(46, "separate");
@@ -1978,6 +1985,10 @@ test.each([
     `, and independent verification of [PR #51](https://github.com/example/other/pull/51#foreign) is pending ${stateSource}.`, "open"],
   ["same-number issue", 51, stateSubject, filedReportNotes +
     `, and independent verification of issue #51 is pending ${stateSource}.`, "open"],
+  ["when question about another PR", 52, "PR #52", filedReportNotes +
+    ", and independent verification of PR #52 is pending, but when was PR #45 merged?", "unknown"],
+  ["genuine declarative pending question", 53, "PR #53",
+    ", but independent verification of PR #53 is pending?", "open"],
 ] satisfies [string, number, string, string, "unknown" | "open"][])("Markdown State retains typed pending metadata before link projection for %s", (_name, number, subject, tail, state) => {
   const activity = `${subject} is open${tail}`;
   const body = markdown.replace("working | wait", `${activity} | wait`);
