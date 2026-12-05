@@ -370,12 +370,15 @@ const foreignForgeItem = "[foreign GitHub item]";
 const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`;
 const noteSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemQuantity}(${identifiedItem}(?:${linkListSeparator}${identifiedItem})*)`, "i");
 const reportVerificationAddress = String.raw`${verificationSubject} (?:of|${linkTargetConnector})`;
+const reportVerificationOpening = new RegExp("^" + reportVerificationAddress + " ", "i");
 const reportContrastBoundary = String.raw`,\s+(?:but|while)\s+`;
 const reportVerificationAnd = String.raw`,? +and `;
+const reportCommaAnd = String.raw`, +and `;
 const reportVerificationConnector = String.raw`(?:${reportVerificationAnd}|${reportContrastBoundary})`;
+const reportVerificationRemainder = String.raw`(?:${reportContrastBoundary}|${reportCommaAnd})`;
 const reportVerificationJoin = new RegExp(reportLiteral +
-  String.raw`|(?<boundary>${reportVerificationAnd}(?=${reportVerificationAddress} )|${reportContrastBoundary})`, "gi");
-const reportVerificationContrast = new RegExp("^" + reportContrastBoundary, "i");
+  String.raw`|(?<boundary>${reportVerificationAnd}(?=${reportVerificationAddress} )|${reportVerificationRemainder})`, "gi");
+const reportRemainderBoundary = new RegExp("^" + reportVerificationRemainder, "i");
 const addressedReportItem = String.raw`(?:${identifiedItem}|${assertionLink}|\[unverified link\])`;
 const addressedReportItems = String.raw`${linkItemQuantity}${addressedReportItem}(?:${addressedItemSeparator}${addressedReportItem})*`;
 const completedVerificationListTail = String.raw`(?: |, )` +
@@ -386,8 +389,10 @@ const addressedReportVerification = new RegExp("^" + addressedReportClause(`(?<i
 const rawReportVerification = addressedReportClause(addressedReportItems, `(?:${verificationListTail}|${completedVerificationListTail})`);
 const reportVerificationTails = rawReportVerification + String.raw`(?:${reportVerificationConnector}${rawReportVerification})*`;
 const reportPunctuation = new RegExp(reportLiteral +
-  String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|[.;](?=\s|$)|${reportContrastBoundary}))|` +
+  String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|[.;](?=\s|$)|${reportVerificationRemainder}))|` +
+  String.raw`(?<ordinaryAnd>${reportCommaAnd})(?!${reportVerificationAddress} )|` +
   String.raw`(?<boundary>[.!?;](?=\s|$)|${reportContrastBoundary})`, "gi");
+const reportFollowUpQualifier = new RegExp(String.raw`\b(?:${conditionalWords}|until|before|after)\b|` + nonFactualQualifier.source, "i");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
 const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should|can) +`;
@@ -489,28 +494,27 @@ function prerequisiteBelongsToLastState(clause: string, precedingBoundary: strin
 }
 
 function addressedVerificationTails(text: string, project: (tail: string) => string) {
-  const [assertion, ...checks] = splitAssertions(text, reportVerificationJoin);
-  if (!checks.length) return;
+  const parts = splitAssertions(text, reportVerificationJoin);
+  const firstCheck = parts.findIndex((part, index) => index > 0 && reportVerificationOpening.test(part.text));
+  if (firstCheck < 0) return;
+  const rawPart = (part: typeof parts[number]) => part.precedingBoundary + part.text;
+  const assertion = parts.slice(0, firstCheck).map(rawPart).join("");
+  const checks = parts.slice(firstCheck);
   const uncertain: AssertionTarget[] = [];
   let resolved = false;
   for (const [index, { text: check, precedingBoundary }] of checks.entries()) {
     const verification = addressedReportVerification.exec(project(check))?.groups;
-    const contrast = reportVerificationContrast.test(precedingBoundary);
     if (!verification) {
-      if (!resolved || !contrast) return;
-      const remainder = checks.slice(index).map((part) => part.precedingBoundary + part.text).join("");
-      return { text: assertion.text + remainder, uncertain };
+      if (!resolved || !reportRemainderBoundary.test(precedingBoundary)) return;
+      const remainder = checks.slice(index).map(rawPart).join("");
+      return { text: assertion + remainder, uncertain };
     }
     const targets = assertionTargets(verification.items);
-    if (!targets.length && !verification.items.toLowerCase().includes(foreignForgeItem.toLowerCase())) {
-      // An unresolved leading contrast remains a boundary instead of qualifying the assertion before it.
-      if (!resolved && contrast) return;
-      continue;
-    }
+    if (!targets.length && !verification.items.toLowerCase().includes(foreignForgeItem.toLowerCase())) continue;
     resolved = true;
     if (verification.pending) uncertain.push(...targets);
   }
-  if (resolved) return { text: assertion.text, uncertain };
+  if (resolved) return { text: assertion, uncertain };
 }
 
 function stateClauses(sentence: string) {
@@ -842,16 +846,24 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
       }
       correctionContext = correctionUncertainty(clause, [...uncertain, ...verification.uncertain], correctionContext);
     };
-    for (const match of assertions.matchAll(reportPunctuation)) {
-      const boundary = match.groups?.boundary ?? match.groups?.contrast;
+    const punctuation = [...assertions.matchAll(reportPunctuation)];
+    for (const [index, match] of punctuation.entries()) {
+      const { boundary: ordinary, contrast, verification, ordinaryAnd } = match.groups!;
+      const boundary = ordinary ?? contrast ?? ordinaryAnd;
       if (!boundary) continue;
-      const verification = match.groups?.verification;
+      const preceding = assertions.slice(start, match.index);
       if (verification) {
-        // Keep the boundary when the check's link cannot be resolved as a forge target.
+        // Keep the boundary when none of the joined checks can be resolved as a forge target.
         const candidate = assertions.slice(start, match.index + boundary.length + verification.length);
         if (scopeReportVerification(candidate, repository, links).text !== candidate) continue;
+      } else if (ordinaryAnd) {
+        // Plain prose may follow scoped checks, but a possible shared qualifier must stay with the assertion.
+        if (scopeReportVerification(preceding, repository, links).text === preceding) continue;
+        const next = punctuation.slice(index + 1).find(({ groups }) => groups?.boundary || groups?.contrast);
+        const following = assertions.slice(match.index + boundary.length, next?.index);
+        if (reportFollowUpQualifier.test(completionText(following, links))) continue;
       }
-      addClause(assertions.slice(start, match.index), boundary);
+      addClause(preceding, boundary);
       start = match.index + boundary.length;
     }
     addClause(assertions.slice(start));

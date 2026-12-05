@@ -1794,8 +1794,12 @@ test.each([
   ["local, foreign and issue references keep separate identities",
     `, and independent verification of ${verificationOtherRepo} is pending, and independent verification of issue #44 is pending, and independent verification of PR #45 is pending`, [44, 46]],
   ["named checks follow mixed conjunctions", ", but independent verification of PR #45 is pending, and independent verification of PR #44 is pending", [46]],
-  ["an unresolved check link keeps the existing contrast boundary",
-    ", but independent verification of [the setup](https://example.invalid/no-forge-target) is pending, and independent verification of PR #45 is pending", [44, 45, 46]],
+  ["a lone unresolved check link keeps the existing contrast boundary",
+    ", but independent verification of [the setup](https://example.invalid/no-forge-target) is pending", [44, 45, 46]],
+  ["an unresolved leading contrast does not hide a later check on a sibling",
+    ", but independent verification of [the setup](https://example.invalid/no-forge-target) is pending, and independent verification of PR #45 is pending", [44, 46]],
+  ["an unresolved leading contrast does not hide a later check on the first subject",
+    ", but independent verification of [the setup](https://example.invalid/no-forge-target) is pending, and independent verification of PR #44 is pending", [45, 46]],
   ["pending contrast followed by a completed check",
     ", but independent verification of PR #44 is pending, and independent verification of PR #45 is complete", [45, 46]],
   ["completed contrast followed by a pending check",
@@ -1814,9 +1818,27 @@ test.each([
     ", but independent verification of PR #44 is pending, and independent verification of PR #45 is complete, but the setup notes are available", [45, 46]],
   ["a trailing generic while-clause retains the preceding named checks",
     ", but independent verification of PR #44 is pending, and independent verification of PR #45 is complete, while the setup notes are available", [45, 46]],
+  ["a pending contrast followed by ordinary comma-and prose",
+    ", but independent verification of PR #44 is pending, and the owner updated the release notes", [45, 46]],
+  ["a pending contrast followed by ordinary comma-while prose",
+    ", but independent verification of PR #44 is pending, while the owner updated the release notes", [45, 46]],
+  ["a foreign check and trailing prose leave local claims intact",
+    `, but independent verification of ${verificationOtherRepo} is pending, and the owner updated the release notes`, [44, 45, 46]],
+  ["a completed check and trailing prose leave confirmed claims intact",
+    ", but independent verification of PR #44 is complete, and the owner updated the release notes", [44, 45, 46]],
+  ["a pending contrast followed by a shared condition remains provisional",
+    ", but independent verification of PR #44 is pending, and only if the release is approved", []],
 ])("Markdown verification scope aggregates multiple pending tails for %s", (_name, tail, confirmed) => {
+  assertVerificationTailScope(tail, confirmed);
+});
+
+test("Markdown verification scope aggregates multiple pending tails for a comma-and within the grouped assertion", () => {
+  assertVerificationTailScope(", and independent verification of PR #45 is pending", [44, 46], ", and ");
+});
+
+function assertVerificationTailScope(tail: string, confirmed: number[], connector = " and ") {
   const numbers = [44, 45, 46];
-  const links = (anchor: string) => numbers.map((number) => groupedVerificationLink(number, anchor)).join(" and ");
+  const links = (anchor: string) => numbers.map((number) => groupedVerificationLink(number, anchor)).join(connector);
   const withReports = (rows: string[]) => markdown.replace(/## Reports[\s\S]*?## Owner decisions/,
     ["## Reports", ...rows, "", "## Owner decisions"].join("\n"));
   const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
@@ -1843,7 +1865,7 @@ test.each([
     for (const number of numbers) expect(result.deliveries.find(({ id }: { id: string }) => id === `pr-${number}`)?.source)
       .toBe(groupedVerificationSource(number, confirmed.includes(number) ? "a" : "z"));
   }
-});
+}
 
 test("Markdown code-span padding does not change exact replies in either reader", () => {
   const body = markdown.replace('**Which next step?** Reply in "Worker": "continue".', [
