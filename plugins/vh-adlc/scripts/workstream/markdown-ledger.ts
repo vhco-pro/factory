@@ -265,6 +265,7 @@ const provisionalQualifier = String.raw`(?:(?:pending|awaiting|subject to) ${ver
 const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|` +
   provisionalQualifier + ")";
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
+const referentialClaim = String.raw`(?:this|that|the(?: current)?) (?:${reportNoun}|correction|completion)`;
 const annotationPart = String.raw`(?:[^()]|\([^()]*\))`;
 const parenthetical = String.raw`\(${annotationPart}*\)`;
 const annotationSeparator = String.raw`(?:[,;:]|\.(?=\s|\))|[\u2013\u2014]| - )`;
@@ -275,8 +276,9 @@ const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check
 const unverifiedPerfect = String.raw`(?:(?:has|have|had) (?:not|never)|(?:has|have|had)n['’]t) ` +
   String.raw`(?:yet )?been (?:independently )?(?:checked|verified|confirmed|validated|substantiated)`;
 const unverifiedPredicate = String.raw`(?:(?:is|are|was|were|remains?) (?:(?:still|currently|now) )?${uncertainty}|${unverifiedPerfect})`;
-const referentialUncertainty = String.raw`(?:this|that|the) ${reportNoun} ${unverifiedPredicate}`;
-const referentialRehearsal = String.raw`(?:this|that|the current) (?:${reportNoun}|correction) ${nominalRehearsal}`;
+const referentialUncertainty = String.raw`${referentialClaim} ${unverifiedPredicate}`;
+const referentialRehearsal = String.raw`${referentialClaim} ${nominalRehearsal}` +
+  String.raw`(?: (?:for|of|during|before|after|to) (?:[^();]|\([^()]*\))+)?`;
 const referentialQualification = String.raw`(?:${referentialUncertainty}\b|${referentialRehearsal})`;
 const uncertaintyNote = String.raw`(?:(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?|` +
   String.raw`${referentialQualification})${uncertaintyContext}` +
