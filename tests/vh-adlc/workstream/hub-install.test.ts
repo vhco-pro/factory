@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
@@ -246,6 +247,131 @@ macTest("both marketplaces select a complete exact revision and rollback retains
     expect(readFileSync(f.markerAt(second), "utf8")).toBe("second");
   } finally { f.cleanup(); }
 }, 35_000);
+
+const matchedPredecessor = process.env.WORKSTREAM_MATCHED_PREDECESSOR;
+test.skipIf(process.platform !== "darwin" || matchedPredecessor === undefined)(
+  "exact installed versions reopen their matched populated dashboard stores",
+  async () => {
+    const gitSnapshot = (...args: string[]) => {
+      const result = Bun.spawnSync(["/usr/bin/git", "--no-replace-objects", "-C", repo, ...args], {
+        env: { PATH: "/usr/bin:/bin", LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+        stdout: "pipe", stderr: "pipe",
+      });
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      return result.stdout;
+    };
+    const previous = matchedPredecessor!;
+    const candidate = gitSnapshot("rev-parse", "--verify", "HEAD").toString().trim();
+    for (const revision of [previous, candidate]) {
+      expect(revision).toMatch(/^[a-f0-9]{40}$/);
+      expect(gitSnapshot("cat-file", "-t", revision).toString().trim()).toBe("commit");
+    }
+    expect(previous).not.toBe(candidate);
+    const declaredLauncher = gitSnapshot("show", candidate + ":plugins/vh-adlc/scripts/workstream/launch.sh");
+    expect(readFileSync(launcher).equals(declaredLauncher)).toBe(true);
+
+    const f = fixture();
+    const persistent = join(f.install, "launch.sh");
+    const scope = "/api/v1/local/mac/";
+    const binding = { workspaceId: "local", workstreamId: "mac", source: "Matched installed stores" };
+    const selected = (revision: string) => expect(readFileSync(join(f.install, "current"), "utf8")).toBe(revision + "\n");
+    const execute = (args: string[], input?: string) => {
+      const run = Bun.spawnSync(["/bin/bash", "-p", persistent, "--fixture", f.install, ...args], {
+        env: { PATH: "/usr/bin:/bin", LC_ALL: "C" }, stdin: input === undefined ? "ignore" : new Blob([input]),
+        stdout: "pipe", stderr: "pipe",
+      });
+      expect(run.exitCode, run.stderr.toString()).toBe(0);
+      return run.stdout.toString();
+    };
+    const scripts = (revision: string) => join(f.install, "versions", revision, "scripts/workstream");
+    const digest = (body: string) => createHash("sha256").update(body).digest("hex");
+    async function open(revision: string, directory: string) {
+      selected(revision);
+      execute(["exec", "help"]);
+      const { startHub } = await import(join(scripts(revision), "hub-server.ts")) as typeof import("../../../plugins/vh-adlc/scripts/workstream/hub-server");
+      const hub = await startHub({ ...binding, stateDir: directory, settingsDir: f.install });
+      const owner = async (path: string, input?: object) => {
+        const response = await fetch("http://workstream-admin.localhost" + scope + path, { unix: hub.socket,
+          headers: { authorization: "Bearer " + hub.adminSecret, "content-type": "application/json" },
+          ...(input ? { method: "POST", body: JSON.stringify({ schemaVersion: 1, ...input }) } : {}),
+        });
+        expect(response.status, path).toBe(200);
+        return response.text();
+      };
+      const view = async () => {
+        const curl = Bun.spawn(["/usr/bin/curl", "--disable", "--noproxy", "*", "--silent", "--show-error", "--fail", "--max-time", "5",
+          "--resolve", hub.url.host + ":127.0.0.1", "--cacert", join(directory, "issuer.pem"), "--config", "-",
+          new URL(scope + "view", hub.url).href], {
+          stdin: new Blob(['header = "Authorization: Basic ' + btoa("owner:" + hub.browserSecret) + '"\n']),
+          stdout: "pipe", stderr: "pipe", env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
+        });
+        const [exit, stdout, stderr] = await Promise.all([curl.exited, new Response(curl.stdout).text(), new Response(curl.stderr).text()]);
+        expect(exit, stderr).toBe(0);
+        return JSON.parse(stdout);
+      };
+      return { owner, view, close: hub.close };
+    }
+    async function populate(revision: string, directory: string, title: string) {
+      const hub = await open(revision, directory);
+      try {
+        expect((await hub.view()).state).toBe("empty");
+        const meta = JSON.parse(await hub.owner("meta"));
+        const grant = JSON.parse(await hub.owner("activate", { storeId: meta.storeId, grantGeneration: meta.grantGeneration }));
+        const observedAt = new Date().toISOString();
+        const selectors = { storeId: grant.storeId, grantId: grant.grantId, baseRevision: 0, observedAt };
+        const { attemptId } = JSON.parse(await hub.owner("attempt", selectors));
+        const report = { schemaVersion: 1, ...binding, observedAt, historyCoverage: "unknown", sessions: [], decisions: [],
+          deliveries: [], questions: [{ id: "stored-question", sessionId: null, title, reason: "Read this exact report", options: [] }] };
+        const prepared = execute(["exec", "hub", "prepare"], JSON.stringify(report));
+        const eventId = crypto.randomUUID();
+        const receipt = await hub.owner("publish", { ...selectors, attemptId, eventId, prepared });
+        const fresh = await hub.view();
+        expect(fresh.state).toBe("fresh");
+        expect(fresh.report).toEqual(JSON.parse(prepared).report);
+        const receiptPath = "receipt?" + new URLSearchParams({ storeId: grant.storeId, grantId: grant.grantId, eventId });
+        expect(await hub.owner(receiptPath)).toBe(receipt);
+        return { receipt, receiptPath, report: fresh.report, storeId: grant.storeId };
+      } finally { hub.close(); }
+    }
+    try {
+      f.git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always",
+        "fetch", "--quiet", "--depth=1", "--no-tags", repo, previous, candidate);
+      for (const revision of [previous, candidate]) {
+        const install = f.select("codex", revision);
+        expect(install.exitCode, install.stderr.toString()).toBe(0);
+        selected(revision);
+      }
+      const { maintainIssuer } = await import(join(scripts(candidate), "hub-tls.ts")) as typeof import("../../../plugins/vh-adlc/scripts/workstream/hub-tls");
+      const earlierStore = f.install;
+      const currentStore = join(f.install, "stores-v2", "matched");
+      mkdirSync(currentStore, { recursive: true, mode: 0o700 });
+      maintainIssuer(earlierStore, "init");
+      maintainIssuer(currentStore, "init");
+
+      execute(["select", previous]);
+      const earlier = await populate(previous, earlierStore, "Preceding installed report");
+      execute(["select", candidate]);
+      const current = await populate(candidate, currentStore, "Current installed report");
+      expect(earlier.storeId).not.toBe(current.storeId);
+
+      const reopened = [];
+      for (const [revision, directory, original] of [[previous, earlierStore, earlier], [candidate, currentStore, current]] as const) {
+        execute(["select", revision]);
+        const hub = await open(revision, directory);
+        try {
+          const stale = await hub.view();
+          expect(stale).toMatchObject({ state: "stale", revision: 1, storeId: original.storeId });
+          expect(stale.report).toEqual(original.report);
+          const receipt = await hub.owner(original.receiptPath);
+          expect(receipt).toBe(original.receipt);
+          reopened.push({ revision, reportSha256: digest(JSON.stringify(stale.report)), receiptSha256: digest(receipt) });
+        } finally { hub.close(); }
+      }
+      console.log(JSON.stringify({ result: "verified", candidate, previous, reopened }));
+    } finally { f.cleanup(); }
+  },
+  35_000,
+);
 
 macTest("incomplete updates and unprotected, symlinked or tampered inputs refuse without changing selection", () => {
   const f = fixture();

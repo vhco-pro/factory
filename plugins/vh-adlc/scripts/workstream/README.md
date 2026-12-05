@@ -550,6 +550,30 @@ verify that the replacement server on a retired port responds at its own
 trusted identity without receiving the reader's authorization. Then visit
 the retired hostname and require certificate refusal before HTTP.
 
+#### Verify matched-version store recovery
+
+Use the protected exact-candidate checkout and the verified Bun runtime and
+configuration from the preceding setup. Import the full commit object for the
+preceding compatible payload alongside the candidate. At the Mac milestone,
+use `a6886b6f538ca377956f51431f9a48ac3bf754d3` as the preceding payload.
+
+```sh
+preceding=a6886b6f538ca377956f51431f9a48ac3bf754d3
+dashboard_git cat-file -e "$preceding^{commit}"
+/usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C \
+  WORKSTREAM_MATCHED_PREDECESSOR="$preceding" \
+  WORKSTREAM_VERIFY_BUN_CONFIG="$fixture_config" \
+  "$runtime" --config="$fixture_config" --no-env-file --no-install \
+  test "$PWD/tests/vh-adlc/workstream/hub-install.test.ts" \
+  --test-name-pattern 'exact installed versions reopen'
+```
+
+The test selects both sealed payloads, publishes a distinct fixture report to
+each store and then reselects each payload. Require a stale view with the exact
+original report over trusted loopback HTTPS and the same receipt bytes over
+the authenticated owner socket. The test prints both revisions and the report
+and receipt SHA-256 digests.
+
 #### Verify both exact catalog installs
 
 Stay in the same disposable verification account and protected exact-candidate
