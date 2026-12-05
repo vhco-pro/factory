@@ -64,6 +64,35 @@ function fixture() {
 
 const macTest = process.platform === "darwin" ? test : test.skip;
 
+macTest("a sealed payload sees the DirectoryService account home without inheriting runtime settings", () => {
+  const f = fixture();
+  try {
+    const account = Bun.spawnSync(["/usr/bin/dscacheutil", "-q", "user", "-a", "uid", String(process.getuid!())],
+      { stdout: "pipe", stderr: "pipe" });
+    const expectedHome = /^dir: (\/[^\n]+)$/m.exec(account.stdout.toString())?.[1];
+    expect(account.exitCode, account.stderr.toString()).toBe(0);
+    if (!expectedHome) throw new Error("Cannot locate the current macOS account home for the fixture");
+    const packageRoot = join(f.upstream, "plugins/vh-adlc");
+    writeFileSync(join(packageRoot, "scripts/workstream/cli.ts"), `import { userInfo } from "node:os";
+import { defaultSettingsDir } from "./hub-server";
+console.log(JSON.stringify({ home: userInfo().homedir, settings: defaultSettingsDir(),
+  callerProfile: process.env.CLAUDE_CONFIG_DIR ?? null, dotenv: process.env.DASHBOARD_FIXTURE_DOTENV ?? null }));
+`);
+    writeFileSync(join(packageRoot, "bunfig.toml"), 'preload = ["./unexpected-preload.ts"]\n');
+    writeFileSync(join(packageRoot, "unexpected-preload.ts"), 'throw new Error("An untrusted preload ran")\n');
+    writeFileSync(join(packageRoot, ".env"), "DASHBOARD_FIXTURE_DOTENV=loaded\n");
+    const revision = f.commit("installed owner directory lookup");
+    const installed = f.select("codex", revision);
+    expect(installed.exitCode, installed.stderr.toString()).toBe(0);
+    const result = Bun.spawnSync(["/bin/bash", "-p", join(f.install, "launch.sh"), "--fixture", f.install, "exec", "help"],
+      { cwd: f.root, env: { HOME: f.root, PATH: "/usr/bin:/bin", CLAUDE_CONFIG_DIR: join(f.root, "caller-profile") },
+        stdout: "pipe", stderr: "pipe" });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(JSON.parse(result.stdout.toString())).toEqual({ home: expectedHome,
+      settings: join(expectedHome, ".vh-adlc-dashboard"), callerProfile: null, dotenv: null });
+  } finally { f.cleanup(); }
+}, 20_000);
+
 macTest("a verified upgrade replaces the persistent launcher before activating a protected reader payload", () => {
   const f = fixture();
   try {

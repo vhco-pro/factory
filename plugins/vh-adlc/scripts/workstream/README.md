@@ -79,6 +79,9 @@ Use `claude` to select the Claude marketplace catalog. Installation reads the
 catalog and exact Git blobs from the protected clone, verifies the full payload,
 and atomically selects one sealed version under
 `~/.vh-adlc-dashboard/versions`. Each running hub serves its original assets.
+A launched payload uses the current macOS account's resolved home for its
+settings and reply reservations. The launcher clears caller settings and uses
+the sealed Bun configuration with environment files and auto-install disabled.
 A new owner CLI checks the running hub's API before it writes. Keep old
 directories while any process could use them.
 The installer removes its bootstrap copy from the disposable directory
@@ -1130,9 +1133,9 @@ delivery is uncertain, check the chat before replying again. The reader keeps
 local reservations for attempted sends across restarts, ledger formats and
 the move to the protected launcher. The launcher keeps the owner's existing
 `Library/Application Support/vh-adlc/workstream-replies` directory under the
-account's real home even though its process uses a different `HOME`. An older opaque receipt does not prove which question an updated ledger
-now represents or whether Claude received the reply. Keep the affected
-destination on native navigation if continuity is unknown. Before moving a
+resolved macOS account home. An older opaque receipt does not establish which
+question an updated ledger now represents or whether Claude received the reply.
+Keep the affected destination on native navigation if continuity is unknown. Before moving a
 workstream to the protected launcher, stop its older readers. Supply
 every exact previous GitHub locator spelling for that issue using
 `--prior-ledger-locator OWNER/REPO#ISSUE` for each spelling. For a workstream

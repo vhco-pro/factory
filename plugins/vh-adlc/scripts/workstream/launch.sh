@@ -317,7 +317,8 @@ case ${1:-} in
       fail "Run the private hub fixture through the local verifier."
     fi
     cd "$selected"
-    exec /usr/bin/env -i HOME="$root" PATH=/usr/bin:/bin LC_ALL=C TERM=dumb "$selected_runtime" \
+    # Bun's userInfo follows HOME. Use the account home resolved above for owner paths.
+    exec /usr/bin/env -i HOME="$real_home" PATH=/usr/bin:/bin LC_ALL=C TERM=dumb "$selected_runtime" \
       --config="$selected/.verification/bunfig.toml" --no-env-file --no-install \
       "$selected/scripts/workstream/cli.ts" "$@"
     ;;
