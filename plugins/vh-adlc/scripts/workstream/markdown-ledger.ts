@@ -432,23 +432,31 @@ const verificationComplement = String.raw`(?:if|that|whether(?: +or +not)?) +`;
 const verificationRequest = new RegExp(String.raw`^${questionVerb}${questionActor} +` +
   String.raw`(?:(?:please|independently) +)*(?:(?:check|confirm|validate|verify|sure|certain) +(?:${verificationComplement})?|` +
   String.raw`(?:know|tell) +${verificationComplement})`, "i");
-const questionModifiers = String.raw`(?:(?:actually|all|already|been|both|currently|ever|never|not|now|really|still|yet) +)*`;
+const questionModifiers = String.raw`(?:(?:actually|all|already|been|both|currently|even|ever|never|not|now|really|still|yet) +)*`;
 const questionTimeSuffix = String.raw`(?: +(?:already|(?:right )?now|still|yet|(?:on )?that (?:same )?day|on the same day))?`;
+const questionDateSuffix = / +on +(\d{4}-\d{2}-\d{2})$/i;
 const questionEnd = String.raw`(?=$|\?)`;
 const questionConjunction = String.raw`(?:,\s*| +)(?:and|or) +`;
 const currentStatusNames = String.raw`(?:open|closed|draft)`;
-const statusNames = String.raw`(?:${currentStatusNames}|merged|delivered)`;
+const completedStatusNames = String.raw`(?:merged|delivered)`;
+const statusNames = String.raw`(?:${currentStatusNames}|${completedStatusNames})`;
 const completionActions = String.raw`(?:merg(?:e|ed)|deliver(?:ed)?)`;
 const perfectQuestionAuxiliary = String.raw`(?:has|have|had)`;
-const questionStateVerb = String.raw`(?:${perfectQuestionAuxiliary}|is|are|was|were|be|stays?|remains?)`;
+const questionStateVerb = String.raw`(?:is|are|was|were|be|stays?|remains?)`;
+const completedPassiveTail = String.raw` +${questionModifiers}(?=${completedStatusNames}\b)`;
+const perfectStateComplement = String.raw`(?:got(?:ten)?${completedPassiveTail}|` +
+  String.raw`remained +${questionModifiers}(?=${currentStatusNames}\b))?`;
 const modalPerfectTail = String.raw`${questionModifiers}have +${questionModifiers}`;
-const modalStateTail = String.raw`(?:${modalPerfectTail}|${questionModifiers}be +${questionModifiers}(?=${currentStatusNames}\b))`;
+const modalStateTail = String.raw`(?:${modalPerfectTail}${perfectStateComplement}|${questionModifiers}be +` +
+  String.raw`${questionModifiers}(?=${currentStatusNames}\b))`;
 const questionStateLead = String.raw`${questionModifiers}(?:(?:${questionStateVerb}${questionNegation} +${questionModifiers})|` +
-  String.raw`got +${questionModifiers}(?=(?:merged|delivered)\b)|${possiblePastQuestionVerb}${modalStateTail})?`;
+  String.raw`${perfectQuestionAuxiliary}${questionNegation} +${questionModifiers}${perfectStateComplement}|` +
+  String.raw`got${completedPassiveTail}|did${questionNegation} +${questionModifiers}get${completedPassiveTail}|` +
+  String.raw`${possiblePastQuestionVerb}${modalStateTail})?`;
 const possibleStatus = String.raw`${questionStateLead}${statusNames}${questionTimeSuffix}`;
 const statusQuestionPredicate = String.raw`(?<states>[^?]+)${questionEnd}`;
 const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
-const invertedStatusQuestion = new RegExp(String.raw`^${factualQuestionVerb}` +
+const invertedStatusQuestion = new RegExp(String.raw`^(?<auxiliary>${factualQuestionAuxiliary}${questionNegation}) +` +
   String.raw`(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
 const modalStatusQuestion = new RegExp(String.raw`^${possiblePastQuestionVerb}(?<items>${questionItems}) +` +
   String.raw`(?=${modalStateTail})${statusQuestionPredicate}`, "i");
@@ -716,23 +724,32 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
 
 type QuestionProposition = { items: string; predicates: string[] };
 
-function statusPropositions(text: string, pattern: RegExp): QuestionProposition[] | undefined {
+function withoutMatchingQuestionDate(choice: string, reportDay?: string) {
+  const date = questionDateSuffix.exec(choice);
+  return date && date[1] === reportDay ? choice.slice(0, date.index) : choice;
+}
+
+function statusPropositions(text: string, pattern: RegExp, reportDay?: string): QuestionProposition[] | undefined {
   const proposition = pattern.exec(text)?.groups;
   if (!proposition) return;
   let items = proposition.items;
   return splitAssertions(proposition.states, questionChoiceSeparator).flatMap(({ text: option }) => {
     const alternative = addressedStatusQuestion.exec(option.trim())?.groups;
     if (alternative) items = alternative.items;
-    const predicate = statusQuestionChoice.exec((alternative?.states ?? option).trim())?.groups?.predicate;
+    const choice = withoutMatchingQuestionDate((alternative?.states ?? option).trim(), reportDay);
+    const match = statusQuestionChoice.exec(choice) ?? (proposition.auxiliary
+      ? statusQuestionChoice.exec(`${proposition.auxiliary} ${choice}`) : null);
+    const predicate = match?.groups?.predicate;
     return predicate ? [{ items, predicates: [predicate] }] : [];
   });
 }
 
-function completionPropositions(text: string) {
+function completionPropositions(text: string, reportDay?: string) {
   const propositions: QuestionProposition[] = [];
   let sharedPredicates: string[] = [];
   for (const { text: part } of splitAssertions(text, completionQuestionAlternatives)) {
-    const option = part.trim().replace(questionActorOpening, "").replace(/\?$/, "").trimEnd();
+    const question = part.trim().replace(questionActorOpening, "").replace(/\?$/, "").trimEnd();
+    const option = withoutMatchingQuestionDate(question, reportDay);
     const onlyItems = questionItemsOnly.exec(option)?.groups;
     const previous = propositions.at(-1);
     if (onlyItems && previous) {
@@ -751,25 +768,26 @@ function completionPropositions(text: string) {
   return propositions;
 }
 
-function questionedPropositions(question: string): QuestionProposition[] {
+function questionedPropositions(question: string, reportDay?: string): QuestionProposition[] {
   const request = verificationRequest.exec(question);
   if (!request) {
-    const status = statusPropositions(question, invertedStatusQuestion) ?? statusPropositions(question, modalStatusQuestion);
+    const status = statusPropositions(question, invertedStatusQuestion, reportDay) ??
+      statusPropositions(question, modalStatusQuestion, reportDay);
     if (status) return status;
     const completion = directCompletionQuestion.exec(question);
-    return completion ? completionPropositions(question.slice(completion[0].length)) : [];
+    return completion ? completionPropositions(question.slice(completion[0].length), reportDay) : [];
   }
   const content = question.slice(request[0].length);
   return splitAssertions(content, addressedQuestionAlternatives).flatMap(({ text }) =>
-    statusPropositions(text, addressedStatusQuestion) ?? completionPropositions(text));
+    statusPropositions(text, addressedStatusQuestion, reportDay) ?? completionPropositions(text, reportDay));
 }
 
-function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks) {
+function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks, reportDay?: string) {
   const [{ text }, ...questions] = splitAssertions(markdown, reportQuestionJoin);
   if (!questions.length || reportQuestionOpening.test(completionText(text, links))) return;
   // Match questions by item and predicate so each alternative qualifies its own claim.
   const propositions = questions.flatMap((part) => splitAssertions(part.text, reportQuestionAlternatives))
-    .flatMap((alternative) => questionedPropositions(alternative.text));
+    .flatMap((alternative) => questionedPropositions(alternative.text, reportDay));
   const uncertain = propositions.flatMap(({ items, predicates }) => {
     const targets = assertionTargets(projectedReportVerification(items, repository, links));
     return predicates.flatMap((choice) => {
@@ -987,7 +1005,7 @@ function scopeReportVerification(markdown: string, repository: string, links: As
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };
 type PullCorrection = PullCompletion & { correctedDay?: string };
 
-function recordedPullRequests(markdown: string, repository?: string): { claims: PullCompletion[]; retractions: PullCorrection[] } {
+function recordedPullRequests(markdown: string, repository?: string, reportDay?: string): { claims: PullCompletion[]; retractions: PullCorrection[] } {
   if (repository) {
     const { text: assertions, links } = tokenizeAssertions(markdown, repository);
     // Keep the original links with each assertion. Only clause boundaries outside
@@ -1023,7 +1041,7 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     for (const [statementIndex, { text: statement }] of statements.entries()) {
       // Keep check metadata separate from the ordinary clause and evidence parsing.
       const finalBoundary = statements[statementIndex + 1]?.precedingBoundary;
-      const question = finalBoundary === "?" ? scopeTerminalQuestion(statement, repository, links) : undefined;
+      const question = finalBoundary === "?" ? scopeTerminalQuestion(statement, repository, links, reportDay) : undefined;
       const affirmative = finalBoundary === "?" ? question?.text : statement;
       const uncertainty = affirmative === undefined ? [] :
         [...(question?.uncertain ?? []), ...reportStatementUncertainty(affirmative, repository, links)];
@@ -1294,7 +1312,7 @@ function recorded(entries: Map<string, string[]>, publishedAt: string, ledgerUrl
       const order = { day: +date, relativeDayOrder: relative === "later that day" ? 1 : relative === "earlier that day" ? -1 : 0,
         entry: entry++ };
       const { claims, retractions: corrected } = localReport
-        ? recordedPullRequests(note[3], repoUrl) : recordedPullRequests(detail);
+        ? recordedPullRequests(note[3], repoUrl, note[1]) : recordedPullRequests(detail);
       for (const correction of corrected) retractions.push({ ...correction, position: { ...order, sequence: correction.sequence } });
       for (const { number, event, sequence, source = `${repoUrl}/pull/${number}` } of claims) {
         const id = JSON.stringify([number, event, recordedAt, source]);

@@ -2291,8 +2291,16 @@ test.each([
   ["verification with fronted whether-or-not", "can we confirm whether or not PR #44 was merged?", false],
   ["verification of the recorded day", "do we know whether PR #44 might have been merged that day?", false],
   ["verification of a different day", "do we know whether PR #44 might have been merged on 2026-11-24?", true],
+  ["verification of the exact date in active voice", "can we confirm whether the owner merged PR #44 on 2026-11-25?", false],
+  ["verification of the exact date in passive voice", "do we know whether PR #44 was merged on 2026-11-25?", false],
+  ["verification of a different exact date", "do we know whether PR #44 was merged on 2026-11-24?", true],
+  ["same-date verification of a previously delivered PR", "do we know whether PR #48 was merged on 2026-11-25?", true],
   ["advice about a completed merge", "do we know whether the owner should have merged PR #44?", true],
   ["verification of a get-passive merge", "can we verify if PR #44 actually got merged?", false],
+  ["direct get-passive merge", "did PR #44 get merged?", false],
+  ["direct modal perfect get-passive merge", "could PR #44 have gotten merged?", false],
+  ["direct coordinated get-passives", "did PR #44 get merged or PR #46 get delivered?", false],
+  ["future get-passive merge", "will PR #44 get merged?", true],
   ["verification of a be-passive merge", "can we verify if PR #44 actually was merged?", false],
   ["verification of another PR's get-passive merge", "can we verify if PR #45 actually got merged?", true],
 ] satisfies [string, string, boolean][])("Markdown Reports distinguish recorded merges from %s questions", (_name, question, retainsRecorded) => {
@@ -2312,11 +2320,13 @@ test.each([
     deliveries: retainsRecorded ? [recordedDelivery, independentDelivery] : [independentDelivery],
     states: [retainsRecorded ? "merged" : "unknown", "merged"],
   };
-  const checkedReference = { kind: "pull-request", number: 44, state: "closed" } as const;
-  const checked = prepareObservedMarkdownReport({
-    repository: descriptiveCompletionRepo, markdown: body, references: [checkedReference],
-  }, reportOptions);
-  expect(checked.references).toContainEqual(checkedReference);
+  for (const state of ["closed", "merged"] as const) {
+    const checkedReference = { kind: "pull-request", number: 44, state } as const;
+    const checked = prepareObservedMarkdownReport({
+      repository: descriptiveCompletionRepo, markdown: body, references: [checkedReference],
+    }, reportOptions);
+    expect(checked.references).toContainEqual(checkedReference);
+  }
   expect(receipts).toEqual([expected, expected]);
 });
 
@@ -2330,6 +2340,9 @@ test.each([
   ["verification with fronted whether-or-not", "closed", "can we confirm whether or not PR #44 is closed?", "unknown"],
   ["verification referring to right now", "open", "can we confirm that PR #44 is open right now?", "unknown"],
   ["verification referring to yesterday", "open", "can we confirm that PR #44 was open yesterday?", "open"],
+  ["verification with an emphatic modifier", "open", "do we know if PR #44 is even open?", "unknown"],
+  ["verification of a continuing State", "open", "do we know if PR #44 has remained open?", "unknown"],
+  ["verification of a different PR's continuing State", "open", "do we know if PR #45 has remained open?", "open"],
 ] satisfies [string, "open" | "closed", string, "open" | "unknown"][])("Markdown State scopes %s", (_name, asserted, question, expected) => {
   const activity = `PR #46 is closed. PR #44 is ${asserted}, but ${question}`;
   const body = markdownWithPendingReports(
