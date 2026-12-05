@@ -532,7 +532,7 @@ function addressedVerificationTails(text: string, project: (tail: string) => str
   if (resolved) return { text: ordinary.join(""), uncertain };
 }
 
-function stateClauses(sentence: string) {
+function stateClauses(sentence: string, statementUncertainty: AssertionTarget[]) {
   // State projection has already distinguished local references from foreign item links.
   const verification = addressedVerificationTails(sentence, (tail) => tail.replace(new RegExp(assertionLink, "g"), ""));
   const pendingTargets = verification?.uncertain ?? [];
@@ -550,7 +550,7 @@ function stateClauses(sentence: string) {
       !prerequisiteBelongsToLastState(last, precedingBoundary)) return [];
   }
   return clauses.filter(({ text }) => !text.endsWith("?") && !hasPendingStatePrerequisite(text) && !nonForgeState.test(text))
-    .map((clause) => ({ ...clause, uncertain: [...clause.uncertain, ...pendingTargets] }));
+    .map((clause) => ({ ...clause, uncertain: [...clause.uncertain, ...pendingTargets, ...statementUncertainty] }));
 }
 
 type AssertionLink = { label: string; href: string; subject?: AssertionTarget; uncertain?: AssertionTarget };
@@ -1243,11 +1243,15 @@ function observedReferences(repository: string, lines: string[], activities: str
   }
   const stateAssertions = activities.flatMap((activity) => {
     const { text, links } = tokenizeAssertions(activity, repository, stateLinkQualifier);
-    // Keep qualifier tokens only beside their reference, then inspect the parsed subjects.
-    const projected = plain(renderAssertionLinks(text, links, (_label, href, token) =>
-      assertionReference(repository, href) + (links.get(token)?.uncertain ? token : "")), Infinity);
-    return splitAssertions(projected, stateSentenceBoundary, true).flatMap(({ text }) => stateClauses(text))
-      .map((assertion) => ({ ...assertion, links }));
+    return splitAssertions(plain(text, Infinity), stateSentenceBoundary, true).flatMap(({ text: sentence }) => {
+      // Read named checks while their original Source links are still identifiable.
+      const affirmative = sentence.endsWith("?") ? affirmativeBeforeReportQuestion(sentence, links) : sentence.replace(/[.!;]$/, "");
+      const uncertainty = affirmative === undefined ? [] : reportStatementUncertainty(affirmative, repository, links);
+      // Keep qualifier tokens only beside their reference, then inspect the parsed subjects.
+      const projected = plain(renderAssertionLinks(sentence, links, (_label, href, token) =>
+        assertionReference(repository, href) + (links.get(token)?.uncertain ? token : "")), Infinity);
+      return stateClauses(projected, uncertainty).map((assertion) => ({ ...assertion, links }));
+    });
   });
   for (const { text: assertion, uncertain, links } of stateAssertions) {
     const draftId = draftState.exec(assertion);

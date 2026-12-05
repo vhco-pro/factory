@@ -1963,6 +1963,42 @@ test("Markdown State keeps an affirmative State before an inverted verification 
   }
 });
 
+const stateSubject = "[PR #51](https://github.com/example/work/pull/51#state)";
+const stateSource = "[Source](https://github.com/example/work/pull/51#inline_(51):exact)";
+const pendingBeforeSource = `${filedReportNotes}, and independent verification of PR #51 is pending ${stateSource}.`;
+
+test.each([
+  ["ordinary follow-up", 50, "PR #50", filedReportNotes +
+    ", and independent verification of PR #50 is pending and the maintainer logged the follow-up.", "unknown"],
+  ["inline Source", 51, "PR #51", pendingBeforeSource, "unknown"],
+  ["question about another PR", 52, "PR #52", filedReportNotes +
+    ", and independent verification of PR #52 is pending, but was PR #45 merged?", "unknown"],
+  ["genuine pending question", 53, "PR #53", ", but is independent verification of PR #53 pending?", "open"],
+  ["same-number foreign PR", 51, stateSubject, filedReportNotes +
+    `, and independent verification of [PR #51](https://github.com/example/other/pull/51#foreign) is pending ${stateSource}.`, "open"],
+  ["same-number issue", 51, stateSubject, filedReportNotes +
+    `, and independent verification of issue #51 is pending ${stateSource}.`, "open"],
+] satisfies [string, number, string, string, "unknown" | "open"][])("Markdown State retains typed pending metadata before link projection for %s", (_name, number, subject, tail, state) => {
+  const activity = `${subject} is open${tail}`;
+  const body = markdown.replace("working | wait", `${activity} | wait`);
+  for (const result of preparedInBothMarkdownModes(body)) {
+    expect(result.references).toContainEqual({ kind: "pull-request", number, state });
+    expect(result.sessions[0].activity).toBe(activity);
+  }
+});
+
+test("Markdown State pending metadata preserves the checked state facet and a factual sibling", () => {
+  const activity = `PR #51 and PR #45 are open${pendingBeforeSource}`;
+  const body = markdown.replace("working | wait", `${activity} | wait`);
+  const checkedReference = { kind: "pull-request", number: 51, state: "closed" } as const;
+  const report = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [checkedReference],
+  }, reportOptions);
+  expect(report.references).toContainEqual(checkedReference);
+  expect(report.references).toContainEqual({ kind: "pull-request", number: 45, state: "open" });
+  expect(report.sessions[0].activity).toBe(activity);
+});
+
 function assertVerificationTailScope(tail: string, confirmed: number[], connector = " and ") {
   const numbers = [44, 45, 46];
   const links = (anchor: string) => numbers.map((number) => groupedVerificationLink(number, anchor)).join(connector);
