@@ -371,9 +371,10 @@ const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`
 const noteSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemQuantity}(${identifiedItem}(?:${linkListSeparator}${identifiedItem})*)`, "i");
 const reportVerificationAddress = String.raw`${verificationSubject} (?:of|${linkTargetConnector})`;
 const reportContrastBoundary = String.raw`,\s+(?:but|while)\s+`;
-const reportVerificationConnector = String.raw`(?:,? +and |${reportContrastBoundary})`;
+const reportVerificationAnd = String.raw`,? +and `;
+const reportVerificationConnector = String.raw`(?:${reportVerificationAnd}|${reportContrastBoundary})`;
 const reportVerificationJoin = new RegExp(reportLiteral +
-  String.raw`|(?<boundary>${reportVerificationConnector})(?=${reportVerificationAddress} )`, "gi");
+  String.raw`|(?<boundary>${reportVerificationAnd}(?=${reportVerificationAddress} )|${reportContrastBoundary})`, "gi");
 const reportVerificationContrast = new RegExp("^" + reportContrastBoundary, "i");
 const addressedReportItem = String.raw`(?:${identifiedItem}|${assertionLink}|\[unverified link\])`;
 const addressedReportItems = String.raw`${linkItemQuantity}${addressedReportItem}(?:${addressedItemSeparator}${addressedReportItem})*`;
@@ -385,7 +386,7 @@ const addressedReportVerification = new RegExp("^" + addressedReportClause(`(?<i
 const rawReportVerification = addressedReportClause(addressedReportItems, `(?:${verificationListTail}|${completedVerificationListTail})`);
 const reportVerificationTails = rawReportVerification + String.raw`(?:${reportVerificationConnector}${rawReportVerification})*`;
 const reportPunctuation = new RegExp(reportLiteral +
-  String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|[.;](?=\s|$)))|` +
+  String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|[.;](?=\s|$)|${reportContrastBoundary}))|` +
   String.raw`(?<boundary>[.!?;](?=\s|$)|${reportContrastBoundary})`, "gi");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
@@ -492,13 +493,18 @@ function addressedVerificationTails(text: string, project: (tail: string) => str
   if (!checks.length) return;
   const uncertain: AssertionTarget[] = [];
   let resolved = false;
-  for (const { text: check, precedingBoundary } of checks) {
+  for (const [index, { text: check, precedingBoundary }] of checks.entries()) {
     const verification = addressedReportVerification.exec(project(check))?.groups;
-    if (!verification) return;
+    const contrast = reportVerificationContrast.test(precedingBoundary);
+    if (!verification) {
+      if (!resolved || !contrast) return;
+      const remainder = checks.slice(index).map((part) => part.precedingBoundary + part.text).join("");
+      return { text: assertion.text + remainder, uncertain };
+    }
     const targets = assertionTargets(verification.items);
     if (!targets.length && !verification.items.toLowerCase().includes(foreignForgeItem.toLowerCase())) {
       // An unresolved leading contrast remains a boundary instead of qualifying the assertion before it.
-      if (!resolved && reportVerificationContrast.test(precedingBoundary)) return;
+      if (!resolved && contrast) return;
       continue;
     }
     resolved = true;

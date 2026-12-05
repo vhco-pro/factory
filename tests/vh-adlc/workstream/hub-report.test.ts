@@ -1810,6 +1810,10 @@ test.each([
     ", and independent verification of [the setup](https://example.invalid/no-forge-target) is pending, and independent verification of PR #44 is pending", [45, 46]],
   ["completed checks alone do not introduce uncertainty",
     ", but independent verification of PR #44 is complete, and owner confirmation for PR #45 has been completed", [44, 45, 46]],
+  ["a trailing generic contrast retains the preceding named checks",
+    ", but independent verification of PR #44 is pending, and independent verification of PR #45 is complete, but the setup notes are available", [45, 46]],
+  ["a trailing generic while-clause retains the preceding named checks",
+    ", but independent verification of PR #44 is pending, and independent verification of PR #45 is complete, while the setup notes are available", [45, 46]],
 ])("Markdown verification scope aggregates multiple pending tails for %s", (_name, tail, confirmed) => {
   const numbers = [44, 45, 46];
   const links = (anchor: string) => numbers.map((number) => groupedVerificationLink(number, anchor)).join(" and ");
