@@ -422,9 +422,10 @@ const reportCheckOrNote = String.raw`(?:${rawReportVerification}|${independentRe
 const reportVerificationTails = reportCheckOrNote + String.raw`(?:${reportVerificationConnector}${reportCheckOrNote})*`;
 const reportStatementBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$))`, "gi");
 const namedVerificationSubject = String.raw`${linkItemQuantity}${addressedReportItem}(?:${linkListSeparator}${addressedReportItem})*`;
+const namedVerificationClause = String.raw`${namedVerificationSubject} (?:${unverifiedPredicate}|(?:has|have|had) been (?:independently )?(?:checked|verified|confirmed|validated))\b`;
+const verificationNoteConnector = String.raw`(?:,?\s+but\s+|(?<listJoin>,?\s+and\s+|,\s*)|\s*[\u2013\u2014]\s*| - )`;
 const namedVerificationBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$)|` +
-  String.raw`(?<joined>,?\s+(?:and|but)\s+|,\s*)(?=${namedVerificationSubject} (?:${unverifiedPredicate}|(?:has|have|had) been (?:independently )?(?:checked|verified|confirmed|validated))\b)|` +
-  String.raw`,\s*(?=${evidenceLinkList}(?=$|[.,!?;](?=\s|$))))`, "gi");
+  String.raw`${verificationNoteConnector}(?=(?<named>${namedVerificationClause})|${referentialUncertainty}\b|${evidenceLinkList}(?=$|[.,!?;](?=\s|$))))`, "gi");
 const reportPunctuation = new RegExp(reportLiteral +
   String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|${reportVerificationRemainder}))|` +
   String.raw`(?<ordinaryAnd>${reportCommaAnd})(?!${reportCheckOrNoteOpening})|` +
@@ -1039,7 +1040,7 @@ function verificationNoteParts(contents: string, project: (text: string) => stri
   for (const token of contents.matchAll(namedVerificationBoundary)) {
     if (!token.groups?.boundary) continue;
     const text = contents.slice(start, token.index);
-    if (token.groups.joined && !/\bbut\b/i.test(token.groups.joined)) {
+    if (token.groups.listJoin && token.groups.named) {
       const description = project(text);
       if (noteSubjects.exec(description)?.[0] === description) continue;
     }
