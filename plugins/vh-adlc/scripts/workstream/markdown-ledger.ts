@@ -343,6 +343,7 @@ const inlineLinkUncertainty = new RegExp(
 const linkedRehearsalQualifier = new RegExp(rehearsalQualifier.source, "gi");
 const negatedLinkQualifier = new RegExp(
   String.raw`\b(?:not|no|never)(?: (?:just|only|longer|any longer))?(?: (?:currently|presently|now|still|yet|already))?(?: (?:a|an|the))? *$`, "i");
+const historicalAwait = /\b(?:did(?: (?:once|previously|earlier))?|used to) *$/i;
 const optionalNotesInstruction = /\b(?:see|consult|refer to) (?:the )?notes?,? if (?:needed|necessary|you need (?:more|further) details?)\b/gi;
 const foreignForgeItem = "[foreign GitHub item]";
 const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`;
@@ -618,9 +619,14 @@ function completedChecksInLabel(clause: string) {
     (!continuedChecks || checkNotesReference.test(rest.slice(continuedChecks[0].length).trimStart()));
 }
 
+function linkQualifierIsInactive(text: string, match: RegExpMatchArray) {
+  const prefix = text.slice(0, match.index);
+  return negatedLinkQualifier.test(prefix) || /^awaits?\b/i.test(match[0]) && historicalAwait.test(prefix);
+}
+
 function firstPositiveLinkQualifier(text: string, pattern: RegExp) {
   for (const match of text.matchAll(pattern)) {
-    if (!negatedLinkQualifier.test(text.slice(0, match.index))) return match.index;
+    if (!linkQualifierIsInactive(text, match)) return match.index;
   }
 }
 
@@ -668,18 +674,18 @@ function linkClauseScope(text: string, target: AssertionTarget, qualifier: LinkQ
   const predicatePrefix = (named || hasNamedSubject) && linkUncertaintyPredicate.exec(predicate);
   const predicateOnset = predicatePrefix ? description.length - predicate.length + predicatePrefix[0].length : undefined;
   const addressed = linkUncertaintyForItem.exec(description);
-  const negated = addressed && negatedLinkQualifier.test(description.slice(0, addressed.index));
-  const scoped = addressed && (negated || addressed.index === 0 || addressed.index === inline ||
+  const inactive = addressed && linkQualifierIsInactive(description, addressed);
+  const scoped = addressed && (inactive || addressed.index === 0 || addressed.index === inline ||
     addressed.index === predicateOnset) ? addressed : undefined;
   const end = description.length;
-  const onset = Math.min(inline ?? end, predicateOnset ?? end, (!negated && scoped ? scoped.index : end));
+  const onset = Math.min(inline ?? end, predicateOnset ?? end, (!inactive && scoped ? scoped.index : end));
   // References in a prerequisite describe dependencies. An uncertainty phrase may explicitly address another item.
   const competing = assertionTargets(description.slice(0, Math.min(onset, scoped?.index ?? end))).some(({ number, kind }) =>
     number !== target.number || kind !== undefined && kind !== target.kind);
   const addressedLabel = scoped?.index === onset ? scoped.groups?.items ?? scoped.groups?.subjectItems : undefined;
   const addressedItems = addressedLabel ? assertionTargets(addressedLabel) : undefined;
   const qualifies = onset < end && (!addressedItems || includesTarget(addressedItems, target.number, target.kind));
-  return { matches: !competing, qualifies, hasAddress: addressedItems !== undefined || Boolean(scoped && negated) };
+  return { matches: !competing, qualifies, hasAddress: addressedItems !== undefined || Boolean(scoped && inactive) };
 }
 
 function qualifyingLinkAnnotation(text: string, target: AssertionTarget, qualifier: LinkQualifier): boolean {
