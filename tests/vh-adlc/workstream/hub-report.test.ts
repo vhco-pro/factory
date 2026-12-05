@@ -2838,25 +2838,25 @@ test.each([
 });
 
 test.each([
-  ["an unmatched local link by itself", "[Merge evidence](https://github.com/example/work/pull/46#exact-proof)", "original"],
-  ["an unmatched local link after the question", "Was PR #45 delivered? [Merge evidence](https://github.com/example/work/pull/46#exact-proof)", "original"],
-  ["a foreign same-number link by itself", "[Source](https://github.com/example/other/pull/46#original)", "original"],
-  ["a foreign same-number link after the question", "Was PR #45 delivered? [Source](https://github.com/example/other/pull/46#original)", "original"],
-  ["a matching local link after the question", "Was PR #45 delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", null],
-  ["an unmatched selector after a question about delivery", "Was PR #46 delivered? [Merge evidence](https://github.com/example/work/pull/46#unmatched)", "original"],
-  ["an unmatched selector after a question about a different merge day", "Was PR #46 merged on 2026-11-24? [Merge evidence](https://github.com/example/work/pull/46#unmatched)", "original"],
-  ["the exact selector after a question about delivery", "Was PR #46 delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier"],
-  ["the exact selector after a question about a different merge day", "Was PR #46 merged on 2026-11-24? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier"],
+  ["an unmatched local link by itself", "[Merge evidence](https://github.com/example/work/pull/46#exact-proof)", "original", false],
+  ["an unmatched local link after the question", "Was PR #45 delivered? [Merge evidence](https://github.com/example/work/pull/46#exact-proof)", "original", false],
+  ["a foreign same-number link by itself", "[Source](https://github.com/example/other/pull/46#original)", "original", false],
+  ["a foreign same-number link after the question", "Was PR #45 delivered? [Source](https://github.com/example/other/pull/46#original)", "original", false],
+  ["a matching local link after the question", "Was PR #45 delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", null, false],
+  ["an unmatched selector after a question about delivery", "Was PR #46 delivered? [Merge evidence](https://github.com/example/work/pull/46#unmatched)", "original", false],
+  ["an unmatched selector after a question about a different merge day", "Was PR #46 merged on 2026-11-24? [Merge evidence](https://github.com/example/work/pull/46#unmatched)", "original", false],
+  ["the exact selector after a question about delivery", "Was PR #46 delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier", true],
+  ["the exact selector after a question about a different merge day", "Was PR #46 merged on 2026-11-24? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier", true],
   ["an unmatched selector sharing its URL with a different-event question",
-    "Was [PR #46](https://github.com/example/work/pull/46#unmatched) delivered? [Merge evidence](https://github.com/example/work/pull/46#unmatched)", "original"],
+    "Was [PR #46](https://github.com/example/work/pull/46#unmatched) delivered? [Merge evidence](https://github.com/example/work/pull/46#unmatched)", "original", false],
   ["the exact selector sharing its URL with a different-event question",
-    "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier"],
+    "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier", true],
   ["delivery evidence sharing its URL with a delivery question",
     "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Delivery evidence](https://github.com/example/work/pull/46#original)", "original", true],
-] satisfies [string, string, "original" | "a-earlier" | null, boolean?][])("Markdown preserves correction selector identity for %s", (_name, note, retainedAnchor, twoRecords = false) => {
+] satisfies [string, string, "original" | "a-earlier" | null, boolean][])("Markdown preserves correction selector identity for %s", (_name, note, retainedAnchor, twoRecords) => {
   const body = markdownWithPendingReports(
     `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
-    ...(twoRecords || retainedAnchor === "a-earlier" ? ["- 2026-11-25: [PR #46](https://github.com/example/work/pull/46#a-earlier) was merged."] : []),
+    ...(twoRecords ? ["- 2026-11-25: [PR #46](https://github.com/example/work/pull/46#a-earlier) was merged."] : []),
     "- 2026-11-25: [PR #46](https://github.com/example/work/pull/46#original) was merged.",
     `- 2026-11-28: Correction to 2026-11-25: PR #46 was never merged (${note}).`,
   );
