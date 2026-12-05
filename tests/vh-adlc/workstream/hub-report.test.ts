@@ -2753,6 +2753,11 @@ test.each([
   ["the surrounding assertion names its own condition", " ({item} is open only if approved)", true],
   ["a State condition belongs to a different PR", " (PR #45 is open only if approved)", false],
   ["a delivery condition belongs to a different PR", " (PR #45 was delivered only if approved)", false],
+  ["a State condition names the claim after a different check", " (PR #45 is still unverified, and {item} is open only if approved)", true],
+  ["a merge condition names the claim after a different check", " (PR #45 is still unverified, and {item} was merged only if approved)", true],
+  ["a rehearsal names the claim after a different check", " (PR #45 is still unverified, and {item} was opened in rehearsal)", true],
+  ["a condition follows a separately named rehearsal", " (PR #45 was opened in rehearsal, and {item} was delivered only if approved)", true],
+  ["both a named rehearsal and a condition belong to other items", " (PR #45 was opened in rehearsal, and PR #43 is open only if approved)", false],
 ] satisfies [string, string, boolean][])("Markdown preserves fallback and history with %s", (_name, note, provisional) => {
   const noteFor = (number: number) => note.replaceAll("{item}", `PR #${number}`).replace("{number}", String(number));
   const body = markdownWithPendingReports(
