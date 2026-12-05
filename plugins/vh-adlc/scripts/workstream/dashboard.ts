@@ -318,7 +318,8 @@ async function refresh() {
     // This same-origin endpoint serializes a server-validated DashboardView.
     const next = await result.json() as DashboardView;
     const changed = view?.snapshot?.revision !== next.snapshot?.revision
-      || view?.format !== next.format || view?.state !== next.state;
+      || view?.format !== next.format || view?.state !== next.state
+      || JSON.stringify(view?.replyApprovals) !== JSON.stringify(next.replyApprovals);
     view = next;
     if (next.state !== "current") retirePendingReply();
     const link = document.querySelector<HTMLAnchorElement>("#ledger-link");

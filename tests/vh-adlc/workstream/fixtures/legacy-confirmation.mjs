@@ -12,6 +12,10 @@ export async function verifyLegacyConfirmation(browser, viewport) {
   const reply = "המתן  לאישור!";
   const guidance = "Check the active conversation in Claude before replying.";
   const fence = "\x60\x60\x60";
+  const siblingTitle = "Check the separate fixture.";
+  const siblingChoice = "Review the second check";
+  const siblingReply = "keep  the other check";
+  const duplicateExplanation = "A send was already attempted or is in progress. Check the chat before replying again.";
   const blockedTitle = "Choose an action with an invalid reply.";
   const checklist = "Read PR #41: it has the checklist.";
   const body = `${fence}This is an inline code span${fence}
@@ -35,17 +39,23 @@ export async function verifyLegacyConfirmation(browser, viewport) {
   Target: Notes.
   A: Read the notes.
     **Reply in "${navigationLabel}":** "check the notes".
+- **${siblingTitle}**
+  Target: Verification.
+  - **${siblingChoice}**: Read the second fixture.
+    **Reply in "${label}":** "${siblingReply}".
 - **${blockedTitle}**
   A: Ship it. Reply in "${label}": "ship  it".
   B: Wait. Reply in Worker queue: wait now.
 `;
+  let replyHeld = false;
   const unexpected = [];
   const readLedger = async () => ({ body, title: "Legacy confirmation fixture", updatedAt: "2026-11-28T22:00:00.000Z" });
   const reader = await startReader({
     workspaceId: "owner", workstreamId: "legacy-confirmation", readLedger, readLedgerForReply: readLedger,
     ledgerUrl: "https://github.com/example/dashboard-fixture/issues/179",
     replies: { label, url, queue: async () => { throw new Error("The confirmation fixture must never send"); },
-      withHold: async () => { throw new Error("The confirmation fixture must never reserve an attempt"); } },
+      withHold: async () => { throw new Error("The confirmation fixture must never reserve an attempt"); },
+      check: async ({ reply: candidate }) => replyHeld && candidate === reply ? "duplicate" : "eligible" },
     chatLinks: [{ label: navigationLabel, url: navigationUrl }],
   });
   let context;
@@ -75,6 +85,8 @@ export async function verifyLegacyConfirmation(browser, viewport) {
       unexpected.push([request.method(), request.url()]);
       return route.abort();
     });
+    const snapshotUrl = new URL("/api/snapshot", origin).href;
+    const initialSnapshot = page.waitForResponse(snapshotUrl);
     assert.equal((await page.goto(reader.server.url.href))?.status(), 200);
     const reliable = page.locator(".ask").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
     const chat = reliable.getByRole("link", { name: "Open chat: " + label, exact: true });
@@ -149,6 +161,47 @@ export async function verifyLegacyConfirmation(browser, viewport) {
       stale: { question: title, reply, sendEnabled: false, chatLinks: 0, confirmationEnabled: false },
       recovered: { question: title, reply, sendEnabled: true, chat: [url], navigation: [navigationUrl], dialogs: 0 },
       failedSnapshots: 1, refreshes: 2, unexpected: [],
+    });
+
+    const sibling = page.locator(".ask").filter({ has: page.getByRole("heading", { name: siblingTitle, exact: true }) });
+    const siblingSend = sibling.getByRole("button", { name: "Send reply for " + siblingChoice, exact: true });
+    assert.equal(await enabled(siblingSend), true);
+    const original = await (await initialSnapshot).json();
+    const beforeHold = snapshotReads;
+    replyHeld = true;
+    const nextSnapshot = page.waitForResponse(snapshotUrl);
+    await page.clock.fastForward(15_000);
+    const held = await (await nextSnapshot).json();
+    const approval = (view, question) =>
+      view.replyApprovals?.[view.snapshot.asks.find((ask) => ask.title === question)?.id ?? ""];
+    assert.equal(held.state, "current");
+    assert.equal(held.snapshot.revision, original.snapshot.revision);
+    assert.deepEqual({
+      affectedInitiallyEligible: Boolean(approval(original, title)?.tokens?.[0]),
+      affectedHeld: approval(held, title)?.blocked,
+      affectedStillHasToken: Boolean(approval(held, title)?.tokens?.[0]),
+      siblingStillEligible: Boolean(approval(held, siblingTitle)?.tokens?.[0]),
+    }, {
+      affectedInitiallyEligible: true,
+      affectedHeld: duplicateExplanation,
+      affectedStillHasToken: false,
+      siblingStillEligible: true,
+    });
+    const refusal = reliable.getByText(duplicateExplanation, { exact: true });
+    await refusal.waitFor({ timeout: 2_000 }).catch((error) => {
+      if (error.name !== "TimeoutError") throw error;
+    });
+    assert.deepEqual({
+      affectedSend: await send.count(),
+      refusal: await refusal.count(),
+      affectedReply: await reliable.locator(".reply code").textContent(),
+      siblingSend: await enabled(siblingSend),
+      siblingReply: await sibling.locator(".reply code").textContent(),
+      refreshes: snapshotReads - beforeHold,
+      unexpected,
+    }, {
+      affectedSend: 0, refusal: 1, affectedReply: reply,
+      siblingSend: true, siblingReply, refreshes: 1, unexpected: [],
     });
   } finally {
     try { await context?.close(); }
