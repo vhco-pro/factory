@@ -2360,6 +2360,26 @@ test.each([
 });
 
 test.each([
+  ["one verb shared by the dated alternatives", "did the owner merge PR #44 on 2026-11-24 or PR #46 and PR #48 on 2026-11-25?", [44]],
+  ["the verb repeated in the second alternative", "did the owner merge PR #44 on 2026-11-24 or merge PR #46 and PR #48 on 2026-11-25?", [44]],
+  ["all subjects joined by and on the recorded day", "did the owner merge PR #44 and PR #46 and PR #48 on 2026-11-25?", []],
+] satisfies [string, string, number[]][])("Markdown Reports scope dated subject groups with %s", (_name, question, retained) => {
+  const asserted = [44, 46, 48].map((number) => groupedVerificationLink(number, "recorded")).join(" and ");
+  const body = markdownWithPendingReports(
+    `- 2026-11-25: The owner merged ${asserted}, but ${question}`,
+  ).replace("working | wait", "working | inspect PR #44 and PR #46 and PR #48");
+  const expectedDeliveries = retained.map((number) => [
+    `pr-${number}`, groupedVerificationSource(number, "recorded"), "2026-11-25T00:00:00.000Z",
+  ]);
+  for (const result of preparedInBothMarkdownModes(body)) {
+    expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])).toEqual(expectedDeliveries);
+    for (const number of [44, 46, 48]) {
+      expect(result.references).toContainEqual({ kind: "pull-request", number, state: retained.includes(number) ? "merged" : "unknown" });
+    }
+  }
+});
+
+test.each([
   ["the corrected date", "2026-11-25", true],
   ["the correction's note date", "2026-11-28", false],
   ["an unrelated date", "2026-11-24", false],
@@ -2402,6 +2422,28 @@ test.each([
   for (const result of preparedInBothMarkdownModes(body)) {
     expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])).toEqual(expected);
   }
+});
+
+test.each([
+  ["the corrected PR", 44, true],
+  ["an unrelated PR", 46, false],
+] satisfies [string, number, boolean][])("Markdown Reports scope an open-state correction questioned about %s", (_name, questionedNumber, retainsRecorded) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "recorded")}.`,
+    `- 2026-11-28: Correction: PR #44 remains open, but is PR #${questionedNumber} open?`,
+  ).replace("working | wait", "working | inspect PR #44 and PR #48");
+  const independent = ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"];
+  const recorded = ["pr-44", groupedVerificationSource(44, "recorded"), "2026-11-25T00:00:00.000Z"];
+  const expectedDeliveries = retainsRecorded ? [recorded, independent] : [independent];
+  const observation = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  const results = [...preparedInBothMarkdownModes(body), checked];
+  expect(results.map((result) => result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])))
+    .toEqual([expectedDeliveries, expectedDeliveries, expectedDeliveries]);
 });
 
 test.each([

@@ -763,7 +763,8 @@ function completionPropositions(text: string) {
     const onlyItems = questionItemsOnly.exec(option)?.groups;
     const previous = propositions.at(-1);
     if (onlyItems && previous) {
-      if (day && previous.predicates.some((predicate) => predicate.day !== undefined)) {
+      // An explicit date closes the preceding group even when the next group omits the verb.
+      if (previous.predicates.some((predicate) => predicate.day !== undefined)) {
         propositions.push({ items: onlyItems.items, predicates: previous.predicates.map((predicate) => ({ ...predicate, day })) });
       } else {
         previous.items += ` and ${onlyItems.items}`;
@@ -1154,7 +1155,8 @@ function recordedPullRequests(markdown: string, repository?: string, reportDay?:
         if (!targets.length && followUp) targets.push(...previous);
         const correctedDay = datedCorrection.exec(clause)?.[1];
         const assertionDay = retraction ? undefined : reportDay;
-        const confirmed = targets.filter((number) => !includesTarget(uncertain, number, "pull-request", event, assertionDay));
+        const confirmed = targets.filter((number) => !includesTarget(uncertain, number, "pull-request", event, assertionDay) &&
+          (!open || !includesTarget(uncertain, number, "pull-request", "open", reportDay)));
         if (!confirmed.length) continue;
         const localTargets: string[] = [];
         for (const number of confirmed) {
