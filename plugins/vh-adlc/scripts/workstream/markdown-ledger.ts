@@ -241,6 +241,8 @@ const reportedPassiveMergeList = new RegExp("^(" + groupOfCompletions + String.r
 const reportedPassiveDeliveryList = new RegExp("^(" + groupOfCompletions + String.raw`) (?:(?:was|were) )?delivered` +
   deliveryDestination, "i");
 const reportedDelivery = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?delivered` + deliveryDestination, "i");
+const reportedCompletions = [reportedMergeList, reportedMerge, reportedPassiveMergeList,
+  reportedDeliveryList, reportedDelivery, reportedPassiveDeliveryList];
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|simulated|rehearsal|dry[- ]run)`;
 const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last (?:night|week|month)|this (?:morning|week|month))[’']s) )?(?:(?:local|staging|test|sandbox|QA) )?` + exampleEvent;
 const reviewRole = String.raw`(?:owner|orchestrator|maintainer|reviewer)`;
@@ -585,8 +587,7 @@ function completionBeforeQuestion(markdown: string, links: AssertionLinks) {
   if (question === undefined || completionQuestionOpening.test(completionText(assertion, links))) return undefined;
   const subjectText = (part: string) => completionText(part, links);
   const last = subjectText(conjoinedClauses(assertion, nextCompletion, completionSubjectsOnly, subjectText).at(-1)!.text);
-  return [reportedMergeList, reportedMerge, reportedPassiveMergeList, reportedDeliveryList, reportedDelivery, reportedPassiveDeliveryList]
-    .some((pattern) => pattern.test(last)) ? assertion : undefined;
+  return reportedCompletions.some((pattern) => pattern.test(last)) ? assertion : undefined;
 }
 
 function noteEvidenceExclusions(note: string, offset: number, excluded: Set<number>, hasSubject: boolean) {
@@ -749,17 +750,19 @@ function linkLabelScope(label: string, target: AssertionTarget, qualifier: LinkQ
   return { subject: target, ...(uncertain ? { uncertain: target } : {}) };
 }
 
-function mergeBeforeIndependentVerification(markdown: string, links: AssertionLinks) {
+function scopeReportVerification(markdown: string, links: AssertionLinks): { text: string; uncertain: AssertionTarget[] } {
+  const original = { text: markdown, uncertain: [] };
   const clauses = splitAssertions(markdown, reportVerificationJoin);
-  if (clauses.length !== 2) return markdown;
-  const [merge, verification] = clauses;
-  const completed = completionText(merge.text, links);
-  if (![reportedMergeList, reportedPassiveMergeList, reportedMerge].some((pattern) => pattern.exec(completed)?.[0] === completed)) return markdown;
+  if (clauses.length !== 2) return original;
+  const [assertion, verification] = clauses;
+  const claim = completionText(assertion.text, links);
+  const completeDelivery = reportedCompletions.some((pattern) => pattern.exec(claim)?.[0] === claim);
+  const completeCorrection = datedCorrection.test(claim) &&
+    [groupedRetraction, retractedMerge].some((pattern) => pattern.exec(claim)?.[0] === claim);
+  if (!completeDelivery && !completeCorrection) return original;
   const pendingItems = addressedReportVerification.exec(completionText(verification.text, links))?.groups?.items;
-  if (!pendingItems) return markdown;
-  const pending = assertionTargets(pendingItems);
-  // The pending verification only leaves the earlier merge intact when it names different work.
-  return assertionTargets(completed).some(({ number }) => includesTarget(pending, number, "pull-request")) ? markdown : merge.text;
+  // Retain each named check on its own target and leave the original evidence with the claim.
+  return pendingItems ? { text: assertion.text, uncertain: assertionTargets(pendingItems) } : original;
 }
 
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };
@@ -775,7 +778,8 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     let canAttachSource = false;
     const clauses: { raw: string; inheritedUncertainty: AssertionTarget[] }[] = [];
     const addClause = (raw: string, boundary?: string) => {
-      const { text, uncertain } = scopeUncertaintyNotes(raw, repository, [], links);
+      const verification = boundary === "?" ? { text: raw, uncertain: [] } : scopeReportVerification(raw, links);
+      const { text, uncertain } = scopeUncertaintyNotes(verification.text, repository, [], links);
       const clause = completionText(text, links);
       const source = links.get(raw.trim());
       if (boundary === "?") {
@@ -786,14 +790,15 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
         clauses[clauses.length - 1].raw += " (" + raw.trim() + ")";
       } else {
         const inherited = correctionContext && standaloneOpen.test(clause) ? correctionContext : undefined;
-        clauses.push({ raw: inherited ? "Correction: " + raw.trimStart() : raw, inheritedUncertainty: inherited ?? [] });
-        canAttachSource = true;
+        clauses.push({ raw: inherited ? "Correction: " + verification.text.trimStart() : verification.text,
+          inheritedUncertainty: [...(inherited ?? []), ...verification.uncertain] });
+        canAttachSource = !verification.uncertain.length;
       }
       if (boundary !== ";" || (!correctionContext && !correctionOpening.test(clause))) {
         correctionContext = undefined;
         return;
       }
-      correctionContext = correctionUncertainty(clause, uncertain, correctionContext);
+      correctionContext = correctionUncertainty(clause, [...uncertain, ...verification.uncertain], correctionContext);
     };
     for (const match of assertions.matchAll(reportPunctuation)) {
       const boundary = match.groups?.boundary;
@@ -814,11 +819,13 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
       const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly, (part) => completionText(part, links));
       let continuation: AssertionTarget[] | undefined;
-      return parts.map(({ text: part }, index) => {
+      return parts.map(({ text: rawPart }, index) => {
+        const verification = parts.length > 1 ? scopeReportVerification(rawPart, links) : { text: rawPart, uncertain: [] };
+        const part = verification.text;
+        const inherited = [...(index === 0 ? inheritedUncertainty : []), ...verification.uncertain];
         const current = scopeUncertaintyNotes(part, repository, [], links);
         const currentClause = completionText(current.text, links);
         if (correctionOpening.test(currentClause)) {
-          const inherited = index === 0 ? inheritedUncertainty : [];
           continuation = correctionUncertainty(currentClause, current.uncertain, inherited);
           return { part, inheritedUncertainty: inherited };
         }
@@ -827,11 +834,10 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
           continuation = correctionUncertainty(currentClause, current.uncertain, inherited);
           return { part: "Correction: " + part, inheritedUncertainty: inherited };
         }
-        return { part, inheritedUncertainty: [] };
+        return { part, inheritedUncertainty: inherited };
       });
     });
-    for (const [sequence, { part: raw, inheritedUncertainty }] of completions.entries()) {
-      const part = mergeBeforeIndependentVerification(raw, links);
+    for (const [sequence, { part, inheritedUncertainty }] of completions.entries()) {
       const scoped = scopeUncertaintyNotes(part, repository, previous, links);
       const uncertain = [...scoped.uncertain, ...inheritedUncertainty];
       const clause = completionText(scoped.text, links);

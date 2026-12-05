@@ -2208,6 +2208,80 @@ test.each([
   expect(checked.references).toContainEqual(checkedReference);
 });
 
+const groupedVerificationSource = (number: number, anchor = "proof") =>
+  `https://github.com/example/work/pull/${number}#${anchor}_(${number}):exact`;
+const groupedVerificationLink = (number: number, anchor?: string) => `[PR #${number}](${groupedVerificationSource(number, anchor)})`;
+
+test.each([
+  ["pending second item", "of PR #45 is pending", [44]],
+  ["pending first item", "of PR #44 is pending", [45]],
+  ["pending both items", "of both PR #44 and PR #45 is pending", []],
+  ["pending separate item", "of PR #46 is pending", [44, 45]],
+  ["unnamed pending verification", "is pending", []],
+])("Markdown grouped verification keeps only affirmed merge items for %s", (_name, pending, confirmed) => {
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44)} and ${groupedVerificationLink(45)}, and independent verification ${pending}.`,
+    "", "## Owner decisions",
+  ].join("\n"));
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed, checked]) {
+    expect(result.deliveries.map(({ id, source }: { id: string; source?: string }) => [id, source]).sort()).toEqual(
+      confirmed.map((number) => [`pr-${number}`, groupedVerificationSource(number)]));
+  }
+  for (const result of [plain, observed]) {
+    expect(result.references.filter(({ state }: { state: string }) => state === "merged").map(({ number }: { number: number }) => number).sort())
+      .toEqual(confirmed);
+  }
+  expect(checked.references).toContainEqual(checkedReference);
+});
+
+test.each([
+  ["pending first correction", "PR #44", "", ["z", "a"]],
+  ["pending second correction", "PR #45", "", ["a", "z"]],
+  ["pending separate item", "PR #46", "", ["a", "a"]],
+  ["pending item remains scoped across a follow-up", "PR #44", "; PR #44 is still open", ["z", "a"]],
+  ["pending item remains scoped across a coordinated follow-up", "PR #44", ", and PR #44 is still open", ["z", "a"]],
+])("Markdown grouped verification keeps dated selectors exact for %s", (_name, pending, followUp, anchors) => {
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "a")} and ${groupedVerificationLink(45, "a")}.`,
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "z")} and ${groupedVerificationLink(45, "z")}.`,
+    `- 2026-11-28: Correction to 2026-11-25: ${groupedVerificationLink(44, "z")} and ${groupedVerificationLink(45, "z")} were never merged, and independent verification of ${pending} is pending${followUp}.`,
+    "", "## Owner decisions",
+  ].join("\n"));
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed, checked]) {
+    for (const [index, number] of [44, 45].entries()) {
+      expect(result.deliveries.find(({ id }: { id: string }) => id === `pr-${number}`)?.source)
+        .toBe(groupedVerificationSource(number, anchors[index]));
+    }
+  }
+  expect(checked.references).toContainEqual(checkedReference);
+});
+
+test.each([
+  ["the owner delivered one PR", `The owner delivered ${groupedVerificationLink(44)}`, "PR #45", [44]],
+  ["the owner delivered multiple PRs", `The owner delivered ${groupedVerificationLink(44)} and ${groupedVerificationLink(45)}`, "PR #45", [44]],
+  ["a PR was delivered", `${groupedVerificationLink(44)} was delivered`, "PR #45", [44]],
+  ["two PRs were delivered", `${groupedVerificationLink(44)} and ${groupedVerificationLink(45)} were delivered`, "PR #44", [45]],
+  ["the delivered PR is still pending", `${groupedVerificationLink(44)} was delivered`, "PR #44", []],
+  ["the delivery itself is conditional", `${groupedVerificationLink(44)} was delivered if verified`, "PR #45", []],
+])("Markdown scopes pending verification of recorded deliveries when %s", (_name, text, pending, confirmed) => {
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-25: ${text}, and independent verification of ${pending} is pending.`, "", "## Owner decisions",
+  ].join("\n"));
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed, checked]) {
+    expect(result.deliveries).toMatchObject(confirmed.map((number) => ({
+      id: `pr-${number}`, title: `PR #${number} delivered`, source: groupedVerificationSource(number),
+      recordedAt: "2026-11-25T00:00:00.000Z", recordedPrecision: "day",
+    })));
+  }
+  expect(checked.references).toContainEqual(checkedReference);
+});
+
 test("provisional Markdown completions keep reported text and leave independent facts intact", () => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",
