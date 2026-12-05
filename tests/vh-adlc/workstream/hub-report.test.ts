@@ -2798,6 +2798,15 @@ test.each([
   ["factual sibling has a separately named clause in the link label", "PR #43; PR #41 is eligible only if approved", true],
   ["another item owns the annotation in its own clause", "PR #43; PR #44 (only if approved)", true],
   ["same item owns the annotation in its own clause", "PR #43; PR #43 (only if approved)", false],
+  ["the last separately named annotation is explicitly unverified", "PR #43 (release notes; PR #41 is unverified; PR #43 is unverified)", false],
+  ["only the other named annotation is unverified", "PR #43 (release notes; PR #41 is unverified)", true],
+  ["the linked item is explicitly unchecked", "PR #43 (release notes; PR #43 is unchecked)", false],
+  ["pending verification names a different item", "PR #43 (release notes; pending owner verification for PR #41)", true],
+  ["pending verification names the linked item", "PR #43 (release notes; pending owner verification on PR #43)", false],
+  ["only the second separately scoped qualifier names the linked item", "PR #43 (pending owner verification for PR #41; pending owner verification regarding PR #43)", false],
+  ["pending verification names a list that includes the linked item", "PR #43 (release notes; pending owner verification regarding PR #41 and PR #43)", false],
+  ["an independent unverified clause follows a conjunction", "PR #43: release proof and PR #42 is unverified", true],
+  ["an independent unverified clause names the linked item", "PR #43: release proof but PR #43 is unverified", false],
   ["different PR has its own comma clause", "PR #43 release candidate, and PR #44 is eligible only if approved", true],
   ["generic label has a separate named item's clause", "Dashboard proof; Issue #44 stays open only if approved", true],
   ["same PR has a later explicitly named condition", "Dashboard proof; PR #43 is eligible only if approved", false],
@@ -2926,6 +2935,17 @@ test.each([
     expect(result.deliveries.some(({ id }: { id: string }) => id === "pr-43")).toBe(false);
   }
   expect(checked.references).toContainEqual(checkedReference);
+});
+
+test("Markdown linked target scopes preserve a coordinated shared subject list", () => {
+  const link = `[PR #43 (PR #41 and PR #43 are unverified)](${descriptiveCompletionSource})`;
+  const body = markdown.replace("working | wait", `PR #41 and ${link} are open. | wait`);
+  const { plain, observed } = prepareLinkedAssertion(body);
+  for (const result of [plain, observed]) {
+    expect(result.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 41, state: "open" }, { kind: "pull-request", number: 43, state: "unknown" },
+    ]));
+  }
 });
 
 test("Markdown State does not apply a generic link label's conflicting item qualifier to its destination", () => {
