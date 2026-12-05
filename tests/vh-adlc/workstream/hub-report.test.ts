@@ -2721,6 +2721,8 @@ test.each([
   ["the qualifier after an independent question", " (was PR #45 delivered? Unverified.)", true],
   ["the qualifier by itself", " (unverified)", true],
   ["the independent question by itself", " (was PR #45 delivered?)", false],
+  ["the explicit unverified assertion before an independent question", " (this claim remains unverified. Was PR #45 delivered?)", true],
+  ["the explicit unverified assertion by itself", " (this claim remains unverified)", true],
 ] satisfies [string, string, boolean][])("Markdown preserves fallback and history with %s", (_name, note, provisional) => {
   const body = markdownWithPendingReports(
     `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
@@ -2780,21 +2782,23 @@ test.each([
 });
 
 test.each([
-  ["an evidence link by itself", "", "unmatched", true],
-  ["an evidence link before an independent question", "; was PR #45 delivered?", "unmatched", true],
-  ["a matching selector before an independent question", "; was PR #45 delivered?", "original", false],
+  ["an evidence link by itself", "", "unmatched", true, "Source: "],
+  ["a standalone Source link", "", "unmatched", true, ""],
+  ["a standalone Source link after an independent question", "", "unmatched", true, "Was PR #45 delivered? "],
+  ["an evidence link before an independent question", "; was PR #45 delivered?", "unmatched", true, "Source: "],
+  ["a matching selector before an independent question", "; was PR #45 delivered?", "original", false, "Source: "],
   ["an evidence link followed by a question and its check link",
-    "; was PR #45 delivered? See [check](https://github.com/example/work/pull/46#question-check).", "unmatched", true],
-] satisfies [string, string, string, boolean][])("Markdown preserves a separate Source with %s", (_name, suffix, selector, retainsRecorded) => {
+    "; was PR #45 delivered? See [check](https://github.com/example/work/pull/46#question-check).", "unmatched", true, "Source: "],
+] satisfies [string, string, string, boolean, string][])("Markdown preserves a separate Source with %s", (_name, suffix, selector, retainsRecorded, prefix) => {
   const base = "https://github.com/example/work/pull/46";
   const independent = `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`;
   const completion = markdownWithPendingReports(
-    independent, `- 2026-11-25: PR #46 was merged (Source: [Source](${base}#exact-proof)${suffix}).`,
+    independent, `- 2026-11-25: PR #46 was merged (${prefix}[Source](${base}#exact-proof)${suffix}).`,
   );
   const correction = markdownWithPendingReports(
     independent,
     `- 2026-11-25: [PR #46](${base}#original) was merged.`,
-    `- 2026-11-28: Correction to 2026-11-25: PR #46 was never merged (Source: [Source](${base}#${selector})${suffix}).`,
+    `- 2026-11-28: Correction to 2026-11-25: PR #46 was never merged (${prefix}[Source](${base}#${selector})${suffix}).`,
   );
   const independentReceipt = ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"];
   const completionReceipt = ["pr-46", `${base}#exact-proof`, "2026-11-25T00:00:00.000Z"];
@@ -2814,6 +2818,40 @@ test.each([
   }).toEqual({
     completion: [expectedCompletion, expectedCompletion],
     correction: [expectedCorrection, expectedCorrection, expectedCorrection],
+  });
+});
+
+test.each([
+  ["the claim's PR without a question", "", true],
+  ["the claim's PR beside a question", " Was PR #48 delivered?", true],
+  ["a different PR without a question", "", false],
+  ["a different PR beside a question", " Was PR #48 delivered?", false],
+] satisfies [string, string, boolean][])("Markdown scopes a named rehearsal to %s", (_name, query, ownItem) => {
+  const note = (subject: number) => `PR #${ownItem ? subject : 45} was opened in rehearsal.${query}`;
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
+    `- 2026-11-25: PR #46 was merged (${note(46)}).`,
+  ).replace("working | wait", `PR #49 is closed. PR #47 is open (${note(47)}). | Inspect PR #46`);
+  const observation = { kind: "pull-request", number: 47, state: "draft" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  const reports = preparedInBothMarkdownModes(body);
+  const expectedStates: ("unknown" | "merged" | "open" | "closed")[] =
+    ownItem ? ["unknown", "unknown", "closed"] : ["merged", "open", "closed"];
+  const expectedDeliveries = [
+    ...(ownItem ? [] : [["pr-46", "https://github.com/example/work/pull/46", "2026-11-25T00:00:00.000Z"]]),
+    ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"],
+  ];
+  expect({
+    states: reports.map((result) =>
+      [46, 47, 49].map((expected) => result.references?.find(({ number }) => number === expected)?.state)),
+    deliveries: [...reports, checked].map((result) =>
+      result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])),
+  }).toEqual({
+    states: [expectedStates, expectedStates],
+    deliveries: [expectedDeliveries, expectedDeliveries, expectedDeliveries],
   });
 });
 

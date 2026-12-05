@@ -270,7 +270,9 @@ const clockTime = String.raw`(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: UTC)?`;
 const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check|review|verification)|` +
   String.raw`this (?:morning|afternoon|evening)|today|yesterday|\d{4}-\d{2}-\d{2}|${clockTime})|` +
   String.raw` (?:from|per) ${verifyingRole}(?:the )?(?:notes?|reports?|ledger))?`;
-const uncertaintyNote = String.raw`(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?${uncertaintyContext}` +
+const referentialUncertainty = String.raw`(?:this|that|the) ${reportNoun} (?:is|was|remains?) ${uncertainty}`;
+const uncertaintyNote = String.raw`(?:(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?|` +
+  String.raw`${referentialUncertainty})${uncertaintyContext}` +
   String.raw`(?: (?:because|due to|until|while|since) (?:[^();]|\([^()]*\))+)?`;
 const annotatedUncertainty = String.raw`\((?:${annotationPart}*?${annotationSeparator})?\s*${uncertaintyNote}\s*` +
   String.raw`(?:${annotationSeparator}${annotationPart}*)?\)`;
@@ -917,6 +919,16 @@ function scopeTerminalQuestion(markdown: string, repository: string, links: Asse
   return { text, uncertain };
 }
 
+function independentQuestionCitation(text: string, repository: string, links: AssertionLinks, questioned: AssertionTarget[]) {
+  if (!independentEvidence.test(text)) return false;
+  const citations = [...assertionLinksIn(text, links)];
+  return citations.length > 0 && citations.every(({ label, href }) => {
+    const reference = referenceAt(repository, href);
+    return /^(?:source|evidence|proof)$/i.test(label) && reference && !questioned.some(({ number, kind }) =>
+      number === String(reference.number) && (!kind || kind === reference.kind));
+  });
+}
+
 function scopeParentheticalQuestions(markdown: string, repository: string, links: AssertionLinks) {
   let retained = "";
   let cursor = 0;
@@ -937,7 +949,8 @@ function scopeParentheticalQuestions(markdown: string, repository: string, links
       if (part.endsWith("?")) return [];
       const clause = part.replace(/[.!;]$/, "").trim();
       if (!clause) return [];
-      if (index < firstQuestion || labelledNoteEvidence.test(clause)) return [clause];
+      if (index < firstQuestion || labelledNoteEvidence.test(clause) ||
+          independentQuestionCitation(clause, repository, links, resolution.uncertain)) return [clause];
       // Links in prose following a question describe the question unless declared as evidence.
       return [projectedReportVerification(clause, repository, links)];
     });
@@ -989,9 +1002,10 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
   const subjects = assertionTargets(referenceText(withoutNotes(markdown)));
   if (!subjects.length) subjects.push(...previous.map((number) => ({ number, kind: "pull-request" as const })));
   const text = markdown.replace(noteToken, (token, note: string | undefined, offset: number) => {
-    if (!note || !uncertaintyQualifier.test(note)) return token;
+    if (!note) return token;
     const description = referenceText(note.trimStart().slice(1, -1));
     const named = noteSubjects.exec(description)?.[1];
+    if (!uncertaintyQualifier.test(note) && !(named && rehearsalQualifier.test(description))) return token;
     noteEvidenceExclusions(note, offset, excludedEvidence, named !== undefined);
     if (!named) return token;
     const targets = assertionTargets(named);
