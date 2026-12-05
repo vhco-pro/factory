@@ -1227,6 +1227,7 @@ use the recorded answer channel or find the original question in native chat.
 ## Acceptance Criteria
 
 - [ ] AC-01: The dashboard shows the orchestrator's progress, active work, blocker and next step, recorded deliveries and decision history. **Needs you** includes every current question as defined in the glossary, at desktop and phone widths.
+      Evidence: R-127 returned not met at `c22f8163`.
       Evidence: R-126 returned not met at `13bb0f73`.
       Evidence: R-125 returned not met at `50ba59f2`.
       Evidence: R-124 returned not met at `721a8bf3`.
@@ -1250,6 +1251,7 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-106 returned not met at `67085f95`.
       Evidence: R-105 returned not met at `a71dbcbb`.
 - [ ] AC-02: Opted-in preparation emits a typed report without hub access. Owner-confirmed local publication updates the private dashboard. Replays, conflicts and expiry preserve the intended report and state labels.
+      Evidence: R-127 returned not verified at `c22f8163`.
       Evidence: R-126 returned not verified at `13bb0f73`.
       Evidence: R-125 returned not verified at `50ba59f2`.
       Evidence: R-124 returned not verified at `721a8bf3`.
@@ -1273,6 +1275,7 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-106 returned not met at `67085f95`.
       Evidence: R-105 returned not met at `a71dbcbb`.
 - [ ] AC-03: Every question shows its recorded action, choices and answer details, including distinct channels where recorded per choice. **Open chat** uses only the exact current owner-approved pairing and opens the exact paired local Codex desktop chat. **Open Claude connection** opens the owner-verified Remote Control connection and tells the owner to check the active conversation before replying. A successful wake refresh with a positive browser budget restores eligible links for that same report. Changed or ambiguous decisions and failed verification leave the question readable. The legacy reader and its endpoint refuse every send for a question containing a malformed reply declaration while preserving valid sends for unaffected questions. The legacy confirmation visibly identifies the verified Claude URL, and legacy Claude navigation tells the owner to check the active conversation.
+      Evidence: R-127 returned not verified at `c22f8163`.
       Evidence: R-126 returned not verified at `13bb0f73`.
       Evidence: R-125 returned not verified at `50ba59f2`.
       Evidence: R-124 returned not verified at `721a8bf3`.
@@ -1296,6 +1299,7 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-106 returned not met at `67085f95`.
       Evidence: R-105 returned not met at `a71dbcbb`.
 - [ ] AC-04: Dashboard reads, preparation, rejected inputs and owner publication create no forge write, model call or harness send. The ordinary orchestration procedure continues with or without preparation.
+      Evidence: R-127 returned not verified at `c22f8163`.
       Evidence: R-126 returned not verified at `13bb0f73`.
       Evidence: R-125 returned not verified at `50ba59f2`.
       Evidence: R-124 returned not verified at `721a8bf3`.
@@ -1319,6 +1323,7 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-106 returned not verified at `67085f95`.
       Evidence: R-105 returned not verified at `a71dbcbb`.
 - [ ] AC-05: Browser sign-in uses trusted per-run HTTPS and current credentials. The separate untrusted account cannot reach private state, keys or the socket or modify trusted executable inputs and configuration, whether the hub is serving or stopped. The legacy reader accesses private ledgers only through its installed protected token-file route and uses per-run trusted HTTPS for private reads and eligible sends.
+      Evidence: R-127 returned not verified at `c22f8163`.
       Evidence: R-126 returned not verified at `13bb0f73`.
       Evidence: R-125 returned not verified at `50ba59f2`.
       Evidence: R-124 returned not verified at `721a8bf3`.
@@ -1342,6 +1347,7 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-106 returned not verified at `67085f95`.
       Evidence: R-105 returned not verified at `a71dbcbb`.
 - [x] AC-06: Browser and administration authority stay scoped to the configured workstream. No request crossing a scope or role boundary reads or changes its state. An admin can look up an earlier receipt in the same store. Current administrator authorization permits activation and withdrawal. Publication and pairing mutations require the current active grant.
+      Evidence: R-127 returned met at `c22f8163`.
       Evidence: R-126 returned met at `13bb0f73`.
       Evidence: R-125 returned met at `50ba59f2`.
       Evidence: R-124 returned met at `721a8bf3`.
@@ -1366,6 +1372,7 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-106 returned met at `67085f95`.
       Evidence: R-105 returned met at `a71dbcbb`.
 - [ ] AC-08: Restart preserves the report and receipts while requiring a fresh grant and report for live links. A new store starts empty, rejects prior-store submissions and can rebuild from a newly prepared owner-approved report. Each installed payload can reopen its own compatible store with its receipts intact.
+      Evidence: R-127 returned not verified at `c22f8163`.
       Evidence: R-126 returned not verified at `13bb0f73`.
       Evidence: R-125 returned not verified at `50ba59f2`.
       Evidence: R-124 returned not verified at `721a8bf3`.
@@ -1390,6 +1397,7 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-105 returned met at `a71dbcbb`.
 
 - [ ] AC-09: The dashboard links GitHub work items and commits, shows observed issue and PR states, and keeps archived sessions accessible under **Archived**. The orchestrator can prepare these facts with the Mac ledger using the protected report exchange.
+      Evidence: R-127 returned not met at `c22f8163`.
       Evidence: R-126 returned not met at `13bb0f73`.
       Evidence: R-125 returned not met at `50ba59f2`.
       Evidence: R-124 returned not met at `721a8bf3`.
@@ -2068,6 +2076,7 @@ None.
 | 2026-12-05 | R-124 | implementation | `721a8bf3b342227ed6d70bb707130b80b366b69e` | gpt-6.2-sol | procedural | 1 met, 2 not met, 5 not verified |
 | 2026-12-05 | R-125 | implementation | `50ba59f27aace0652c4b8f64be930c8cec765215` | gpt-6.2-sol | procedural | 1 met, 2 not met, 5 not verified |
 | 2026-12-05 | R-126 | implementation | `13bb0f730b0e1cb6c18a9591919edef29c405617` | gpt-6.2-sol | procedural | 1 met, 2 not met, 5 not verified |
+| 2026-12-05 | R-127 | implementation | `c22f81631e20cfa7e64bf2969aeef83f32628408` | gpt-6.2-sol | procedural | 1 met, 2 not met, 5 not verified |
 
 ### R-1
 
@@ -10602,6 +10611,68 @@ SEVERITY: should-fix
 WHERE: Design, Preparation and publishing, fallback state and correction rules (`docs/specs/workstream-gui.md:603-620`, `:663-673`). AC-01 and AC-09 and their Test Plan rows, including Focused dashboard regressions. `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts:474-490`, `:833-856`.
 EVIDENCE: Both installed catalogs and both Markdown modes inferred `open` from `PR #44 is open, and independent verification of PR #44 is pending`. A dated correction saying PR #44 was never delivered with that same qualifier removed the earlier confirmed delivery. The established `(reported, not checked)` correction control preserved it.
 PROPOSAL: Apply the same-item pending qualifier before inferring a fallback state or applying a dated correction. Retain the source text and earlier confirmed evidence, and check that a qualifier naming another item leaves the independent assertion intact.
+
+### R-127
+
+CRITERION: AC-01 The dashboard shows the orchestrator's progress, active work, blocker and next step, recorded deliveries and decision history. **Needs you** includes every current question as defined in the glossary, at desktop and phone widths.
+VERDICT: not met
+EVIDENCE: At the target, both installed catalogs and both Markdown modes dropped a confirmed PR #44 merge when the same entry listed two independent pending checks for PRs #45 and #46. Chromium displayed `None recorded.` at widths of 1440 and 390 pixels. The control displayed the dated merge and its exact Source link at both widths. Firefox stopped during sandbox initialization.
+
+CRITERION: AC-02 Opted-in preparation emits a typed report without hub access. Owner-confirmed local publication updates the private dashboard. Replays, conflicts and expiry preserve the intended report and state labels.
+VERDICT: not verified
+EVIDENCE: At the target, `bun test tests/vh-adlc/workstream` passed the opt-in staging, exact-byte terminal confirmation, replay, conflict and expiry checks. Both installed Chromium journeys observed publication update the dashboard. Routine and requested transfer across separate Mac UIDs was unobserved.
+
+CRITERION: AC-03 Every question shows its recorded action, choices and answer details, including distinct channels where recorded per choice. **Open chat** uses only the exact current owner-approved pairing and opens the exact paired local Codex desktop chat. **Open Claude connection** opens the owner-verified Remote Control connection and tells the owner to check the active conversation before replying. A successful wake refresh with a positive browser budget restores eligible links for that same report. Changed or ambiguous decisions and failed verification leave the question readable. The legacy reader and its endpoint refuse every send for a question containing a malformed reply declaration while preserving valid sends for unaffected questions. The legacy confirmation visibly identifies the verified Claude URL, and legacy Claude navigation tells the owner to check the active conversation.
+VERDICT: not verified
+EVIDENCE: At the target, HTTPS tests verified exact redirects, retired routes and malformed-reply refusal. Both installed Chromium journeys exercised per-choice channels and controlled wake refresh. The Chromium legacy fixture showed the exact Claude URL, the conversation-check instruction and the malformed-reply explanation. The actual Codex Desktop chat switch and signed-in Claude Remote Control handoff were unobserved.
+
+CRITERION: AC-04 Dashboard reads, preparation, rejected inputs and owner publication create no forge write, model call or harness send. The ordinary orchestration procedure continues with or without preparation.
+VERDICT: not verified
+EVIDENCE: At the target, both installed Chromium journeys observed zero unexpected outbound page requests. The preparation and publisher tests exercised local inputs, rejected requests and the owner socket. The focused orchestration checker confirmed that optional preparation follows ordinary status and preserves the documented dated-answer procedure. Live status and dated-answer recording with preparation enabled and disabled were unobserved.
+
+CRITERION: AC-05 Browser sign-in uses trusted per-run HTTPS and current credentials. The separate untrusted account cannot reach private state, keys or the socket or modify trusted executable inputs and configuration, whether the hub is serving or stopped. The legacy reader accesses private ledgers only through its installed protected token-file route and uses per-run trusted HTTPS for private reads and eligible sends.
+VERDICT: not verified
+EVIDENCE: At the target, Chromium rejected the untrusted origin before HTTP and authenticated after fixture trust was added for both installed catalogs. The protected reader test verified scoped token-file access and passed exact confirmed bytes to a recording sender. Firefox stopped during sandbox initialization. The serving and stopped checks from a separate untrusted Mac UID were unobserved.
+
+CRITERION: AC-06 Browser and administration authority stay scoped to the configured workstream. No request crossing a scope or role boundary reads or changes its state. An admin can look up an earlier receipt in the same store. Current administrator authorization permits activation and withdrawal. Publication and pairing mutations require the current active grant.
+VERDICT: met
+EVIDENCE: At the target, `bun test tests/vh-adlc/workstream` passed 834 tests across 12 files. HTTPS, Unix socket and SQLite checks established refusal before state access for invalid roles and scopes, same-store recovery of a prior-grant receipt, authorized activation and withdrawal, and refusal of retired-grant publication and pairing. Both installed Chromium journeys observed retired routes with no redirect destination.
+
+CRITERION: AC-08 Restart preserves the report and receipts while requiring a fresh grant and report for live links. A new store starts empty, rejects prior-store submissions and can rebuild from a newly prepared owner-approved report. Each installed payload can reopen its own compatible store with its receipts intact.
+VERDICT: not verified
+EVIDENCE: The persistent launcher selected `a6886b6f538ca377956f51431f9a48ac3bf754d3` and the target in turn. Each sealed payload reopened its own retained report over trusted HTTPS and returned its original receipt. A distinct store started empty, refused a prior-store write and accepted a new fixture report. Both installed Chromium journeys showed stale history and disabled links after restart. The protected-reader rollback after an interrupted acknowledgement was unobserved.
+
+CRITERION: AC-09 The dashboard links GitHub work items and commits, shows observed issue and PR states, and keeps archived sessions accessible under **Archived**. The orchestrator can prepare these facts with the Mac ledger using the protected report exchange.
+VERDICT: not met
+EVIDENCE: At the target, both installed Chromium journeys passed GitHub link, status icon and Archived checks, and the protected exchange tests passed. Both installed Markdown modes nevertheless reported PR #47 as open when its State cell listed pending checks for PRs #45 and #47. Chromium displayed the open icon at desktop and phone widths. The fixture supplied no checked observations.
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design, Preparation and publishing, qualifier scope and dated delivery rules. AC-01 and AC-09 and their Test Plan rows. `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts:761`.
+EVIDENCE: Both installed catalogs and both Markdown modes dropped `The owner merged [PR #44](https://github.com/example/dashboard-fixture/pull/44#exact-44), and independent verification of PR #45 is pending, and independent verification of PR #46 is pending`. Removing either pending clause preserved the confirmed event in the launcher probes. In a separate dated correction fixture, adding a second pending check made a provisional correction retract the selected PR #44 delivery and expose the older Source.
+PROPOSAL: Apply each named pending check to its own target. Verify that multiple checks preserve an independent delivery and prevent a pending correction from retracting its selected event.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design, Preparation and publishing, fallback state and qualifier scope. AC-09 and its Test Plan row. `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts:478`.
+EVIDENCE: Both installed catalogs and both Markdown modes reported `open` for `PR #44 is open, and independent verification of PR #45 is pending, and independent verification of PR #44 is pending`. Removing the PR #45 clause yielded `unknown`. A grouped assertion for PRs #44, #45 and #46 also reported all three open when two separate pending checks named #44 and #45.
+PROPOSAL: Collect all separately named checks before inferring State. Verify that the checked targets stay unknown while an independently asserted sibling keeps its state.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design, Preparation and publishing, fallback state, qualifier scope and dated delivery rules. AC-01 and AC-09 and their Test Plan rows. `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts:372`, `:375`, `:478`, `:789`.
+EVIDENCE: In both installed catalogs and both Markdown modes, `PR #44 is open, but independent verification of PR #44 is pending` gave PR #44 an open state. The same `but` clause after a dated PR #44 merge left the merge and exact Source in the report. Using `and` for the same check suppressed the open state and the unconfirmed merge in their respective controls.
+PROPOSAL: Apply an explicitly named pending check across a contrastive conjunction. Verify that a check naming another PR leaves the preceding assertion intact.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design, Preparation and publishing, qualifier scope and correction rules. AC-01 and AC-09 and their Test Plan rows, including Focused dashboard regressions. `plugins/vh-adlc/scripts/workstream/markdown-ledger.ts:768`.
+EVIDENCE: With one earlier confirmed PR #44 merge, both installed catalogs and both Markdown modes removed the delivery when the next dated entry said `Correction: PR #44 was never merged, and independent verification of PR #44 is pending`. Changing only the prefix to `Correction to 2026-11-28:` preserved the prior merge and exact `#exact-44` Source link.
+PROPOSAL: Check whether a correction is provisional before matching it to an earlier event, including when it gives no explicit date selector. Verify that a confirmed correction can still retract the sole matching event.
 
 ## Sources
 
