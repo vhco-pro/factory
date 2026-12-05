@@ -54,9 +54,24 @@ export async function verifyLegacyConfirmation(browser, viewport) {
     context = await browser.newContext({ viewport, httpCredentials: { username: reader.username, password: reader.password, origin } });
     const page = await context.newPage();
     page.setDefaultTimeout(7_000);
+    let failNextSnapshot = false;
+    let snapshotReads = 0;
+    let failedSnapshots = 0;
+    await page.clock.install();
     await page.route("**/*", (route) => {
       const request = route.request();
-      if (new URL(request.url()).origin === origin && request.method() === "GET") return route.continue();
+      const requestUrl = new URL(request.url());
+      if (requestUrl.origin === origin && request.method() === "GET") {
+        if (requestUrl.pathname === "/api/snapshot") {
+          snapshotReads += 1;
+          if (failNextSnapshot) {
+            failNextSnapshot = false;
+            failedSnapshots += 1;
+            return route.abort("failed");
+          }
+        }
+        return route.continue();
+      }
       unexpected.push([request.method(), request.url()]);
       return route.abort();
     });
@@ -79,7 +94,8 @@ export async function verifyLegacyConfirmation(browser, viewport) {
     await blocked.getByText("This question contains a malformed reply. Check the original decision.", { exact: true }).waitFor();
     assert.equal(await blocked.getByRole("button", { name: /Send reply/ }).count(), 0);
 
-    await reliable.getByRole("button", { name: "Send reply for " + choice, exact: true }).click();
+    const send = reliable.getByRole("button", { name: "Send reply for " + choice, exact: true });
+    await send.click();
     const dialog = page.getByRole("dialog", { name: "Send reply" });
     const destination = dialog.getByRole("link", { name: label + " · " + url, exact: true });
     assert.equal(await destination.getAttribute("href"), url);
@@ -101,6 +117,38 @@ export async function verifyLegacyConfirmation(browser, viewport) {
       descriptions: [guidance, guidance, guidance], nextParagraph: guidance,
       fields: [[title, "rtl", true], [choice, "rtl", true], [authorization, "rtl", true],
         [reply, "rtl", true], [label, "rtl", true], [url, "ltr", true]],
+    });
+    await send.click();
+    const confirmSend = dialog.getByRole("button", { name: "Send now", exact: true });
+    await confirmSend.waitFor();
+    assert.equal(await confirmSend.isEnabled(), true);
+    const enabled = async (control) => await control.count() > 0 && await control.isEnabled();
+    const connectionLost = page.getByText("Dashboard connection lost. Showing the last successful read.", { exact: true });
+    const beforeRefresh = snapshotReads;
+    failNextSnapshot = true;
+    await page.clock.fastForward(15_000);
+    await connectionLost.waitFor();
+    const stale = {
+      question: await reliable.locator("h4").textContent(),
+      reply: await reliable.locator(".reply code").textContent(),
+      sendEnabled: await enabled(send),
+      chatLinks: await chat.count() + await navigationLink.count(),
+      confirmationEnabled: await enabled(confirmSend),
+    };
+    await page.clock.fastForward(15_000);
+    await connectionLost.waitFor({ state: "hidden" });
+    const recovered = {
+      question: await reliable.locator("h4").textContent(),
+      reply: await reliable.locator(".reply code").textContent(),
+      sendEnabled: await enabled(send),
+      chat: await chat.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+      navigation: await navigationLink.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+      dialogs: await dialog.count(),
+    };
+    assert.deepEqual({ stale, recovered, failedSnapshots, refreshes: snapshotReads - beforeRefresh, unexpected }, {
+      stale: { question: title, reply, sendEnabled: false, chatLinks: 0, confirmationEnabled: false },
+      recovered: { question: title, reply, sendEnabled: true, chat: [url], navigation: [navigationUrl], dialogs: 0 },
+      failedSnapshots: 1, refreshes: 2, unexpected: [],
     });
   } finally {
     try { await context?.close(); }

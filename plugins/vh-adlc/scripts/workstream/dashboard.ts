@@ -148,7 +148,7 @@ function renderAsks(asks: Question[], title = "Owner questions") {
     const approval = view?.replyApprovals?.[ask.id];
     const destination = ask.channel === chat?.label ? chat : view?.chatLinks?.find(({ label }) => ask.channel === label);
     const guidanceId = "legacy-native-guidance-" + ask.id;
-    const openChat = destination?.url ? `<a class="ask-chat-link" href="${text(destination.url)}" target="_blank" rel="noreferrer"
+    const openChat = destination?.url && view?.state === "current" ? `<a class="ask-chat-link" href="${text(destination.url)}" target="_blank" rel="noreferrer"
       aria-label="Open chat: ${text(destination.label)}" aria-describedby="${text(guidanceId)}"><span>Open chat</span><bdi class="ask-chat-name">${text(destination.label)}</bdi></a>` : "";
     const source = ask.source?.startsWith("https://")
       ? `<a href="${text(ask.source)}" target="_blank" rel="noreferrer">Read the source</a>` : "";
@@ -161,7 +161,7 @@ function renderAsks(asks: Question[], title = "Owner questions") {
         </div>
         ${openChat}
       </div>
-      ${!destination && ask.channel ? `<p class="no-exact-reply">Reply in ${text(ask.channel)}</p>` : ""}
+      ${!openChat && ask.channel ? `<p class="no-exact-reply">Reply in ${text(ask.channel)}</p>` : ""}
       ${!ask.channel && (chat || view?.chatLinks?.length)
         ? '<p class="no-exact-reply">Find the decision in native chat.</p>' : ""}
       ${openChat ? `<p class="native-guidance" id="${text(guidanceId)}">Check the active conversation in Claude before replying.</p>` : ""}
@@ -318,8 +318,9 @@ async function refresh() {
     // This same-origin endpoint serializes a server-validated DashboardView.
     const next = await result.json() as DashboardView;
     const changed = view?.snapshot?.revision !== next.snapshot?.revision
-      || view?.format !== next.format || (Boolean(next.replyTo) && view?.state !== next.state);
+      || view?.format !== next.format || view?.state !== next.state;
     view = next;
+    if (next.state !== "current") retirePendingReply();
     const link = document.querySelector<HTMLAnchorElement>("#ledger-link");
     if (link && next.ledgerUrl?.startsWith("https://github.com/")) {
       link.href = next.ledgerUrl;
@@ -340,10 +341,16 @@ async function refresh() {
     element("workstream-view").hidden = !next.snapshot;
     if (changed && next.snapshot) renderWorkstream(next.snapshot);
   } catch {
-    const warning = view?.snapshot
+    const snapshot = view?.snapshot;
+    const warning = snapshot
       ? "Dashboard connection lost. Showing the last successful read."
       : "The workstream snapshot is unavailable.";
     if (status.textContent !== warning) status.textContent = warning;
+    retirePendingReply();
+    if (snapshot && view?.state === "current") {
+      view = { ...view, state: "stale" };
+      renderWorkstream(snapshot);
+    }
   } finally {
     window.setTimeout(refresh, 15_000);
   }
@@ -356,6 +363,12 @@ const destination = document.querySelector<HTMLAnchorElement>("#reply-chat");
 const resultText = element("reply-result");
 let toSend: { askId: string; revision: number; option: number; approvalToken: string } | undefined;
 let sending = false;
+
+function retirePendingReply() {
+  if (!toSend || sending) return;
+  toSend = undefined;
+  if (dialog?.open) dialog.close();
+}
 
 function prepareReply(event: MouseEvent) {
   if (!(event.target instanceof Element) || !dialog || !confirmButton || !cancelButton || !destination || sending) return;
@@ -387,7 +400,7 @@ function prepareReply(event: MouseEvent) {
 }
 
 async function sendReply() {
-  if (!toSend || sending || !confirmButton || !cancelButton) return;
+  if (!toSend || sending || view?.state !== "current" || !confirmButton || !cancelButton) return;
   sending = true;
   confirmButton.disabled = true;
   cancelButton.disabled = true;
