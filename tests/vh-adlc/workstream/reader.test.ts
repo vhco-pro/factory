@@ -128,6 +128,9 @@ const linkedReplyProse = "Please reply in the Worker chat using [PR #41: checkli
 const linkedReplyDetail = "Please reply in the Worker chat using PR #41: checklist tomorrow. Read PR #41: it has the checklist.";
 const balancedChecklist = "[the checklist](https://example.invalid/a_(b)#check:guide)";
 const nestedChecklist = "[PR #41: checklist](https://example.invalid/a_(b_(c))#check:guide)";
+const bareChecklist = "https://example.invalid/a#check:guide";
+const balancedBareChecklist = "https://example.invalid/a_(b)#check:guide";
+const nestedBareChecklist = "https://example.invalid/a_(b_(c))#check:guide";
 
 test.each([
   ['Reply in "": "park".', quotedReplyProse, undefined],
@@ -145,6 +148,31 @@ test.each([
     "Reply in Worker queue: " + nestedChecklist + ".",
     "Please reply in the Worker chat using " + nestedChecklist + " tomorrow. Read PR #41: it has the checklist.",
     linkedReplyDetail,
+  ],
+  [
+    "Reply in Worker queue: " + bareChecklist + ".",
+    'Please reply in "Worker" using ' + bareChecklist + " tomorrow. Read PR #41: it has the checklist.",
+    undefined,
+  ],
+  [
+    "Reply in Worker queue: " + balancedBareChecklist + ".",
+    'Please reply in "Worker" using ' + balancedBareChecklist + " tomorrow. Read PR #41: it has the checklist.",
+    undefined,
+  ],
+  [
+    "Reply in Worker queue: " + balancedBareChecklist + ".",
+    'Please reply in "Worker" using ' + balancedBareChecklist + ". Read PR #41: it has the checklist.",
+    undefined,
+  ],
+  [
+    "Reply in Worker queue: " + nestedBareChecklist + ".",
+    "Please reply in the Worker chat using " + nestedBareChecklist + "; read PR #41: it has the checklist.",
+    undefined,
+  ],
+  [
+    "Reply in Worker queue: wait now.",
+    'Please reply in "Worker" after reading [the [checklist]](' + balancedBareChecklist + "). Read PR #41: it has the checklist.",
+    'Please reply in "Worker" after reading the [checklist]. Read PR #41: it has the checklist.',
   ],
 ] as const)("the legacy reader blocks a malformed declaration (%s) and keeps sibling prose (%s)",
 async (declaration, siblingProse, siblingDetail) => {
