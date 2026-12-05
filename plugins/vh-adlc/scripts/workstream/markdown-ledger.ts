@@ -411,8 +411,9 @@ const reportFollowUpQualifier = new RegExp(String.raw`\b(?:${conditionalWords}|u
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
 const factualQuestionAuxiliary = String.raw`(?:am|is|are|was|were|do|does|did|has|have|had)`;
-const possiblePastModal = String.raw`(?:can|could|would|should|may|might|must)`;
-const modalQuestionAuxiliary = String.raw`(?:${possiblePastModal}|will|shall)`;
+// Questions with "should" can ask for advice even when they use the perfect aspect.
+const possiblePastModal = String.raw`(?:can|could|would|may|might|must)`;
+const modalQuestionAuxiliary = String.raw`(?:${possiblePastModal}|should|will|shall)`;
 const questionNegation = String.raw`(?:n['’]t)?`;
 const factualQuestionVerb = String.raw`${factualQuestionAuxiliary}${questionNegation} +`;
 const possiblePastQuestionVerb = String.raw`(?:${possiblePastModal}${questionNegation}|can['’]t) +`;
@@ -427,11 +428,12 @@ const invertedQuestion = String.raw`(?:(?:when|why|how|where) )?${questionVerb}`
   String.raw`(?:${namedQuestionSubject} +\S|${questionActor} +${questionPredicateWithItem})`;
 const ellipticalItemQuestion = String.raw`(?:what|how) about ${questionItems}${questionItemEnd}`;
 const subjectItemQuestion = String.raw`(?:who|what) ${questionPredicateWithItem}`;
+const verificationComplement = String.raw`(?:if|that|whether(?: +or +not)?) +`;
 const verificationRequest = new RegExp(String.raw`^${questionVerb}${questionActor} +` +
-  String.raw`(?:(?:please|independently) +)*(?:(?:check|confirm|validate|verify|sure|certain) +(?:(?:if|that|whether) +)?|` +
-  String.raw`(?:know|tell) +(?:if|that|whether) +)`, "i");
+  String.raw`(?:(?:please|independently) +)*(?:(?:check|confirm|validate|verify|sure|certain) +(?:${verificationComplement})?|` +
+  String.raw`(?:know|tell) +${verificationComplement})`, "i");
 const questionModifiers = String.raw`(?:(?:actually|all|already|been|both|currently|ever|never|not|now|really|still|yet) +)*`;
-const questionTimeSuffix = String.raw`(?: +(?:already|now|still|yet))?`;
+const questionTimeSuffix = String.raw`(?: +(?:already|(?:right )?now|still|yet|(?:on )?that (?:same )?day|on the same day))?`;
 const questionEnd = String.raw`(?=$|\?)`;
 const questionConjunction = String.raw`(?:,\s*| +)(?:and|or) +`;
 const currentStatusNames = String.raw`(?:open|closed|draft)`;
@@ -442,7 +444,7 @@ const questionStateVerb = String.raw`(?:${perfectQuestionAuxiliary}|is|are|was|w
 const modalPerfectTail = String.raw`${questionModifiers}have +${questionModifiers}`;
 const modalStateTail = String.raw`(?:${modalPerfectTail}|${questionModifiers}be +${questionModifiers}(?=${currentStatusNames}\b))`;
 const questionStateLead = String.raw`${questionModifiers}(?:(?:${questionStateVerb}${questionNegation} +${questionModifiers})|` +
-  String.raw`${possiblePastQuestionVerb}${modalStateTail})?`;
+  String.raw`got +${questionModifiers}(?=(?:merged|delivered)\b)|${possiblePastQuestionVerb}${modalStateTail})?`;
 const possibleStatus = String.raw`${questionStateLead}${statusNames}${questionTimeSuffix}`;
 const statusQuestionPredicate = String.raw`(?<states>[^?]+)${questionEnd}`;
 const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");

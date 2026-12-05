@@ -2288,6 +2288,13 @@ test.each([
   ["contracted negative", "hasn't the owner merged PR #44?", false],
   ["contracted negative with curly apostrophe", "hasn’t the owner merged PR #44?", false],
   ["completed merge of another PR", "hasn't the owner merged PR #45?", true],
+  ["verification with fronted whether-or-not", "can we confirm whether or not PR #44 was merged?", false],
+  ["verification of the recorded day", "do we know whether PR #44 might have been merged that day?", false],
+  ["verification of a different day", "do we know whether PR #44 might have been merged on 2026-11-24?", true],
+  ["advice about a completed merge", "do we know whether the owner should have merged PR #44?", true],
+  ["verification of a get-passive merge", "can we verify if PR #44 actually got merged?", false],
+  ["verification of a be-passive merge", "can we verify if PR #44 actually was merged?", false],
+  ["verification of another PR's get-passive merge", "can we verify if PR #45 actually got merged?", true],
 ] satisfies [string, string, boolean][])("Markdown Reports distinguish recorded merges from %s questions", (_name, question, retainsRecorded) => {
   const recorded = groupedVerificationLink(44, "recorded");
   const independent = groupedVerificationLink(48, "confirmed");
@@ -2314,24 +2321,28 @@ test.each([
 });
 
 test.each([
-  ["direct assurance about the asserted PR", "are we sure PR #44 is open?", "unknown"],
-  ["direct assurance about a different PR", "are we sure PR #45 is open?", "open"],
-  ["embedded modal about the asserted PR", "do we know whether PR #44 might still be open?", "unknown"],
-  ["embedded modal about a different PR", "do we know whether PR #45 might still be open?", "open"],
-  ["direct modal about the current State", "might PR #44 still be open?", "unknown"],
-  ["question about future State", "will PR #44 still be open?", "open"],
-] satisfies [string, string, "open" | "unknown"][])("Markdown State scopes %s", (_name, question, expected) => {
-  const activity = `PR #44 is open, but ${question}`;
+  ["direct assurance about the asserted PR", "open", "are we sure PR #44 is open?", "unknown"],
+  ["direct assurance about a different PR", "open", "are we sure PR #45 is open?", "open"],
+  ["embedded modal about the asserted PR", "open", "do we know whether PR #44 might still be open?", "unknown"],
+  ["embedded modal about a different PR", "open", "do we know whether PR #45 might still be open?", "open"],
+  ["direct modal about the current State", "open", "might PR #44 still be open?", "unknown"],
+  ["question about future State", "open", "will PR #44 still be open?", "open"],
+  ["verification with fronted whether-or-not", "closed", "can we confirm whether or not PR #44 is closed?", "unknown"],
+  ["verification referring to right now", "open", "can we confirm that PR #44 is open right now?", "unknown"],
+  ["verification referring to yesterday", "open", "can we confirm that PR #44 was open yesterday?", "open"],
+] satisfies [string, "open" | "closed", string, "open" | "unknown"][])("Markdown State scopes %s", (_name, asserted, question, expected) => {
+  const activity = `PR #46 is closed. PR #44 is ${asserted}, but ${question}`;
   const body = markdownWithPendingReports(
     `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
   ).replace("working | wait", `${activity} | wait`);
-  const observed = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const observed = { kind: "pull-request", number: 44, state: "merged" } as const;
   const checked = prepareObservedMarkdownReport({
     repository: descriptiveCompletionRepo, markdown: body, references: [observed],
   }, reportOptions);
   expect(checked.references).toContainEqual(observed);
   for (const result of preparedInBothMarkdownModes(body)) {
     expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: expected });
+    expect(result.references).toContainEqual({ kind: "pull-request", number: 46, state: "closed" });
     expect(result.references).toContainEqual({ kind: "pull-request", number: 48, state: "merged" });
     expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt.slice(0, 10)])).toEqual([
       ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24"],
