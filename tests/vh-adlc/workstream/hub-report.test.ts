@@ -2736,6 +2736,11 @@ test.each([
   ["the named item stays verified when a sibling is unverified", " ({item} has been verified; PR #45 is still unverified)", false],
   ["the named item stays verified when a foreign item is unverified", " ({item} has been verified; [{item}](https://github.com/example/other/pull/{number}) is still unverified)", false],
   ["the named item is unverified after a contrasted verified sibling", " (PR #45 has been verified, but {item} remains unverified)", true],
+  ["the claim remains unverified after a separately verified item", " (PR #45 has been verified; this claim remains unverified)", true],
+  ["the claim remains unverified before a separately verified item", " (this claim remains unverified; PR #45 has been verified)", true],
+  ["the first linked item in an unverified group", " (Both [{item}](https://github.com/example/work/pull/{number}) and [PR #45](https://github.com/example/work/pull/45) are still unverified)", true],
+  ["the second linked item in an unverified group", " (Both [PR #45](https://github.com/example/work/pull/45) and [{item}](https://github.com/example/work/pull/{number}) are still unverified)", true],
+  ["the first item in a comma-separated unchecked group", " ({item}, PR #45, and PR #43 have not been verified)", true],
   ["the named item of the assertion has been verified", " ({item} has been verified)", false],
   ["the claim or state has been verified", " (this claim has been verified)", false],
 ] satisfies [string, string, boolean][])("Markdown preserves fallback and history with %s", (_name, note, provisional) => {
@@ -2800,6 +2805,8 @@ test.each([
 test.each([
   ["an evidence link by itself", "", "unmatched", true, "Source: "],
   ["a standalone Source link", "", "unmatched", true, ""],
+  ["a Source link after an unrelated named verification separated by a comma", "", "unmatched", true, "PR #45 is still unverified, "],
+  ["a separately labelled Source link after an unrelated named check", "", "unmatched", true, "PR #45 has not been verified, Source: "],
   ["a standalone Source link after an independent question", "", "unmatched", true, "Was PR #45 delivered? "],
   ["an evidence link before an independent question", "; was PR #45 delivered?", "unmatched", true, "Source: "],
   ["a matching selector before an independent question", "; was PR #45 delivered?", "original", false, "Source: "],
@@ -2853,6 +2860,27 @@ test.each([
     "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier", true],
   ["delivery evidence sharing its URL with a delivery question",
     "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Delivery evidence](https://github.com/example/work/pull/46#original)", "original", true],
+  ["prefixed delivery evidence sharing its URL with a delivery question",
+    "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? Source: [Delivery evidence](https://github.com/example/work/pull/46#original)", "original", true],
+  ["evidence of delivery sharing its URL with a delivery question",
+    "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Evidence of delivery](https://github.com/example/work/pull/46#original)", "original", true],
+  ["prefixed merge evidence sharing its URL with a delivery question",
+    "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? Source: [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier", true],
+  ["evidence of merge sharing its URL with a delivery question",
+    "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Evidence of merge](https://github.com/example/work/pull/46#original)", "a-earlier", true],
+  ["standalone delivery evidence", "[Delivery evidence](https://github.com/example/work/pull/46#original)", "original", true],
+  ["standalone delivery evidence with a sole merge", "[Delivery evidence](https://github.com/example/work/pull/46#original)", "original", false],
+  ["wrong-event evidence for a different PR", "[Delivery evidence](https://github.com/example/work/pull/45#original)", null, false],
+  ["delivery question evidence with a sole merge",
+    "Was [PR #46](https://github.com/example/work/pull/46#original) delivered? [Delivery evidence](https://github.com/example/work/pull/46#original)", "original", false],
+  ["standalone merge evidence", "[Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier", true],
+  ["a standalone generic Source", "[Source](https://github.com/example/work/pull/46#original)", "a-earlier", true],
+  ["both delivery and merge evidence",
+    "[Delivery evidence](https://github.com/example/work/pull/46#a-earlier) and [Merge evidence](https://github.com/example/work/pull/46#original)", "a-earlier", true],
+  ["both delivery evidence and foreign merge evidence",
+    "[Delivery evidence](https://github.com/example/work/pull/46#a-earlier) and [Merge evidence](https://github.com/example/other/pull/46#original)", "original", true],
+  ["both delivery evidence and unmatched merge evidence",
+    "[Delivery evidence](https://github.com/example/work/pull/46#original) and [Merge evidence](https://github.com/example/work/pull/46#unmatched)", "original", false],
 ] satisfies [string, string, "original" | "a-earlier" | null, boolean][])("Markdown preserves correction selector identity for %s", (_name, note, retainedAnchor, twoRecords) => {
   const body = markdownWithPendingReports(
     `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
@@ -2872,6 +2900,29 @@ test.each([
   expect([...preparedInBothMarkdownModes(body), checked].map((result) =>
     result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])))
     .toEqual([expectedDeliveries, expectedDeliveries, expectedDeliveries]);
+});
+
+test.each([
+  ["Merge evidence alone", "[Merge evidence](https://github.com/example/work/pull/46#original)", "original", false],
+  ["Evidence of merge alone", "[Evidence of merge](https://github.com/example/work/pull/46#original)", "original", false],
+  ["Delivery evidence alone", "[Delivery evidence](https://github.com/example/work/pull/46#original)", "a-earlier", true],
+  ["Merge and delivery evidence",
+    "[Merge evidence](https://github.com/example/work/pull/46#a-earlier) and [Delivery evidence](https://github.com/example/work/pull/46#original)", "a-earlier", true],
+  ["a generic Source", "[Source](https://github.com/example/work/pull/46#original)", "a-earlier", true],
+] satisfies [string, string, string, boolean][])("Markdown scopes a dated delivery correction with %s", (_name, evidence, retained, twoRecords) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was merged.`,
+    ...(twoRecords ? ["- 2026-11-25: [PR #46](https://github.com/example/work/pull/46#a-earlier) was delivered."] : []),
+    "- 2026-11-25: [PR #46](https://github.com/example/work/pull/46#original) was delivered.",
+    `- 2026-11-28: Correction to 2026-11-25: PR #46 was never delivered (${evidence}).`,
+  );
+  const expectedDeliveries = [
+    ["pr-46", `https://github.com/example/work/pull/46#${retained}`, "2026-11-25T00:00:00.000Z"],
+    ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"],
+  ];
+  expect(preparedInBothMarkdownModes(body).map((result) =>
+    result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])))
+    .toEqual([expectedDeliveries, expectedDeliveries]);
 });
 
 test.each([

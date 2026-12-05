@@ -278,6 +278,7 @@ const referentialUncertainty = String.raw`(?:this|that|the) ${reportNoun} ${unve
 const uncertaintyNote = String.raw`(?:(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?|` +
   String.raw`${referentialUncertainty})${uncertaintyContext}` +
   String.raw`(?: (?:because|due to|until|while|since) (?:[^();]|\([^()]*\))+)?`;
+const standaloneUncertaintyNote = new RegExp("^" + uncertaintyNote + "$", "i");
 const annotatedUncertainty = String.raw`\((?:${annotationPart}*?${annotationSeparator})?\s*${uncertaintyNote}\s*` +
   String.raw`(?:${annotationSeparator}${annotationPart}*)?\)`;
 const plainUncertainty = String.raw`\b(?:${uncertainty} ${reportNoun}|${provisionalQualifier})\b`;
@@ -422,7 +423,8 @@ const reportVerificationTails = reportCheckOrNote + String.raw`(?:${reportVerifi
 const reportStatementBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$))`, "gi");
 const namedVerificationSubject = String.raw`${linkItemQuantity}${addressedReportItem}(?:${linkListSeparator}${addressedReportItem})*`;
 const namedVerificationBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$)|` +
-  String.raw`(?:,?\s+(?:and|but)\s+|,\s*)(?=${namedVerificationSubject} (?:${unverifiedPredicate}|(?:has|have|had) been (?:independently )?(?:checked|verified|confirmed|validated))\b))`, "gi");
+  String.raw`(?<joined>,?\s+(?:and|but)\s+|,\s*)(?=${namedVerificationSubject} (?:${unverifiedPredicate}|(?:has|have|had) been (?:independently )?(?:checked|verified|confirmed|validated))\b)|` +
+  String.raw`,\s*(?=${evidenceLinkList}(?=$|[.,!?;](?=\s|$))))`, "gi");
 const reportPunctuation = new RegExp(reportLiteral +
   String.raw`|(?<contrast>${reportContrastBoundary})(?=(?<verification>${reportVerificationTails})(?=$|${reportVerificationRemainder}))|` +
   String.raw`(?<ordinaryAnd>${reportCommaAnd})(?!${reportCheckOrNoteOpening})|` +
@@ -932,7 +934,16 @@ function citedPullRequest(href: string) {
   return url?.protocol === "https:" && number ? { number, href: url.href } : undefined;
 }
 
-const citationEventLabel = /\b(?:(?<merge>merge(?:d)?)|deliver(?:y|ed))\s+(?:source|evidence|proof)\b/i;
+const citationEventName = String.raw`merge(?:d)?|deliver(?:y|ed)`;
+const citationEvidenceName = String.raw`(?:source|evidence|proof)`;
+const citationEventLabel = new RegExp(
+  String.raw`\b(?:(?<before>${citationEventName})\s+${citationEvidenceName}|${citationEvidenceName}\s+(?:of|for)\s+(?:the\s+)?(?<after>${citationEventName}))\b`, "i");
+
+function citationEvent(label: string) {
+  const match = citationEventLabel.exec(label)?.groups;
+  const event = match?.before ?? match?.after;
+  if (event) return /^merge/i.test(event) ? "merged" : "delivered";
+}
 
 function independentQuestionCitation(text: string, preceding: string, repository: string, links: AssertionLinks,
     questions: string[], questioned: AssertionTarget[]) {
@@ -946,8 +957,9 @@ function independentQuestionCitation(text: string, preceding: string, repository
   return citations.length > 0 && citations.every(({ label, href }) => {
     const item = citedPullRequest(href);
     if (!item || /^(?:check|verify|confirmation)\b/i.test(label)) return false;
-    const labelledEvent = citationEventLabel.exec(label);
-    if (labelledEvent && (labelledEvent.groups?.merge ? "merged" : "delivered") !== (enclosing.event ?? enclosing.predicate)) return false;
+    const event = citationEvent(label);
+    // A dated correction needs a chance to reject a different-event citation as an inapplicable selector.
+    if (!correctionDay && event && event !== (enclosing.event ?? enclosing.predicate)) return false;
     const reference = referenceAt(repository, href);
     const questionedLocally = reference && includesTarget(questioned, String(reference.number), reference.kind,
       enclosing.predicate, correctionDay);
@@ -1021,6 +1033,23 @@ function noteEvidenceExclusions(note: string, offset: number, excluded: Set<numb
   excludeNonEvidence(contents.length);
 }
 
+function verificationNoteParts(contents: string, project: (text: string) => string) {
+  const parts: { text: string; start: number }[] = [];
+  let start = 0;
+  for (const token of contents.matchAll(namedVerificationBoundary)) {
+    if (!token.groups?.boundary) continue;
+    const text = contents.slice(start, token.index);
+    if (token.groups.joined && !/\bbut\b/i.test(token.groups.joined)) {
+      const description = project(text);
+      if (noteSubjects.exec(description)?.[0] === description) continue;
+    }
+    parts.push({ text, start });
+    start = token.index + token[0].length;
+  }
+  parts.push({ text: contents.slice(start), start });
+  return parts;
+}
+
 function scopeUncertaintyNotes(markdown: string, repository?: string, previous: string[] = [], links?: AssertionLinks) {
   const uncertain = links && qualifiedLink.test(markdown) ? linkedUncertainty(completionSubjects(markdown), links) : [];
   const excludedEvidence = new Set<number>();
@@ -1033,25 +1062,20 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
     if (!note) return token;
     const opening = note.indexOf("(") + 1;
     const contents = note.slice(opening, -1);
-    const parts = splitAssertions(contents, namedVerificationBoundary, true);
-    let position = offset + opening;
-    let hasNamedVerification = false;
-    const ordinary = parts.flatMap(({ text: part }, index) => {
-      const start = position;
-      position += part.length;
-      const boundary = parts[index + 1]?.precedingBoundary ?? "";
-      const fragment = part.slice(0, part.length - boundary.length).trim();
-      const description = referenceText(fragment).replace(/^(?:and|but)\s+/i, "");
+    let hasScopedVerification = false;
+    const ordinary = verificationNoteParts(contents, referenceText).flatMap(({ text: part, start }) => {
+      const description = referenceText(part).replace(/^(?:and|but)\s+/i, "");
       const subject = noteSubjects.exec(description);
-      if (!subject || !namedUnverifiedPredicate.test(description.slice(subject[0].length).trimStart())) return [fragment];
-      const targets = assertionTargets(subject[1]);
-      if (!subjects.length && targets.length) return [fragment];
-      hasNamedVerification = true;
-      for (const link of part.matchAll(new RegExp(assertionLink, "g"))) excludedEvidence.add(start + link.index);
+      const named = subject && namedUnverifiedPredicate.test(description.slice(subject[0].length).trimStart());
+      const generic = !named && standaloneUncertaintyNote.test(description);
+      const targets = named ? assertionTargets(subject[1]) : [];
+      if ((!named && !generic) || (!subjects.length && targets.length)) return [part.trim()];
+      hasScopedVerification = true;
+      for (const link of part.matchAll(new RegExp(assertionLink, "g"))) excludedEvidence.add(offset + opening + start + link.index);
       uncertain.push(...targets.filter(({ number, kind }) => includesTarget(subjects, number, kind)));
-      return [];
+      return generic ? [part.trim()] : [];
     }).filter(Boolean);
-    if (hasNamedVerification) return ordinary.length ? " (" + ordinary.join("; ") + ")" : "";
+    if (hasScopedVerification) return ordinary.length ? " (" + ordinary.join("; ") + ")" : "";
     const description = referenceText(contents);
     const subject = noteSubjects.exec(description);
     const named = subject?.[1];
@@ -1326,8 +1350,8 @@ function recordedPullRequests(markdown: string, repository?: string, reportDay?:
       const scoped = scopeUncertaintyNotes(part, repository, previous, links);
       const uncertain = [...scoped.uncertain, ...inheritedUncertainty, ...statementUncertainty];
       const clause = completionText(scoped.text, links);
-      const evidence = (number: string, targets: string[], establishingContext = false, selectorOnly = false) =>
-        pullEvidence(part, links, repository, number, targets, establishingContext, scoped.excludedEvidence, selectorOnly);
+      const evidence = (number: string, targets: string[], establishingContext = false, selectorEvent?: string) =>
+        pullEvidence(part, links, repository, number, targets, establishingContext, scoped.excludedEvidence, selectorEvent);
       const activeMerge = reportedMergeList.exec(clause);
       // Only a separate, temporal verification can leave the preceding merge unconditional.
       const verification = activeMerge && independentVerification.exec(clause.slice(activeMerge[0].length))?.groups;
@@ -1366,7 +1390,7 @@ function recordedPullRequests(markdown: string, repository?: string, reportDay?:
         if (!confirmed.length) continue;
         const localTargets: string[] = [];
         for (const number of confirmed) {
-          const source = evidence(number, targets, false, correctedDay !== undefined);
+          const source = evidence(number, targets, false, correctedDay === undefined ? undefined : event);
           if (source === null) continue;
           // In ordinary follow-ups the citation supports the correction. The explicit
           // date selector also allows a link to identify the original event exactly.
@@ -1441,10 +1465,11 @@ function pullRequestNumber(url: URL | null) {
 }
 
 function pullEvidence(markdown: string, links: AssertionLinks, repository: string, number: string, targets: string[], establishingContext: boolean,
-  excludedEvidence: ReadonlySet<number>, selectorOnly = false) {
+  excludedEvidence: ReadonlySet<number>, selectorEvent?: string) {
   const canonical = `${repository}/pull/${number}`;
   const pr = new URL(canonical);
   let source: string | undefined;
+  let differentEventForItem = false;
   for (const { index, label, href, subject } of assertionLinksIn(markdown, links)) {
     if (excludedEvidence.has(index)) continue;
     if (!establishingContext && comparisonLink.test(markdown.slice(0, index))) continue;
@@ -1456,11 +1481,18 @@ function pullEvidence(markdown: string, links: AssertionLinks, repository: strin
     const explicit = labelled.includes(number) || destinationNumber === number ||
       (destinationNumber ? !targets.includes(destinationNumber) : /^(?:source|evidence)$/i.test(plain(label)));
     if (!explicit) continue;
+    const event = selectorEvent && citationEvent(label);
+    if (event && event !== selectorEvent) {
+      // An explicit selector for another event must not fall through to a sole-event correction.
+      differentEventForItem ||= labelled.includes(number) || destinationNumber === number;
+      continue;
+    }
     if (!url || url.origin !== pr.origin || url.pathname !== pr.pathname || url.username || url.password) return null;
-    if (selectorOnly && source !== undefined && source !== href) return null;
+    if (selectorEvent && source !== undefined && source !== href) return null;
     if (!source || href.localeCompare(source) > 0) source = href;
   }
-  return source ?? (selectorOnly ? undefined : canonical);
+  if (selectorEvent) return source ?? (differentEventForItem ? null : undefined);
+  return source ?? canonical;
 }
 
 type RecordedOrder = { day: number; relativeDayOrder: number };
