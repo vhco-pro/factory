@@ -307,6 +307,7 @@ const independentEvidence = new RegExp(String.raw`^\s*${evidenceLinkList}\s*$`, 
 const itemIdentifier = String.raw`(?:(PR|pull request|issue) )?#([1-9]\d*)\b`;
 const linkedSubjectPrefix = new RegExp(String.raw`^(${itemIdentifier})(?: *${annotationSeparator} *| +)`, "i");
 const negatedLinkQualifier = /\b(?:not|no|never)(?: (?:just|only))? *$/i;
+const optionalNotesInstruction = /\b(?:see|consult|refer to) (?:the )?notes?,? if (?:needed|necessary|you need (?:more|further) details?)\b/gi;
 const foreignForgeItem = "[foreign GitHub item]";
 const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`;
 const noteSubjects = new RegExp(String.raw`^(?:for |on |about |regarding )?(${identifiedItem}(?:${listSeparator}${identifiedItem})*)`, "i");
@@ -360,6 +361,7 @@ const localStateQualifier = String.raw`\b(?:locally|(?:in|for|during) (?:an? |th
 const localStateAtStart = new RegExp("^" + localStateQualifier, "i");
 const completedLinkTiming = new RegExp("^after " + completedChecks, "i");
 const continuedLinkChecks = new RegExp(String.raw`^,\s*(?:(?:and|or|but) )?${checkSubject}\b`, "i");
+const checkNotesReference = /^(?:is|are|was|were) (?:listed|recorded|documented|described) in (?:the )?notes?\b/i;
 const linkClauseSeparator = new RegExp(annotationSeparator);
 const stateLinkQualifier = linkQualifier(String.raw`(?:${linkCondition}|${localStateQualifier}|${statePrerequisite.source})`, true);
 const completedStateTiming = new RegExp(String.raw`(\b(?:open|closed|merged|draft)|${stateNumber}) after ` + completedChecks +
@@ -483,7 +485,8 @@ function completionText(markdown: string, links: AssertionLinks, repository: str
     if (pullSubjectLabel.test(label)) return label;
     const destination = referenceAt(repository, href);
     if (destination?.kind !== "pull-request") return label;
-    const named = assertionTargets(label);
+    const qualifiedSubject = links.get(token)?.uncertain;
+    const named = qualifiedSubject ? [qualifiedSubject] : assertionTargets(label);
     if (!named.length || named.some((target) => target.number !== number || target.kind === "issue")) return label;
     // Descriptions of the named subject are display text. A linked note elsewhere is still prose.
     validatedSubjects ??= new Set([...completionSubjects(markdown).matchAll(new RegExp(linkedPullSubject, "g"))]
@@ -575,13 +578,14 @@ function completedChecksInLabel(clause: string) {
   const tail = clause.slice(completed[0].length);
   const rest = tail.trimStart();
   const separator = linkClauseSeparator.exec(tail);
-  // A comma can continue the checks list, while a separate note leaves the result intact.
-  return !rest || /^[.!?]$/.test(rest) ||
-    separator !== null && !tail.slice(0, separator.index).trim() && !continuedLinkChecks.test(rest);
+  // A comma can continue the checks list, while an explicit reference to notes describes it.
+  const continuedChecks = continuedLinkChecks.exec(rest);
+  return !rest || /^[.!?]$/.test(rest) || separator !== null && !tail.slice(0, separator.index).trim() &&
+    (!continuedChecks || checkNotesReference.test(rest.slice(continuedChecks[0].length).trimStart()));
 }
 
 function linkTextQualifies(text: string, qualifier: LinkQualifier) {
-  const description = withoutNotes(text).trim();
+  const description = withoutNotes(text).trim().replace(optionalNotesInstruction, "[note instruction]");
   let localTimingEnds = 0;
   for (const boundary of description.matchAll(qualifier.boundary)) {
     const start = boundary.index + boundary[0].length;
@@ -599,10 +603,11 @@ function linkTextQualifies(text: string, qualifier: LinkQualifier) {
 
 function linkLabelUncertainty(label: string, target: AssertionTarget, qualifier: LinkQualifier) {
   const display = plain(label.replace(codeSpan, "[code]").replace(quotedNote, "[quote]"), Infinity);
-  const subject = linkedSubjectPrefix.exec(display);
-  if (nonFactualQualifier.test(withoutNotes(display))) return target;
-  if (subject && includesTarget(assertionTargets(subject[1]), target.number, target.kind) &&
-    linkTextQualifies(display.slice(subject[0].length), qualifier)) return target;
+  const description = withoutNotes(display).trim();
+  const subject = linkedSubjectPrefix.exec(description);
+  const named = assertionTargets(subject?.[1] ?? description);
+  if (named.every(({ number, kind }) => number === target.number && (!kind || kind === target.kind)) &&
+    (nonFactualQualifier.test(description) || linkTextQualifies(description.slice(subject?.[0].length ?? 0), qualifier))) return target;
   for (const [, annotation] of display.matchAll(noteToken)) {
     if (!annotation) continue;
     const note = annotation.trim().slice(1, -1).trim();

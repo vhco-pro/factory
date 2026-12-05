@@ -2790,6 +2790,11 @@ test.each(["locally", "in a local check", "after approval"])("Markdown State kee
 
 test.each([
   ["explicit approval condition", "PR #43 if approved", false],
+  ["approval condition on a generic label", "Dashboard proof only if approved", false],
+  ["condition on a named PR depends on another PR", "PR #43 only if PR #44 merges", false],
+  ["quoted condition on a generic label", 'Dashboard proof "only if approved"', true],
+  ["condition on a separate note instruction", "PR #43 (release candidate, after CI passed; see notes if needed)", true],
+  ["independent instruction followed by a PR condition", "PR #43 (after CI passed; see notes if needed; only if approved)", false],
   ["negative approval condition", "PR #43 release candidate, not if approved", false],
   ["approval condition after a description", "PR #43 release candidate if approved", false],
   ["comma-delimited condition after a description", "PR #43 release candidate, if approved", false],
@@ -2877,6 +2882,10 @@ test.each([
   ["(release candidate, after CI passed - see notes)", "open"],
   ["(release candidate, after CI passes - see notes)", "unknown"],
   ["(release candidate, after CI passed, see notes)", "open"],
+  ["(release candidate, after CI passed, tests are listed in the notes)", "open"],
+  ["(release candidate, after CI passed, CI checks are recorded in the notes)", "open"],
+  ["(release candidate, after CI passed, CI checks have not run)", "unknown"],
+  ["(release candidate, after CI passed, see notes if needed)", "open"],
   ["(release candidate, after CI passed, smoke tests are pending)", "unknown"],
   ["(release candidate, after CI passes; see notes)", "unknown"],
   ["(release candidate, after CI passed; only if approved)", "unknown"],
@@ -2893,6 +2902,17 @@ test.each([
     expect(result.deliveries.some(({ id }: { id: string }) => id === "pr-43")).toBe(false);
   }
   expect(checked.references).toContainEqual(checkedReference);
+});
+
+test("Markdown State does not apply a generic link label's conflicting item qualifier to its destination", () => {
+  const link = `[Dashboard proof for PR #41 only if approved](${descriptiveCompletionSource})`;
+  const body = markdown.replace("working | wait", `PR #41 and ${link} are open. | wait`);
+  const { plain, observed } = prepareLinkedAssertion(body);
+  for (const result of [plain, observed]) {
+    expect(result.references).toEqual(expect.arrayContaining([
+      { kind: "pull-request", number: 41, state: "open" }, { kind: "pull-request", number: 43, state: "open" },
+    ]));
+  }
 });
 
 test("balanced linked evidence preserves correction and comparison scope in both Markdown inputs", () => {
