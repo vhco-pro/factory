@@ -243,7 +243,8 @@ const reportedPassiveDeliveryList = new RegExp("^(" + groupOfCompletions + Strin
 const reportedDelivery = new RegExp(String.raw`^(?:PR|pull request) #(\d+) (?:was )?delivered` + deliveryDestination, "i");
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|simulated|rehearsal|dry[- ]run)`;
 const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last (?:night|week|month)|this (?:morning|week|month))[’']s) )?(?:(?:local|staging|test|sandbox|QA) )?` + exampleEvent;
-const verifyingRole = String.raw`(?:(?:the )?(?:owner|orchestrator|maintainer|reviewer)(?:[’']s)? )?`;
+const reviewRole = String.raw`(?:owner|orchestrator|maintainer|reviewer)`;
+const verifyingRole = String.raw`(?:(?:the )?${reviewRole}(?:[’']s)? )?`;
 const provisionalQualifier = String.raw`(?:(?:pending|awaiting|subject to) ` + verifyingRole +
   String.raw`(?:approval|confirmation|review|verification|validation)|` +
   String.raw`reported,?(?: but)? not (?:yet )?(?:independently )?(?:checked|confirmed|verified|validated))`;
@@ -362,8 +363,10 @@ const localStateAtStart = new RegExp("^" + localStateQualifier, "i");
 const completedLinkTiming = new RegExp("^after " + completedChecks, "i");
 const continuedLinkChecks = new RegExp(String.raw`^,\s*(?:(?:and|or|but) )?${checkSubject}\b`, "i");
 const checkNotesReference = /^(?:is|are|was|were) (?:listed|recorded|documented|described) in (?:the )?notes?\b/i;
+const pendingReview = String.raw`(?:(?:(?:the )?${reviewRole} (?:still )?|still )(?:(?:has|have) (?:yet )?to|needs? to|must) ` +
+  String.raw`(?:sign off|approve|confirm|review|verify|validate)|${verifyingRole}sign[- ]off (?:is )?(?:still )?(?:pending|required|outstanding))\b`;
 const linkClauseSeparator = new RegExp(annotationSeparator);
-const stateLinkQualifier = linkQualifier(String.raw`(?:${linkCondition}|${localStateQualifier}|${statePrerequisite.source})`, true);
+const stateLinkQualifier = linkQualifier(String.raw`(?:${linkCondition}|${localStateQualifier}|${statePrerequisite.source}|${pendingReview})`, true);
 const completedStateTiming = new RegExp(String.raw`(\b(?:open|closed|merged|draft)|${stateNumber}) after ` + completedChecks +
   String.raw`(?=[.!?;]?$)`, "i");
 const nonForgeState = new RegExp(nonFactualQualifier.source + "|" + localStateQualifier, "i");
