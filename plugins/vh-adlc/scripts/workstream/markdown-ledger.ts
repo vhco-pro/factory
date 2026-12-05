@@ -246,6 +246,11 @@ const reportedCompletions = [reportedMergeList, reportedMerge, reportedPassiveMe
 const exampleEvent = String.raw`(?:example|sample|hypothetical|simulation|simulated|rehearsal|dry[- ]run)`;
 const exampleContext = String.raw`(?:(?:an?|the|(?:today|yesterday|tomorrow|last (?:night|week|month)|this (?:morning|week|month))[’']s) )?(?:(?:local|staging|test|sandbox|QA) )?` + exampleEvent;
 const reviewRole = String.raw`(?:owner|orchestrator|maintainer|reviewer)`;
+const questionActor = String.raw`(?:I|you|he|she|we|they|anyone|anybody|someone|somebody|(?:the )?${reviewRole})`;
+const verificationActionVerb = String.raw`(?:check|confirm|validate|verify)`;
+const verificationComplement = String.raw`(?:if|that|whether(?: +or +not)?) +`;
+const outstandingConfirmation = new RegExp(String.raw`^${questionActor} +(?:(?:has|have|had) +yet +to|` +
+  String.raw`still +needs? +to) +${verificationActionVerb} +${verificationComplement}`, "i");
 const verifyingRole = String.raw`(?:(?:the )?${reviewRole}(?:[’']s)? )?`;
 const verificationTopic = String.raw`(?:approval|confirmation|review|verification|validation)`;
 const verificationSubject = String.raw`${verifyingRole}(?:(?:further|additional) )?(?:independent )?${verificationTopic}`;
@@ -420,21 +425,20 @@ const possiblePastQuestionVerb = String.raw`(?:${possiblePastModal}${questionNeg
 const questionVerb = String.raw`(?:(?:${factualQuestionAuxiliary}|${modalQuestionAuxiliary})${questionNegation}|(?:can|won|shan)['’]t) +`;
 const questionItem = String.raw`(?:${completionIdentifier}|${assertionLink}|issue #[1-9]\d*)` + reportAnnotation;
 const questionItems = questionItem + String.raw`(?:(?:, (?:and|or) |, | (?:and|or) )${questionItem})*`;
+const questionStateSubjects = String.raw`(?:${questionItems}|it)`;
 const questionItemEnd = String.raw`(?=$|\?|\s)`;
-const namedQuestionSubject = String.raw`(?:${questionItems}|(?:the )?${reviewRole})`;
-const questionActor = String.raw`(?:I|you|he|she|we|they|anyone|anybody|someone|somebody|(?:the )?${reviewRole})`;
+const namedQuestionSubject = String.raw`(?:${questionStateSubjects}|(?:the )?${reviewRole})`;
 const questionPredicateWithItem = String.raw`(?:not +)?(?!not\b)[a-z0-9][^!?;(),]*? +${questionItems}${questionItemEnd}`;
 const invertedQuestion = String.raw`(?:(?:when|why|how|where) )?${questionVerb}` +
   String.raw`(?:${namedQuestionSubject} +\S|${questionActor} +${questionPredicateWithItem})`;
 const ellipticalItemQuestion = String.raw`(?:what|how) about ${questionItems}${questionItemEnd}`;
 const subjectItemQuestion = String.raw`(?:who|what) ${questionPredicateWithItem}`;
-const verificationComplement = String.raw`(?:if|that|whether(?: +or +not)?) +`;
 const verificationRequest = new RegExp(String.raw`^${questionVerb}${questionActor} +` +
-  String.raw`(?:(?:please|independently) +)*(?:(?:check|confirm|validate|verify|sure|certain) +(?:${verificationComplement})?|` +
+  String.raw`(?:(?:please|independently) +)*(?:(?:${verificationActionVerb}|sure|certain) +(?:${verificationComplement})?|` +
   String.raw`(?:know|tell) +${verificationComplement})`, "i");
 const questionModifiers = String.raw`(?:(?:actually|all|already|been|both|currently|even|ever|never|not|now|really|still|yet) +)*`;
 const questionTimeSuffix = String.raw`(?: +(?:already|(?:right )?now|still|yet|(?:on )?that (?:same )?day|on the same day))?`;
-const questionDateSuffix = / +on +(\d{4}-\d{2}-\d{2})$/i;
+const questionDateSuffix = / +(?:on|as +of) +(\d{4}-\d{2}-\d{2})$/i;
 const questionEnd = String.raw`(?=$|\?)`;
 const questionConjunction = String.raw`(?:,\s*| +)(?:and|or) +`;
 const currentStatusNames = String.raw`(?:open|closed|draft)`;
@@ -455,10 +459,10 @@ const questionStateLead = String.raw`${questionModifiers}(?:(?:${questionStateVe
   String.raw`${possiblePastQuestionVerb}${modalStateTail})?`;
 const possibleStatus = String.raw`${questionStateLead}${statusNames}${questionTimeSuffix}`;
 const statusQuestionPredicate = String.raw`(?<states>[^?]+)${questionEnd}`;
-const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
+const addressedStatusQuestion = new RegExp(String.raw`^(?<items>${questionStateSubjects}) +${statusQuestionPredicate}`, "i");
 const invertedStatusQuestion = new RegExp(String.raw`^(?<auxiliary>${factualQuestionAuxiliary}${questionNegation}) +` +
-  String.raw`(?<items>${questionItems}) +${statusQuestionPredicate}`, "i");
-const modalStatusQuestion = new RegExp(String.raw`^${possiblePastQuestionVerb}(?<items>${questionItems}) +` +
+  String.raw`(?<items>${questionStateSubjects}) +${statusQuestionPredicate}`, "i");
+const modalStatusQuestion = new RegExp(String.raw`^${possiblePastQuestionVerb}(?<items>${questionStateSubjects}) +` +
   String.raw`(?=${modalStateTail})${statusQuestionPredicate}`, "i");
 const questionCompletionLead = String.raw`${questionModifiers}(?:(?:${perfectQuestionAuxiliary}${questionNegation} +${questionModifiers})|` +
   String.raw`${possiblePastQuestionVerb}${modalPerfectTail})?`;
@@ -480,7 +484,7 @@ const reportQuestion = String.raw`(?:${invertedQuestion}|${invertedVerificationQ
   String.raw`${ellipticalItemQuestion}|${subjectItemQuestion})`;
 const reportQuestionAlternatives = new RegExp(reportLiteral +
   String.raw`|(?<boundary>${questionConjunction}(?=${reportQuestion}))`, "gi");
-const addressedQuestionOpening = String.raw`(?:${questionItems} +${possibleStatus}\b|` +
+const addressedQuestionOpening = String.raw`(?:${questionStateSubjects} +${possibleStatus}\b|` +
   String.raw`${questionActor} +${possibleCompletion}\b)`;
 const addressedQuestionAlternatives = new RegExp(reportLiteral +
   String.raw`|(?<boundary>${questionConjunction}(?=${addressedQuestionOpening}))`, "gi");
@@ -737,7 +741,8 @@ function sharedQuestionDay(choices: { day?: string }[]) {
 function statusPropositions(text: string, pattern: RegExp): QuestionProposition[] | undefined {
   const proposition = pattern.exec(text)?.groups;
   if (!proposition) return;
-  const options = splitAssertions(proposition.states, questionChoiceSeparator).map(({ text: option }) => {
+  const choices = conjoinedClauses(proposition.states, questionChoiceSeparator, questionItemsOnly, (part) => part.trim());
+  const options = choices.map(({ text: option }) => {
     const alternative = addressedStatusQuestion.exec(option.trim())?.groups;
     const choice = datedQuestion((alternative?.states ?? option).trim());
     const match = statusQuestionChoice.exec(choice.text) ?? (proposition.auxiliary
@@ -787,6 +792,11 @@ function completionPropositions(text: string) {
   });
 }
 
+function addressedQuestionPropositions(content: string): QuestionProposition[] {
+  return splitAssertions(content, addressedQuestionAlternatives).flatMap(({ text }) =>
+    statusPropositions(text, addressedStatusQuestion) ?? completionPropositions(text));
+}
+
 function questionedPropositions(question: string): QuestionProposition[] {
   const request = verificationRequest.exec(question);
   if (!request) {
@@ -795,25 +805,35 @@ function questionedPropositions(question: string): QuestionProposition[] {
     const completion = directCompletionQuestion.exec(question);
     return completion ? completionPropositions(question.slice(completion[0].length)) : [];
   }
-  const content = question.slice(request[0].length);
-  return splitAssertions(content, addressedQuestionAlternatives).flatMap(({ text }) =>
-    statusPropositions(text, addressedStatusQuestion) ?? completionPropositions(text));
+  return addressedQuestionPropositions(question.slice(request[0].length));
 }
 
-function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks) {
-  const [{ text }, ...questions] = splitAssertions(markdown, reportQuestionJoin);
-  if (!questions.length || reportQuestionOpening.test(completionText(text, links))) return;
+function correctionQuestionSubject(assertion: string, repository: string, links: AssertionLinks) {
+  if (!exactReportCorrection(completionText(assertion, links))) return;
+  const subjects = assertionTargets(projectedReportVerification(completionSubjects(assertion), repository, links));
+  return subjects.length === 1 ? subjects[0] : undefined;
+}
+
+function questionTargets(propositions: QuestionProposition[], repository: string, links: AssertionLinks, referent?: AssertionTarget) {
   // Each alternative qualifies a matching item, predicate and explicit date.
-  const propositions = questions.flatMap((part) => splitAssertions(part.text, reportQuestionAlternatives))
-    .flatMap((alternative) => questionedPropositions(alternative.text));
-  const uncertain = propositions.flatMap(({ items, predicates }) => {
-    const targets = assertionTargets(projectedReportVerification(items, repository, links));
+  return propositions.flatMap(({ items, predicates }) => {
+    const targets = /^it$/i.test(items) && referent ? [referent]
+      : assertionTargets(projectedReportVerification(items, repository, links));
     return predicates.flatMap(({ verb: choice, day }) => {
       const verb = choice.toLowerCase();
       const predicate = verb === "merge" ? "merged" : verb === "deliver" ? "delivered" : verb;
       return targets.map((target) => ({ ...target, predicate, day }));
     });
   });
+}
+
+function scopeTerminalQuestion(markdown: string, repository: string, links: AssertionLinks) {
+  const [{ text }, ...questions] = splitAssertions(markdown, reportQuestionJoin);
+  if (!questions.length || reportQuestionOpening.test(completionText(text, links))) return;
+  const propositions = questions.flatMap((part) => splitAssertions(part.text, reportQuestionAlternatives))
+    .flatMap((alternative) => questionedPropositions(alternative.text));
+  const referent = correctionQuestionSubject(text, repository, links);
+  const uncertain = questionTargets(propositions, repository, links, referent);
   return { text, uncertain };
 }
 
@@ -1003,8 +1023,14 @@ function independentCheckSuffix(suffix: string, links: AssertionLinks) {
 }
 
 function reportStatementUncertainty(statement: string, repository: string, links: AssertionLinks): AssertionTarget[] {
-  return splitAssertions(statement, reportVerificationJoin).flatMap(({ text }) => {
+  const clauses = splitAssertions(statement, reportVerificationJoin);
+  return clauses.flatMap(({ text }, index) => {
     const clause = plain(text, Infinity);
+    const requested = outstandingConfirmation.exec(clause);
+    if (requested) {
+      const referent = index > 0 ? correctionQuestionSubject(clauses[index - 1].text, repository, links) : undefined;
+      return questionTargets(addressedQuestionPropositions(clause.slice(requested[0].length)), repository, links, referent);
+    }
     const verification = reportPendingCheck.exec(clause);
     if (!verification?.groups || !independentCheckSuffix(clause.slice(verification[0].length).trim(), links)) return [];
     return assertionTargets(projectedReportVerification(verification.groups.items, repository, links));

@@ -2363,6 +2363,8 @@ test.each([
   ["one verb shared by the dated alternatives", "did the owner merge PR #44 on 2026-11-24 or PR #46 and PR #48 on 2026-11-25?", [44]],
   ["the verb repeated in the second alternative", "did the owner merge PR #44 on 2026-11-24 or merge PR #46 and PR #48 on 2026-11-25?", [44]],
   ["all subjects joined by and on the recorded day", "did the owner merge PR #44 and PR #46 and PR #48 on 2026-11-25?", []],
+  ["the passive auxiliary omitted in the second alternative", "was PR #44 merged on 2026-11-24 or PR #46 and PR #48 merged on 2026-11-25?", [44]],
+  ["the passive auxiliary repeated in the second alternative", "was PR #44 merged on 2026-11-24 or were PR #46 and PR #48 merged on 2026-11-25?", [44]],
 ] satisfies [string, string, number[]][])("Markdown Reports scope dated subject groups with %s", (_name, question, retained) => {
   const asserted = [44, 46, 48].map((number) => groupedVerificationLink(number, "recorded")).join(" and ");
   const body = markdownWithPendingReports(
@@ -2425,17 +2427,30 @@ test.each([
 });
 
 test.each([
-  ["the corrected PR", 44, true],
-  ["an unrelated PR", 46, false],
-] satisfies [string, number, boolean][])("Markdown Reports scope an open-state correction questioned about %s", (_name, questionedNumber, retainsRecorded) => {
+  ["the corrected PR", "PR #44 remains open", "is PR #44 open?", [44, 46]],
+  ["an unrelated PR", "PR #44 remains open", "is PR #46 open?", [46]],
+  ["a unique pronoun antecedent", "PR #44 remains open", "is it still open?", [44, 46]],
+  ["an ambiguous pronoun antecedent", "PR #44 and PR #46 remain open", "is it still open?", []],
+  ["the correction's assertion day with as of", "PR #44 remains open", "is PR #44 open as of 2026-11-28?", [44, 46]],
+  ["a different assertion day with as of", "PR #44 remains open", "is PR #44 open as of 2026-11-27?", [46]],
+  ["outstanding confirmation of its assertion", "PR #44 remains open", "we have yet to confirm whether PR #44 is open.", [44, 46]],
+  ["outstanding confirmation of another PR", "PR #44 remains open", "we have yet to confirm whether PR #46 is open.", [46]],
+  ["a pending verification of its assertion", "PR #44 remains open", "verification of PR #44 is pending.", [44, 46]],
+] satisfies [string, string, string, number[]][])("Markdown Reports scope an open-state correction with %s", (_name, correction, followUp, retained) => {
   const body = markdownWithPendingReports(
     `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
     `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "recorded")}.`,
-    `- 2026-11-28: Correction: PR #44 remains open, but is PR #${questionedNumber} open?`,
+    `- 2026-11-26: The owner merged ${groupedVerificationLink(46, "recorded")}.`,
+    `- 2026-11-28: Correction: ${correction}, but ${followUp}`,
   ).replace("working | wait", "working | inspect PR #44 and PR #48");
   const independent = ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"];
-  const recorded = ["pr-44", groupedVerificationSource(44, "recorded"), "2026-11-25T00:00:00.000Z"];
-  const expectedDeliveries = retainsRecorded ? [recorded, independent] : [independent];
+  const expectedDeliveries = [
+    ...[46, 44].filter((number) => retained.includes(number)).map((number) => [
+      `pr-${number}`, groupedVerificationSource(number, "recorded"),
+      number === 44 ? "2026-11-25T00:00:00.000Z" : "2026-11-26T00:00:00.000Z",
+    ]),
+    independent,
+  ];
   const observation = { kind: "pull-request", number: 44, state: "closed" } as const;
   const checked = prepareObservedMarkdownReport({
     repository: descriptiveCompletionRepo, markdown: body, references: [observation],
@@ -2463,13 +2478,15 @@ test.each([
   ["alternative subjects with only other PRs", "open", "is PR #45 or PR #47 open?", "open"],
   ["verification on the report's observation day", "open", "can we confirm that PR #44 is open on 2026-11-28?", "unknown"],
   ["verification on a different day than the report", "open", "can we confirm that PR #44 is open on 2026-11-27?", "open"],
+  ["verification as of the report's observation day", "open", "is PR #44 open as of 2026-11-28?", "unknown"],
+  ["verification as of a different day", "open", "is PR #44 open as of 2026-11-27?", "open"],
 ] satisfies [string, "open" | "closed", string, "open" | "unknown"][])("Markdown State scopes %s", (_name, asserted, question, expected) => {
   const activity = `PR #46 is closed. PR #44 is ${asserted}, but ${question}`;
   const body = markdownWithPendingReports(
     `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
   ).replace("working | wait", `${activity} | wait`);
   const options = { ...reportOptions, observedAt: "2026-11-28T09:30:00.000Z" };
-  const observed = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const observed = { kind: "pull-request", number: 44, state: "draft" } as const;
   const checked = prepareObservedMarkdownReport({
     repository: descriptiveCompletionRepo, markdown: body, references: [observed],
   }, options);
