@@ -368,6 +368,9 @@ const identifiedItem = String.raw`(?:${itemIdentifier}|\[foreign GitHub item\])`
 const noteSubjects = new RegExp(String.raw`^(?:${linkTargetPreposition} )?${linkItemQuantity}(${identifiedItem}(?:${linkListSeparator}${identifiedItem})*)`, "i");
 const reportPunctuation = new RegExp(reportLiteral + "|" +
   String.raw`(?<boundary>[.!?;](?=\s|$)|,\s+(?:but|while)\s+)`, "gi");
+const reportVerificationAddress = String.raw`${verificationSubject} (?:of|${linkTargetConnector})`;
+const reportVerificationJoin = new RegExp(reportLiteral + String.raw`|(?<boundary>,? +and )(?=${reportVerificationAddress} )`, "gi");
+const addressedReportVerification = new RegExp(String.raw`^${reportVerificationAddress} (?<items>${addressedLinkItemList})${verificationListTail}\.?$`, "i");
 const completionSubject = String.raw`(?:${completionIdentifier}|${linkedPullSubject})` + reportAnnotation;
 const completionSubjectList = completionSubject + String.raw`(?:(?:, and |, | and )` + completionSubject + String.raw`)*`;
 const questionVerb = String.raw`(?:is|are|was|were|did|does|has|have|will|should|can) +`;
@@ -746,6 +749,19 @@ function linkLabelScope(label: string, target: AssertionTarget, qualifier: LinkQ
   return { subject: target, ...(uncertain ? { uncertain: target } : {}) };
 }
 
+function mergeBeforeIndependentVerification(markdown: string, links: AssertionLinks) {
+  const clauses = splitAssertions(markdown, reportVerificationJoin);
+  if (clauses.length !== 2) return markdown;
+  const [merge, verification] = clauses;
+  const completed = completionText(merge.text, links);
+  if (![reportedMergeList, reportedPassiveMergeList, reportedMerge].some((pattern) => pattern.exec(completed)?.[0] === completed)) return markdown;
+  const pendingItems = addressedReportVerification.exec(completionText(verification.text, links))?.groups?.items;
+  if (!pendingItems) return markdown;
+  const pending = assertionTargets(pendingItems);
+  // The pending verification only leaves the earlier merge intact when it names different work.
+  return assertionTargets(completed).some(({ number }) => includesTarget(pending, number, "pull-request")) ? markdown : merge.text;
+}
+
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };
 type PullCorrection = PullCompletion & { correctedDay?: string };
 
@@ -814,7 +830,8 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
         return { part, inheritedUncertainty: [] };
       });
     });
-    for (const [sequence, { part, inheritedUncertainty }] of completions.entries()) {
+    for (const [sequence, { part: raw, inheritedUncertainty }] of completions.entries()) {
+      const part = mergeBeforeIndependentVerification(raw, links);
       const scoped = scopeUncertaintyNotes(part, repository, previous, links);
       const uncertain = [...scoped.uncertain, ...inheritedUncertainty];
       const clause = completionText(scoped.text, links);

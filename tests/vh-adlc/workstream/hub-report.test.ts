@@ -2174,6 +2174,40 @@ test.each([
   expect(observed.references).toEqual(report.references);
 });
 
+const verificationMergeSource = "https://github.com/example/work/pull/44#proof_(44):exact";
+const verificationSiblingSource = "https://github.com/example/work/pull/46#proof_(46):exact";
+const mergeLinkUnderVerification = `[PR #44](${verificationMergeSource})`;
+const verificationSiblingLink = `[PR #46](${verificationSiblingSource})`;
+
+test.each([
+  ["a separate check after a comma", `The owner merged ${mergeLinkUnderVerification}, and independent verification of PR #45 is pending.`, true],
+  ["a separate check after a semicolon", `The owner merged ${mergeLinkUnderVerification}; independent verification of PR #45 is pending.`, true],
+  ["an independent check without a comma", `The owner merged ${mergeLinkUnderVerification} and independent verification for PR #45 is pending.`, true],
+  ["a separate check with its own evidence", `The owner merged ${mergeLinkUnderVerification}, and independent verification of [PR #45](https://github.com/example/work/pull/45#different) is pending.`, true],
+  ["a separate check after a grouped merge", `The owner merged ${mergeLinkUnderVerification} and ${verificationSiblingLink}, and independent verification of PR #45 is pending.`, true],
+  ["a pending check names the merged PR", `The owner merged ${mergeLinkUnderVerification}, and independent verification of PR #44 is pending.`, false],
+  ["a shared check has no independent target", `The owner merged ${mergeLinkUnderVerification}, and independent verification is pending.`, false],
+  ["the merge itself is conditional", `The owner merged ${mergeLinkUnderVerification} if approved, and independent verification of PR #45 is pending.`, false],
+  ["the check is a prerequisite of the merge", `The owner merged ${mergeLinkUnderVerification} only after independent verification of PR #45 is complete.`, false],
+])("Markdown dated merge keeps pending verification scoped for %s", (_name, text, merged) => {
+  const body = markdown.replace(/## Reports[\s\S]*?## Owner decisions/, ["## Reports",
+    `- 2026-11-27: The owner merged ${verificationSiblingLink}.`,
+    `- 2026-11-29: ${text}`, "", "## Owner decisions",
+  ].join("\n"));
+  const checkedReference = { kind: "pull-request", number: 44, state: "closed" };
+  const { plain, observed, checked } = prepareLinkedAssertion(body, [checkedReference]);
+  for (const result of [plain, observed, checked]) {
+    expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-44")?.source)
+      .toBe(merged ? verificationMergeSource : undefined);
+    expect(result.deliveries.find(({ id }: { id: string }) => id === "pr-46")?.source).toBe(verificationSiblingSource);
+  }
+  for (const result of [plain, observed]) {
+    expect(result.references.find(({ number }: { number: number }) => number === 44)?.state).toBe(merged ? "merged" : undefined);
+    expect(result.references.some(({ number, state }: { number: number; state: string }) => number === 45 && state !== "unknown")).toBe(false);
+  }
+  expect(checked.references).toContainEqual(checkedReference);
+});
+
 test("provisional Markdown completions keep reported text and leave independent facts intact", () => {
   const repository = "https://github.com/example/work";
   const args = ["--workspace", "local", "--workstream", "mac",
