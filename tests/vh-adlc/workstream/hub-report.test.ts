@@ -1888,10 +1888,10 @@ const filedPendingCheck = filedReportNotes + ", and independent verification of 
 const pendingSource = "[Source](https://github.com/example/work/pull/44#verification)";
 const reportOptions = { ...context, ledgerUrl, observedAt };
 
-function preparedInBothMarkdownModes(body: string) {
+function preparedInBothMarkdownModes(body: string, options = reportOptions) {
   return [
-    prepareMarkdownReport(body, reportOptions),
-    prepareObservedMarkdownReport({ repository: descriptiveCompletionRepo, markdown: body, references: [] }, reportOptions),
+    prepareMarkdownReport(body, options),
+    prepareObservedMarkdownReport({ repository: descriptiveCompletionRepo, markdown: body, references: [] }, options),
   ];
 }
 
@@ -2338,6 +2338,28 @@ test.each([
 });
 
 test.each([
+  ["the active question on the recorded day", "did the owner merge PR #44 and PR #46 on 2026-11-25?", false],
+  ["the active question on a different day", "did the owner merge PR #44 and PR #46 on 2026-11-24?", true],
+  ["the passive question on the recorded day", "were PR #44 and PR #46 merged on 2026-11-25?", false],
+  ["the passive question on a different day", "were PR #44 and PR #46 merged on 2026-11-24?", true],
+] satisfies [string, string, boolean][])("Markdown Reports scope a date shared by both subjects of %s", (_name, question, retainsRecorded) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "recorded")} and ${groupedVerificationLink(46, "recorded")}, but ${question}`,
+  ).replace("working | wait", "working | inspect PR #44 and PR #46 and PR #48");
+  const expectedNumbers = retainsRecorded ? [44, 46, 48] : [48];
+  for (const result of preparedInBothMarkdownModes(body)) {
+    expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])).toEqual(
+      expectedNumbers.map((number) => [`pr-${number}`, groupedVerificationSource(number, number === 48 ? "confirmed" : "recorded"),
+        number === 48 ? "2026-11-24T00:00:00.000Z" : "2026-11-25T00:00:00.000Z"]),
+    );
+    for (const number of [44, 46, 48]) {
+      expect(result.references).toContainEqual({ kind: "pull-request", number, state: expectedNumbers.includes(number) ? "merged" : "unknown" });
+    }
+  }
+});
+
+test.each([
   ["the corrected date", "2026-11-25", true],
   ["the correction's note date", "2026-11-28", false],
   ["an unrelated date", "2026-11-24", false],
@@ -2361,6 +2383,28 @@ test.each([
 });
 
 test.each([
+  ["the unique candidate's date", "2026-11-25", false, "recorded"],
+  ["the correction's note date", "2026-11-28", false, null],
+  ["a date shared by an independent delivery", "2026-11-24", false, null],
+  ["a date of one of two possible candidates", "2026-11-25", true, "latest"],
+] satisfies [string, string, boolean, string | null][])("Markdown Reports scope an undated correction question naming %s", (_name, questionDate, ambiguous, retained) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
+    `- 2026-11-25: The owner merged ${groupedVerificationLink(44, "recorded")}.`,
+    ...(ambiguous ? [`- 2026-11-26: The owner merged ${groupedVerificationLink(44, "latest")}.`] : []),
+    `- 2026-11-28: Correction: PR #44 was never merged, but was PR #44 merged on ${questionDate}?`,
+  );
+  const expected = [
+    ...(retained ? [["pr-44", groupedVerificationSource(44, retained),
+      retained === "latest" ? "2026-11-26T00:00:00.000Z" : "2026-11-25T00:00:00.000Z"]] : []),
+    ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"],
+  ];
+  for (const result of preparedInBothMarkdownModes(body)) {
+    expect(result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])).toEqual(expected);
+  }
+});
+
+test.each([
   ["direct assurance about the asserted PR", "open", "are we sure PR #44 is open?", "unknown"],
   ["direct assurance about a different PR", "open", "are we sure PR #45 is open?", "open"],
   ["embedded modal about the asserted PR", "open", "do we know whether PR #44 might still be open?", "unknown"],
@@ -2375,17 +2419,20 @@ test.each([
   ["verification of a different PR's continuing State", "open", "do we know if PR #45 has remained open?", "open"],
   ["alternative subjects with the asserted PR", "open", "is PR #44 or PR #45 open?", "unknown"],
   ["alternative subjects with only other PRs", "open", "is PR #45 or PR #47 open?", "open"],
+  ["verification on the report's observation day", "open", "can we confirm that PR #44 is open on 2026-11-28?", "unknown"],
+  ["verification on a different day than the report", "open", "can we confirm that PR #44 is open on 2026-11-27?", "open"],
 ] satisfies [string, "open" | "closed", string, "open" | "unknown"][])("Markdown State scopes %s", (_name, asserted, question, expected) => {
   const activity = `PR #46 is closed. PR #44 is ${asserted}, but ${question}`;
   const body = markdownWithPendingReports(
     `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
   ).replace("working | wait", `${activity} | wait`);
-  const observed = { kind: "pull-request", number: 44, state: "merged" } as const;
+  const options = { ...reportOptions, observedAt: "2026-11-28T09:30:00.000Z" };
+  const observed = { kind: "pull-request", number: 44, state: "closed" } as const;
   const checked = prepareObservedMarkdownReport({
     repository: descriptiveCompletionRepo, markdown: body, references: [observed],
-  }, reportOptions);
+  }, options);
   expect(checked.references).toContainEqual(observed);
-  for (const result of preparedInBothMarkdownModes(body)) {
+  for (const result of preparedInBothMarkdownModes(body, options)) {
     expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: expected });
     expect(result.references).toContainEqual({ kind: "pull-request", number: 46, state: "closed" });
     expect(result.references).toContainEqual({ kind: "pull-request", number: 48, state: "merged" });

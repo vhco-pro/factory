@@ -763,8 +763,12 @@ function completionPropositions(text: string) {
     const onlyItems = questionItemsOnly.exec(option)?.groups;
     const previous = propositions.at(-1);
     if (onlyItems && previous) {
-      propositions.push({ items: onlyItems.items, predicates: previous.predicates.map((predicate) =>
-        ({ ...predicate, day: day ?? predicate.day })) });
+      if (day && previous.predicates.some((predicate) => predicate.day !== undefined)) {
+        propositions.push({ items: onlyItems.items, predicates: previous.predicates.map((predicate) => ({ ...predicate, day })) });
+      } else {
+        previous.items += ` and ${onlyItems.items}`;
+        if (day) previous.predicates = previous.predicates.map((predicate) => ({ ...predicate, day }));
+      }
       continue;
     }
     const addressed = questionActionWithItems.exec(option)?.groups;
@@ -1016,7 +1020,7 @@ function scopeReportVerification(markdown: string, repository: string, links: As
 }
 
 type PullCompletion = { number: string; event: string; source?: string; sequence: number };
-type PullCorrection = PullCompletion & { correctedDay?: string };
+type PullCorrection = PullCompletion & { correctedDay?: string; uncertainty: AssertionTarget[] };
 
 function recordedPullRequests(markdown: string, repository?: string, reportDay?: string): { claims: PullCompletion[]; retractions: PullCorrection[] } {
   if (repository) {
@@ -1149,7 +1153,8 @@ function recordedPullRequests(markdown: string, repository?: string, reportDay?:
         const targets = subjects ? [...subjects.matchAll(/#(\d+)/g)].map((match) => match[1]) : references;
         if (!targets.length && followUp) targets.push(...previous);
         const correctedDay = datedCorrection.exec(clause)?.[1];
-        const confirmed = targets.filter((number) => !includesTarget(uncertain, number, "pull-request", event, correctedDay ?? reportDay));
+        const assertionDay = retraction ? undefined : reportDay;
+        const confirmed = targets.filter((number) => !includesTarget(uncertain, number, "pull-request", event, assertionDay));
         if (!confirmed.length) continue;
         const localTargets: string[] = [];
         for (const number of confirmed) {
@@ -1159,7 +1164,7 @@ function recordedPullRequests(markdown: string, repository?: string, reportDay?:
           // date selector also allows a link to identify the original event exactly.
           const selectedSource = correctedDay === undefined ? undefined : source;
           localTargets.push(number);
-          if (retraction) retractions.push({ number, event, source: selectedSource, sequence, correctedDay });
+          if (retraction) retractions.push({ number, event, source: selectedSource, sequence, correctedDay, uncertainty: uncertain });
           else {
             const matches = [...events].filter(([, claim]) => claim.number === number && claim.event === event &&
               (selectedSource === undefined || claim.source === selectedSource));
@@ -1294,7 +1299,11 @@ function correctedCompletions(events: Iterable<RecordedCompletion>, corrections:
       (correction.correctedDay === undefined || event.outcome.recordedAt.slice(0, 10) === correction.correctedDay) &&
       (correction.source === undefined || event.outcome.source === correction.source) &&
       event.positions.every((position) => earlierCompletion(position, correction.position)));
-    if (candidates.length === 1) tied.add(candidates[0]);
+    // Resolve the original event before testing whether its date is questioned.
+    if (candidates.length !== 1) continue;
+    const [candidate] = candidates;
+    const eventDay = candidate.outcome.recordedAt.slice(0, 10);
+    if (!includesTarget(correction.uncertainty, correction.number, "pull-request", correction.event, eventDay)) tied.add(candidate);
   }
   for (const event of tied) confirmed.add(event);
   return confirmed;
@@ -1361,7 +1370,7 @@ function workstreamSections(body: string) {
   return { entries, subSessions, decisions };
 }
 
-function observedReferences(repository: string, lines: string[], activities: string[], merged: Set<string>) {
+function observedReferences(repository: string, lines: string[], activities: string[], merged: Set<string>, observedDay: string) {
   const references = new Map<number, ForgeReference>();
   const linkedKinds = new Map<number, Set<ForgeReference["kind"]>>();
   const kinds = new Map<number, Set<ForgeReference["kind"]>>();
@@ -1436,7 +1445,7 @@ function observedReferences(repository: string, lines: string[], activities: str
     if (!stated) {
       const id = draftId?.[1];
       const number = Number(id);
-      if (id && Number.isSafeInteger(number) && !includesTarget(unconfirmed, id, "pull-request", "draft")) {
+      if (id && Number.isSafeInteger(number) && !includesTarget(unconfirmed, id, "pull-request", "draft", observedDay)) {
         recordState({ number, kind: "pull-request", state: "draft" });
       }
       continue;
@@ -1449,7 +1458,7 @@ function observedReferences(repository: string, lines: string[], activities: str
       const number = Number(id);
       if (!Number.isSafeInteger(number)) continue;
       const kind = namedKind ?? references.get(number)?.kind ?? groupKind;
-      if (includesTarget(unconfirmed, id, kind, state)) continue;
+      if (includesTarget(unconfirmed, id, kind, state, observedDay)) continue;
       if (kind === "issue" && (state === "open" || state === "closed")) recordState({ number, kind, state });
       if (kind === "pull-request" && (state === "open" || state === "closed" || state === "merged" || state === "draft")) {
         recordState({ number, kind, state });
@@ -1493,7 +1502,8 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
   }));
   const cutoff = new Date(observedAt).toISOString();
   const { history, merged } = recorded(entries, cutoff, ledgerUrl, true);
-  const references = observedReferences(repository, subSessions, items.map(({ rawActivity }) => rawActivity), merged);
+  const references = observedReferences(repository, subSessions, items.map(({ rawActivity }) => rawActivity),
+    merged, cutoff.slice(0, 10));
   for (const reference of observations ?? []) references.set(reference.number, reference);
   const sessions = items.map(({ session, issues }) => {
     const reference = references.get(Number([...issues][0]));
