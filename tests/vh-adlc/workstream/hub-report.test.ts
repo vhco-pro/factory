@@ -2723,13 +2723,16 @@ test.each([
   ["the independent question by itself", " (was PR #45 delivered?)", false],
   ["the explicit unverified assertion before an independent question", " (this claim remains unverified. Was PR #45 delivered?)", true],
   ["the explicit unverified assertion by itself", " (this claim remains unverified)", true],
+  ["the claim or state is still unverified", " (this claim is still unverified)", true],
+  ["a named independent item is still unverified", " (PR #45 is still unverified)", false],
+  ["the claim or state is still confirmed", " (this claim is still confirmed)", false],
 ] satisfies [string, string, boolean][])("Markdown preserves fallback and history with %s", (_name, note, provisional) => {
   const body = markdownWithPendingReports(
     `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
     `- 2026-11-25: ${groupedVerificationLink(44, "original")} was merged.`,
     `- 2026-11-26: ${groupedVerificationLink(46, "new")} was merged${note}.`,
     `- 2026-11-28: Correction: PR #44 was never merged${note}.`,
-  ).replace("working | wait", `PR #49 is closed. PR #47 is open${note}. | wait`);
+  ).replace("working | wait", `PR #49 is closed. PR #47 is open${note.replace("this claim", "this status")}. | wait`);
   const observation = { kind: "pull-request", number: 47, state: "closed" } as const;
   const checked = prepareObservedMarkdownReport({
     repository: descriptiveCompletionRepo, markdown: body, references: [observation],
@@ -2819,6 +2822,32 @@ test.each([
     completion: [expectedCompletion, expectedCompletion],
     correction: [expectedCorrection, expectedCorrection, expectedCorrection],
   });
+});
+
+test.each([
+  ["an unmatched local link by itself", "[Merge evidence](https://github.com/example/work/pull/46#exact-proof)", true],
+  ["an unmatched local link after the question", "Was PR #45 delivered? [Merge evidence](https://github.com/example/work/pull/46#exact-proof)", true],
+  ["a foreign same-number link by itself", "[Source](https://github.com/example/other/pull/46#original)", true],
+  ["a foreign same-number link after the question", "Was PR #45 delivered? [Source](https://github.com/example/other/pull/46#original)", true],
+  ["a matching local link after the question", "Was PR #45 delivered? [Merge evidence](https://github.com/example/work/pull/46#original)", false],
+] satisfies [string, string, boolean][])("Markdown preserves correction selector identity for %s", (_name, note, retainsRecorded) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: ${groupedVerificationLink(48, "confirmed")} was delivered.`,
+    "- 2026-11-25: [PR #46](https://github.com/example/work/pull/46#original) was merged.",
+    `- 2026-11-28: Correction to 2026-11-25: PR #46 was never merged (${note}).`,
+  );
+  const observation = { kind: "pull-request", number: 46, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  const expectedDeliveries = [
+    ...(retainsRecorded ? [["pr-46", "https://github.com/example/work/pull/46#original", "2026-11-25T00:00:00.000Z"]] : []),
+    ["pr-48", groupedVerificationSource(48, "confirmed"), "2026-11-24T00:00:00.000Z"],
+  ];
+  expect([...preparedInBothMarkdownModes(body), checked].map((result) =>
+    result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])))
+    .toEqual([expectedDeliveries, expectedDeliveries, expectedDeliveries]);
 });
 
 test.each([

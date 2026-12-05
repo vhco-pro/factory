@@ -270,7 +270,7 @@ const clockTime = String.raw`(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: UTC)?`;
 const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check|review|verification)|` +
   String.raw`this (?:morning|afternoon|evening)|today|yesterday|\d{4}-\d{2}-\d{2}|${clockTime})|` +
   String.raw` (?:from|per) ${verifyingRole}(?:the )?(?:notes?|reports?|ledger))?`;
-const referentialUncertainty = String.raw`(?:this|that|the) ${reportNoun} (?:is|was|remains?) ${uncertainty}`;
+const referentialUncertainty = String.raw`(?:this|that|the) ${reportNoun} (?:is|was|remains?) (?:(?:still|currently|now) )?${uncertainty}`;
 const uncertaintyNote = String.raw`(?:(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?|` +
   String.raw`${referentialUncertainty})${uncertaintyContext}` +
   String.raw`(?: (?:because|due to|until|while|since) (?:[^();]|\([^()]*\))+)?`;
@@ -919,13 +919,26 @@ function scopeTerminalQuestion(markdown: string, repository: string, links: Asse
   return { text, uncertain };
 }
 
-function independentQuestionCitation(text: string, repository: string, links: AssertionLinks, questioned: AssertionTarget[]) {
+function citedPullRequest(href: string) {
+  const url = URL.parse(href);
+  const number = pullRequestNumber(url);
+  return url?.protocol === "https:" && number ? { number, path: url.pathname.split("/", 5).join("/") } : undefined;
+}
+
+function independentQuestionCitation(text: string, preceding: string, repository: string, links: AssertionLinks,
+    questions: string[], questioned: AssertionTarget[]) {
   if (!independentEvidence.test(text)) return false;
+  const enclosing = questionAntecedents(preceding, repository, links).at(-1)?.targets ?? [];
+  const questionLinks = new Set(questions.flatMap((question) => [...assertionLinksIn(question, links)])
+    .map(({ href }) => citedPullRequest(href)?.path));
   const citations = [...assertionLinksIn(text, links)];
   return citations.length > 0 && citations.every(({ label, href }) => {
+    const item = citedPullRequest(href);
+    if (!item || /^(?:check|verify|confirmation)\b/i.test(label) || questionLinks.has(item.path)) return false;
     const reference = referenceAt(repository, href);
-    return /^(?:source|evidence|proof)$/i.test(label) && reference && !questioned.some(({ number, kind }) =>
+    const questionedLocally = reference && questioned.some(({ number, kind }) =>
       number === String(reference.number) && (!kind || kind === reference.kind));
+    return !questionedLocally && enclosing.some(({ number, kind }) => number === item.number && kind !== "issue");
   });
 }
 
@@ -950,7 +963,7 @@ function scopeParentheticalQuestions(markdown: string, repository: string, links
       const clause = part.replace(/[.!;]$/, "").trim();
       if (!clause) return [];
       if (index < firstQuestion || labelledNoteEvidence.test(clause) ||
-          independentQuestionCitation(clause, repository, links, resolution.uncertain)) return [clause];
+          independentQuestionCitation(clause, preceding, repository, links, questions, resolution.uncertain)) return [clause];
       // Links in prose following a question describe the question unless declared as evidence.
       return [projectedReportVerification(clause, repository, links)];
     });
