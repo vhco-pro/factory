@@ -2098,7 +2098,7 @@ test.each([
       ...(factual ? [["pr-44", groupedVerificationSource(44, "z"), "2026-11-25"]] : []),
       ["pr-46", groupedVerificationSource(46, "separate"), "2026-11-24"],
     ];
-    const expectedState = { kind: "pull-request", number: 44, state: factual ? "open" : "unknown" };
+    const expectedState = { kind: "pull-request", number: 44, state: factual ? "open" : "unknown" } as const;
     const expectedCorrection = [["pr-44", groupedVerificationSource(44, factual ? "a" : "z"), "2026-11-25"]];
     expect({
       state: state.map((result) => result.references?.find(({ number }) => number === 44)),
