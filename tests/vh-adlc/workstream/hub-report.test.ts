@@ -2727,6 +2727,11 @@ test.each([
   ["a named independent item is still unverified", " (PR #45 is still unverified)", false],
   ["the claim or state is still confirmed", " (this claim is still confirmed)", false],
   ["the claim or state has not been verified", " (this claim has not been verified)", true],
+  ["the owner has yet to verify the claim", " (this claim has not been verified by the owner)", true],
+  ["the owner has yet to verify the claim after a separate check", " (PR #45 has been verified, but this claim has not been verified by the owner)", true],
+  ["the maintainer has yet to verify the claim as of a dated check", " (this claim has not been verified by the maintainer as of 2026-11-25)", true],
+  ["an independent verification script ran in a rehearsal", " (the verification script ran in a rehearsal)", false],
+  ["an independent verification script ran in a rehearsal but the claim is unverified", " (the verification script ran in a rehearsal, but this claim remains unverified)", true],
   ["a named independent item has not been verified", " (PR #45 has not been verified)", false],
   ["the named item of the assertion has not been verified", " ({item} has not been verified)", true],
   ["the named item of the assertion is still unverified", " ({item} is still unverified)", true],
@@ -2846,6 +2851,7 @@ test.each([
   ["a separately labelled Source link after an unrelated named check", "", "unmatched", true, "PR #45 has not been verified, Source: "],
   ["a Source link after rehearsal for a different PR", "", "unmatched", true, "PR #45 was opened in rehearsal and "],
   ["an unmatched Source link after a condition on a different PR", "", "unmatched", true, "PR #45 is open only if approved, "],
+  ["a Source link after an independent verification script ran in rehearsal", "", "unmatched", true, "the verification script ran in a rehearsal and "],
   ["a matching Source link after a condition on a different PR", "", "original", false, "PR #45 is open only if approved — "],
   ["a standalone Source link after an independent question", "", "unmatched", true, "Was PR #45 delivered? "],
   ["an evidence link before an independent question", "; was PR #45 delivered?", "unmatched", true, "Source: "],
@@ -3076,6 +3082,7 @@ test.each([
   ["the definite rehearsal of the correction with context", "PR #44 remains open (PR #45 has been verified, but the correction was just a rehearsal for the release)", "is PR #49 open?", [44, 46]],
   ["its own explicit unverified qualification", "PR #44 remains open (this correction remains unverified)", "is PR #49 open?", [44, 46]],
   ["its own unverified qualification following a verified sibling", "PR #44 remains open (PR #45 has been verified; this correction remains unverified)", "is PR #49 open?", [44, 46]],
+  ["an explicit verification agent", "PR #44 was never merged (this correction has not been verified by the owner)", "is PR #49 open?", [44, 46]],
 ] satisfies [string, string, string, number[]][])("Markdown Reports scope an open-state correction with %s", (_name, correction, followUp, retained) => {
   const body = markdownWithPendingReports(
     `- 2026-11-24: The owner merged ${groupedVerificationLink(48, "confirmed")}.`,
