@@ -2578,8 +2578,16 @@ test.each([
   ["the direct parenthetical", " (was it merged?).", undefined],
   ["the same direct terminal question", ", but was it merged?", undefined],
   ["a confirmation with its own local evidence", " (can you confirm it was merged? [Check](https://github.com/example/work/pull/44#provisional)).", undefined],
+  ["an abbreviated request with its own link", " (can you confirm? [Check](https://github.com/example/work/pull/44#provisional)).", undefined],
+  ["a demonstrative request with its own link", " (can you confirm that? [Check](https://github.com/example/work/pull/44#provisional)).", undefined],
   ["a separate predicate with its own local evidence", " (can you confirm it was delivered? [Check](https://github.com/example/work/pull/44#provisional)).",
     "https://github.com/example/work/pull/44"],
+  ["the direct parenthetical followed by prose", " (was it merged? See notes.)", undefined],
+  ["the direct parenthetical followed by a check link", " (was it merged? See [check](https://github.com/example/work/pull/44#provisional).)", undefined],
+  ["a separate predicate followed by a check link", " (was it delivered? See [check](https://github.com/example/work/pull/44#provisional).)",
+    "https://github.com/example/work/pull/44"],
+  ["the direct parenthetical followed by an independent question", " (was it merged? Was PR #45 delivered?)", undefined],
+  ["the named parenthetical after an independent question", " (was PR #45 delivered? Was PR #44 merged?)", undefined],
 ] satisfies [string, string, string | undefined][])("Markdown keeps question evidence separate from a merge for %s", (_name, ending, source) => {
   const body = markdownWithPendingReports(
     `- 2026-11-24: ${groupedVerificationLink(46, "confirmed")} was delivered.`,
@@ -2680,6 +2688,32 @@ test("Markdown retains a joined Draft state when a Reports merge still needs con
     expect(result.references).toContainEqual({ kind: "pull-request", number: 44, state: "draft" });
     expect(result.deliveries.some(({ id }) => id === "pr-44")).toBe(false);
   }
+});
+
+test.each([
+  ["a question by itself", " (was it never merged?)", true],
+  ["a question before separate prose", " (was it never merged? See notes.)", true],
+  ["a question before another question", " (was it never merged? Was PR #45 delivered?)", true],
+  ["a question about a different predicate", " (was it delivered? See notes.)", false],
+  ["no question", "", false],
+] satisfies [string, string, boolean][])("Markdown Reports scope a correction parenthetical with %s", (_name, ending, keepsMerge) => {
+  const body = markdownWithPendingReports(
+    `- 2026-11-24: ${groupedVerificationLink(46, "confirmed")} was delivered.`,
+    `- 2026-11-25: ${groupedVerificationLink(44, "original")} was merged.`,
+    `- 2026-11-28: Correction: PR #44 was never merged${ending}.`,
+  ).replace("working | wait", "working | inspect PR #44 and PR #46");
+  const observation = { kind: "pull-request", number: 44, state: "closed" } as const;
+  const checked = prepareObservedMarkdownReport({
+    repository: descriptiveCompletionRepo, markdown: body, references: [observation],
+  }, reportOptions);
+  expect(checked.references).toContainEqual(observation);
+  const expectedDeliveries = [
+    ...(keepsMerge ? [["pr-44", groupedVerificationSource(44, "original"), "2026-11-25T00:00:00.000Z"]] : []),
+    ["pr-46", groupedVerificationSource(46, "confirmed"), "2026-11-24T00:00:00.000Z"],
+  ];
+  expect([...preparedInBothMarkdownModes(body), checked].map((result) =>
+    result.deliveries.map(({ id, source, recordedAt }) => [id, source, recordedAt])))
+    .toEqual([expectedDeliveries, expectedDeliveries, expectedDeliveries]);
 });
 
 test.each([

@@ -252,6 +252,7 @@ const verificationActionVerb = String.raw`(?:check|confirm|validate|verify)`;
 const verificationComplement = String.raw`(?:if|that|whether(?: +or +not)?) +`;
 const confirmationNote = String.raw`\(\s*(?:can|could|would) ${questionActor} +(?:please +)?${verificationActionVerb}` +
   String.raw`(?: +(?:it|this|that))?\?\s*\)`;
+const bareConfirmationNote = new RegExp("^" + confirmationNote + "$", "i");
 const outstandingConfirmation = new RegExp(String.raw`^${questionActor} +(?:(?:has|have|had) +yet +to|` +
   String.raw`still +needs? +to) +${verificationActionVerb} +${verificationComplement}`, "i");
 const verifyingRole = String.raw`(?:(?:the )?${reviewRole}(?:[’']s)? )?`;
@@ -921,17 +922,19 @@ function scopeParentheticalQuestions(markdown: string, repository: string, links
   const text = markdown.replace(noteToken, (token, note: string | undefined, offset: number) => {
     if (!note) return token;
     const description = note.trimStart().slice(1, -1).trim();
-    const [opening, ...following] = splitAssertions(description, reportStatementBoundary, true);
-    const question = opening.text.trimEnd();
-    if (!question.endsWith("?") || following.some(({ text }) => text.trim() && !independentEvidence.test(text))) return token;
+    const questions = splitAssertions(description, reportStatementBoundary, true)
+      .map(({ text }) => text.trim()).filter((text) => text.endsWith("?"));
+    if (!questions.length) return token;
     const preceding = retained + markdown.slice(cursor, offset);
-    const resolution = resolveClaimQuestions([question], preceding, repository, links);
-    if (!resolution.recognized) return token;
+    const resolution = resolveClaimQuestions(questions, preceding, repository, links);
+    const abbreviated = questions.find((question) => bareConfirmationNote.test(`(${question})`));
+    if (!resolution.recognized && !abbreviated) return token;
     uncertain.push(...resolution.uncertain);
-    // The question and any links it cites cannot supply Source evidence.
-    retained = preceding;
+    // Keep an abbreviated confirmation provisional without using any of the note's links as Source evidence.
+    const replacement = abbreviated ? ` (${abbreviated})` : "";
+    retained = preceding + replacement;
     cursor = offset + token.length;
-    return "";
+    return replacement;
   });
   return { text, uncertain };
 }
