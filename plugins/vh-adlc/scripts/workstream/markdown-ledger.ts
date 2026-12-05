@@ -315,10 +315,14 @@ const completionQuestion = String.raw`(?:${questionVerb}${completionSubjectList}
 const completionQuestionOpening = new RegExp("^" + completionQuestion, "i");
 const reportQuestionJoin = new RegExp(reportLiteral +
   String.raw`|(?<boundary>,\s*(?:(?:and|but) )?|\s+(?:and|but) )(?=${completionQuestion})`, "gi");
-const completionAssertion = String.raw`(?:${correctionPrefix})?` + completionSubjectList +
-  String.raw` (?:(?:(?:was|were) )?(?:(?:only|just) )?(?:merged|delivered)|(?:` + deniedCompletion +
-  ")(?:merged|delivered)|" + openPredicate + String.raw`)\b` +
-  String.raw`|(?:(?:the )?(?:owner|orchestrator) (?:then (?=merged ))?)?(?:merged|delivered) ` + completionSubject;
+const passiveCompletionVerb = String.raw`(?:(?:(?:was|were) )?(?:(?:only|just) )?(?:merged|delivered)|(?:${deniedCompletion})` +
+  String.raw`(?:merged|delivered)|${openPredicate})\b`;
+const activeCompletionVerb = String.raw`(?:(?:the )?(?:owner|orchestrator) (?:then (?=merged ))?)?(?:merged|delivered)`;
+const completionAssertion = String.raw`(?:${correctionPrefix})?${completionSubjectList} ${passiveCompletionVerb}|` +
+  String.raw`${activeCompletionVerb} ${completionSubject}`;
+const completionSubjectPosition = new RegExp(String.raw`^(?:${correctionPrefix})?(?:` +
+  String.raw`${activeCompletionVerb} (?<active>${completionSubjectList})|` +
+  String.raw`(?<passive>${completionSubjectList})(?=$| ${passiveCompletionVerb}))`, "i");
 const nextCompletion = new RegExp(reportLiteral + String.raw`|(?<boundary>,\s*(?:and\s+)?|\s+and\s+)(?=` + completionAssertion + ")", "gi");
 const completedReportOpening = new RegExp(completedCheckOpening + "(?=" + completionAssertion + ")", "i");
 const correctionOpening = new RegExp("^" + correctionPrefix, "i");
@@ -409,17 +413,33 @@ function* assertionLinksIn(text: string, links: AssertionLinks) {
   }
 }
 
-function renderAssertionLinks(text: string, links: AssertionLinks, render: (label: string, href: string) => string) {
+function renderAssertionLinks(text: string, links: AssertionLinks, render: (label: string, href: string, token: string) => string) {
   return text.replace(new RegExp(assertionLink, "g"), (token) => {
     const link = links.get(token);
-    return link ? render(link.label, link.href) : token;
+    return link ? render(link.label, link.href, token) : token;
   });
 }
 
-function completionText(markdown: string, links: AssertionLinks) {
-  return plain(renderAssertionLinks(markdown, links, (label, href) => {
+function completionSubjectLinks(markdown: string) {
+  const subject = completionSubjectPosition.exec(markdown.trim().replace(completedReportOpening, ""))?.groups;
+  return new Set([...withoutNotes(subject?.active ?? subject?.passive ?? "").matchAll(new RegExp(linkedPullSubject, "g"))]
+    .map(([token]) => token));
+}
+
+function completionText(markdown: string, links: AssertionLinks, repository: string) {
+  let validatedSubjects: Set<string> | undefined;
+  return plain(renderAssertionLinks(markdown, links, (label, href, token) => {
     const number = pullRequestNumber(URL.parse(href));
-    return number && !/#\d+/.test(label) ? "PR #" + number : label;
+    if (!number) return label;
+    if (!/#\d+/.test(label)) return "PR #" + number;
+    if (pullSubjectLabel.test(label)) return label;
+    const destination = referenceAt(repository, href);
+    if (destination?.kind !== "pull-request") return label;
+    const named = assertionTargets(label);
+    if (!named.length || named.some((target) => target.number !== number || target.kind === "issue")) return label;
+    // Descriptions of the named subject are display text. A linked note elsewhere is still prose.
+    validatedSubjects ??= completionSubjectLinks(markdown);
+    return validatedSubjects.has(token) ? "PR #" + number : label;
   }), Infinity);
 }
 
@@ -452,10 +472,10 @@ function correctionUncertainty(clause: string, uncertain: AssertionTarget[], inh
   return unbound && !named.length ? undefined : [...inherited, ...uncertain, ...named];
 }
 
-function completionBeforeQuestion(markdown: string, links: AssertionLinks) {
+function completionBeforeQuestion(markdown: string, links: AssertionLinks, repository: string) {
   const [assertion, question] = splitAssertions(markdown, reportQuestionJoin);
-  if (question === undefined || completionQuestionOpening.test(completionText(assertion, links))) return undefined;
-  const subjectText = (part: string) => completionText(part, links);
+  if (question === undefined || completionQuestionOpening.test(completionText(assertion, links, repository))) return undefined;
+  const subjectText = (part: string) => completionText(part, links, repository);
   const last = subjectText(conjoinedClauses(assertion, nextCompletion, completionSubjectsOnly, subjectText).at(-1)!);
   return [reportedMergeList, reportedMerge, reportedPassiveMergeList, reportedDeliveryList, reportedDelivery, reportedPassiveDeliveryList]
     .some((pattern) => pattern.test(last)) ? assertion : undefined;
@@ -514,10 +534,10 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     const clauses: { raw: string; inheritedUncertainty: AssertionTarget[] }[] = [];
     const addClause = (raw: string, boundary?: string) => {
       const { text, uncertain } = scopeUncertaintyNotes(raw, repository, [], links);
-      const clause = completionText(text, links);
+      const clause = completionText(text, links, repository);
       const source = links.get(raw.trim());
       if (boundary === "?") {
-        const assertion = completionBeforeQuestion(raw, links);
+        const assertion = completionBeforeQuestion(raw, links, repository);
         if (assertion !== undefined) clauses.push({ raw: assertion, inheritedUncertainty: [] });
         canAttachSource = false;
       } else if (canAttachSource && source && /^(?:source|evidence)$/i.test(source.label) && /^https:\/\//i.test(source.href)) {
@@ -546,15 +566,15 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     let previous: string[] = [];
     let previousEvent: string | undefined;
     const completions = clauses.flatMap(({ raw, inheritedUncertainty }) => {
-      const clause = completionText(scopeUncertaintyNotes(raw, repository, [], links).text, links);
+      const clause = completionText(scopeUncertaintyNotes(raw, repository, [], links).text, links, repository);
       if (conditionalOpening.test(clause) || uncertaintyOpening.test(clause)) return [];
       if (/^(?:after|before)\b/i.test(clause) && !completedReportOpening.test(clause)) return [];
       if (sharedQualifier.test(clause) && (nonFactualQualifier.test(clause) || conditionalClaim.test(clause))) return [];
-      const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly, (part) => completionText(part, links));
+      const parts = conjoinedClauses(raw, nextCompletion, completionSubjectsOnly, (part) => completionText(part, links, repository));
       let continuation: AssertionTarget[] | undefined;
       return parts.map((part, index) => {
         const current = scopeUncertaintyNotes(part, repository, [], links);
-        const currentClause = completionText(current.text, links);
+        const currentClause = completionText(current.text, links, repository);
         if (correctionOpening.test(currentClause)) {
           const inherited = index === 0 ? inheritedUncertainty : [];
           continuation = correctionUncertainty(currentClause, current.uncertain, inherited);
@@ -571,7 +591,7 @@ function recordedPullRequests(markdown: string, repository?: string): { claims: 
     for (const [sequence, { part, inheritedUncertainty }] of completions.entries()) {
       const scoped = scopeUncertaintyNotes(part, repository, previous, links);
       const uncertain = [...scoped.uncertain, ...inheritedUncertainty];
-      const clause = completionText(scoped.text, links);
+      const clause = completionText(scoped.text, links, repository);
       const evidence = (number: string, targets: string[], establishingContext = false, selectorOnly = false) =>
         pullEvidence(part, links, repository, number, targets, establishingContext, scoped.excludedEvidence, selectorOnly);
       const activeMerge = reportedMergeList.exec(clause);
