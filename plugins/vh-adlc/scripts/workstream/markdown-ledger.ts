@@ -320,13 +320,15 @@ const verificationCopula = String.raw`(?:is|are|remains?)`;
 const verificationStatus = String.raw`${verificationTime}(?:pending|outstanding|awaited)\b`;
 const pendingVerificationPredicate = String.raw`(?:${verificationCopula} )?${verificationStatus}`;
 const pendingVerification = String.raw`${verificationSubject} ${pendingVerificationPredicate}`;
-const linkVerificationRequirement = String.raw`(?:awaits?|needs?|requires?)`;
+const linkVerificationNeed = String.raw`(?:needs?|requires?)`;
+const linkVerificationRequirement = String.raw`(?:awaits?|${linkVerificationNeed})`;
 const verificationRequirementAtStart = new RegExp("^" + linkVerificationRequirement + String.raw`\b`, "i");
 const verificationParticiple = String.raw`(?:checked|verified|confirmed|validated)`;
 const verificationResult = String.raw`(?:independently )?${verificationParticiple}`;
 const unfinishedVerificationHelper = String.raw`(?:not (?:yet )?|never |(?:has|have|had)n['’]t (?:yet )?)`;
+const verificationInfinitive = String.raw`to (?:be ${verificationResult}|receive ${verificationSubject})`;
 const unfinishedLinkVerification = String.raw`(?:${unfinishedVerificationHelper}(?:been ${verificationResult}|received ${verificationSubject})|` +
-  String.raw`yet to (?:be ${verificationResult}|receive ${verificationSubject})|not (?:yet )?independently ${verificationParticiple}|` +
+  String.raw`(?:yet|${linkVerificationNeed}) ${verificationInfinitive}|not (?:yet )?independently ${verificationParticiple}|` +
   String.raw`(?:missing|lacks?) independent ${verificationTopic}|${linkVerificationRequirement} ${verificationSubject})`;
 const linkedUncertaintyWords = String.raw`(?:${uncertainty}|${pendingVerification}|${unfinishedLinkVerification})`;
 const verificationAddress = String.raw`${verificationSubject} ${linkTargetConnector}`;
