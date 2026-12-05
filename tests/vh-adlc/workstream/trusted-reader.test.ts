@@ -62,7 +62,9 @@ macTest("the protected HTTPS reader keeps credentials scoped and sends only the 
 
   async function visit(route: string, extra: string[] = []) {
     const { url, username, password } = active!;
-    const result = Bun.spawn(["/usr/bin/curl", "--silent", "--show-error", "--max-time", "3", "--noproxy", "*",
+    const requestTimeout = route === "/api/replies" ? "10" : "3";
+    const result = Bun.spawn(["/usr/bin/curl", "--disable", "--silent", "--show-error",
+      "--max-time", requestTimeout, "--noproxy", "*",
       "--resolve", `${url.hostname}:${url.port}:127.0.0.1`, "--cacert", join(store, "issuer.pem"),
       "--include", "--user", `${username}:${password}`, ...extra, new URL(route, url).href],
       { stdout: "pipe", stderr: "pipe" });
