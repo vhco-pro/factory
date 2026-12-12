@@ -182,15 +182,19 @@ belongs in a follow-up only if the host supports exact session binding and it
 saves the owner a step. [Session Cockpit spec](https://github.com/michielvha/vh-adlc/blob/5353e882d724c2e7181b493b21e5cb1cfcb10d17/docs/specs/session-cockpit.md#scope)
 
 Compare both views on the same recorded inputs. Ask the owner to find a blocker
-on another workstation, identify the exact session with similar names on two
-devices, and find the oldest decision awaiting an answer. Record time to the
-correct item, navigation steps and wrong selections. Verify that keyboard and
-phone users can reach the same details in the existing queue, and that both
-views report the same archive, stale and unknown states. Advance Canvas only
-after an observed improvement on cross-device triage or a comparable workflow,
-with equal identification accuracy and the existing permission checks. The
-first browser trial uses fixture data to verify the view and navigation. The
-owner comparison and live native handoffs still need to run.
+on another workstation, identify the exact session when two devices report the
+same name, and find the owner question for a specified workstream item. Record
+time to the correct item, navigation steps and wrong selections. Verify that
+keyboard and phone users can reach the same details in the existing queue,
+and that both views report the same archive, stale and unknown states.
+Advance Canvas only after an observed improvement on cross-device triage or
+a comparable workflow, with equal identification accuracy and the existing
+permission checks. The browser trial uses fixture data with two sessions of the
+same name on separate
+workstations and multiple owner questions. Chrome and Firefox opened the
+intended Queue row, brought a panned-away card back into view on keyboard
+focus, and showed the Queue action after a phone tap. The owner comparison
+and live native handoffs still need to run.
 
 ## Scope
 
