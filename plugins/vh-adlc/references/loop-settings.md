@@ -17,6 +17,7 @@ no settings file, every loop role keeps the host default and no binary is needed
 | Primary worktree | The first entry of `git worktree list`; with `implement_worktree: isolated`, implement never writes there. |
 | No publication path | The delivery verdict for a merge commit that carries the skip marker and touches only skip-eligible paths. |
 | Delivered | A feature whose release paths have all published, or whose merge has no publication path. |
+| Contract-verified change | A PR whose correctness the checks of a declared class decide against a fixed contract; under `authority.md` it may merge without a separate owner approval. |
 | Instruction freshness | The state `context` reports for a listed file against origin's default branch tip, with the version an operation reads. |
 
 ## Roles
@@ -93,6 +94,43 @@ path and the watch does not run. Every other merge runs the watch: exit 0 means 
 whose output matches `no_publication_pattern` leaves the feature blocked until the owner confirms
 delivery; any other failure leaves it not delivered. Commands: `cli.ts ci`, `cli.ts skip` and
 `cli.ts delivery`.
+
+## Contract-verified merge
+
+The optional `contract_verified_merge` block is a repository's opt-in to the merge route in
+[authority.md](authority.md#contract-verified-merge): the owner decides open-ended work, and a change that
+executable checks fully decide against a fixed contract merges through its gates. Without the block,
+every merge keeps needing separate owner approval.
+
+| Field | Value |
+| --- | --- |
+| `contract_verified_merge.classes[].name` | Lowercase name, unique. The operator passes it as `--class`. |
+| `contract_verified_merge.classes[].contract` | One sentence naming the fixed contract and what decides it, such as "The API wire contract, decided by the acceptance suite against the live API." |
+| `contract_verified_merge.classes[].paths` | Globs. Every path the PR changes against the default branch must match one of them. |
+| `contract_verified_merge.classes[].rungs` | At least one declared verification rung. Each must pass at the exact PR head, whatever its path condition says; no allowance applies. |
+| `contract_verified_merge.owner_gated_paths` | Optional globs that always need the owner, even inside a class: security-sensitive code, a CI system outside `.github/workflows/`, release configuration. |
+
+Gate paths need the owner whatever the settings say: `.vh-adlc/**`, `.github/workflows/**`, every
+`AGENTS.md` and `CLAUDE.md`, the project procedure and every instruction file.
+
+```yaml
+contract_verified_merge:
+  owner_gated_paths: ["internal/auth/**"]
+  classes:
+    - name: provider-acceptance
+      contract: The API wire contract, decided by the acceptance suite against the live API.
+      paths: ["internal/**", "docs/**", "examples/**", "go.mod", "go.sum"]
+      rungs: [unit, acceptance]
+```
+
+`bun scripts/loop/cli.ts merge-eligibility --repo <checkout> --base origin/<default branch> --head <PR head sha> --class <name>`
+checks one PR head. It reads the block from `--base`, never from the working tree, so a PR cannot opt
+itself in or widen a class. The checkout must be exactly `--head` with no uncommitted change. It refuses
+a path outside the class, an owner-gated path or a gate path before running anything, then runs every
+rung the class names; a written-procedure rung counts only through `--record`, as with `rungs`. It prints
+`eligible`, `opted_in`, the class and contract, the changed paths, each refused path by reason, the rung
+results, `blocking` and `semantic_checks`, and exits 0 only when eligible, 3 otherwise. Exit 0 settles
+the mechanical half; the operator still confirms every entry of `semantic_checks` before merging.
 
 ## Investigation
 
@@ -181,23 +219,33 @@ listed file with that tip and with the merge base of `HEAD` and the tip:
 | State | When | `read` |
 | --- | --- | --- |
 | `current` | The local copy equals the tip's | the path |
-| `edited` | The local copy differs from the tip's and from the merge base's: this branch changed it | the path |
+| `edited` | The local copy differs from the tip's and from the merge base's: this branch changed it | the path, or `null` with a `reason` when the local copy is absent |
 | `stale` | The local copy equals the merge base's, and the tip changed it | `<tip sha>:<path>` |
 | `removed` | The local copy equals the merge base's, and the tip deleted it | `null` |
-| `unverified` | No tip or merge base could be found; `freshness.reason` says why | the path |
+| `unverified` | No tip or merge base could be found, and `freshness.reason` says why; or the entry's own `reason` says why this path cannot be read | the path, or `null` when the entry has its own `reason` |
 
-When the settings file itself is `stale`, the reading list and lenses come from the tip's settings, so
-a rule file added on the default branch is listed too. If the tip's settings fail to load,
-`freshness.settings.error` says why and the local list stays.
+The settings file is compared at `.vh-adlc/loop.yaml` itself, so deleting a symlinked settings file
+reads as `removed` even when its target stays. When the settings file is `stale` or `removed`, the
+reading list and lenses come from the tip's settings, so a rule file added on the default branch is
+listed too, and a deleted settings file leaves an empty list. If the tip's settings fail to load, for
+example because the tip renamed the file or marked it `export-ignore`, `freshness.settings.error` says
+why, the local list stays, and `freshness.settings.read` names the local settings file. A tip that marks
+an unchanged settings file, or a directory holding it, `export-ignore` gets the same error, because a review of that commit would
+refuse it.
+
+A path in a commit is resolved one component at a time, following symlinks inside the tree, so a
+`stale` entry's `read` names the file `git show` prints. A directory or submodule counts as no file. A
+working-tree copy that resolves outside the checkout or into `.git`, or a committed symlink that leaves
+the tree, makes the entry `unverified` with a `reason` and nothing to read.
 
 Every operation that reads these files follows the same rule:
 
-- Run `context` with `--default-branch <default branch>`. Without it, `context` uses `origin/HEAD` or
-  asks origin with `git ls-remote`.
-- Read each entry of `freshness.files` at its `read` value: a path with the file tools, a revision with
-  `git show <read>`. Skip `removed` entries. On `unverified`, read the local copies and open the report
-  with a line naming `freshness.reason`. `freshness.settings` is not read; it says which settings
-  supplied the list.
+- Run `context` with `--repo <checkout>` and `--default-branch <default branch>`. Without the branch,
+  `context` uses `origin/HEAD` or asks origin with `git ls-remote`.
+- Read each entry of `freshness.files` as its `read` value says: skip the entry when `read` is `null`,
+  read a path with the file tools and a revision with `git show <read>`. Open the report with one notice
+  line for each of `freshness.reason`, every entry `reason` and `freshness.settings.error` that is
+  present. `freshness.settings` is not read; it says which settings supplied the list.
 - The conventions revision is always the one `vh-adlc knowledge` resolves from the checkout. A pin line
   in a copy read from the tip changes neither the revision the operation follows nor the one it passes
   to the binary and reviewers, so the operation and the binary's gates judge by the same conventions.

@@ -2,12 +2,13 @@
 // `.vh-adlc/loop.yaml` through the verified strict reader. A repository without
 // the file keeps the host default for every role. The reference is
 // references/loop-settings.md.
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { readYAML, settingsFile } from "../settings-file";
 import { resolveInside } from "../triage/settings";
 import { RUNG_STAGES, type Rung, type RungStage } from "./rungs";
+import type { ContractVerifiedMerge } from "./merge";
 
 export const LOOP_ROLES = ["author", "implementer", "spec_reviewer", "implementation_reviewer"] as const;
 export type LoopRole = typeof LOOP_ROLES[number];
@@ -29,6 +30,8 @@ export type LoopSettings = {
   root: string;
   configured: boolean;
   settings_path: string;
+  /** The settings path the loader was asked for, before following a symlink: `.vh-adlc/loop.yaml` by default. */
+  settings_entry: string;
   roles: Record<LoopRole, RoleRoute>;
   /** Directories a shell-enabled reviewer may write to without leaving the review pending. */
   review_scratch: string[];
@@ -48,10 +51,12 @@ export type LoopSettings = {
   analysis_dir: string;
   /** `isolated` keeps implement out of the primary worktree. */
   implement_worktree: "shared" | "isolated";
+  /** The repository's opt-in to merging contract-verified changes without a separate owner approval. */
+  contract_verified_merge?: ContractVerifiedMerge;
 };
 export type Lens = { name: string; check: string; severity: "blocking" | "should-fix" | "nit" };
 
-export const LOOP_SETTINGS_KEYS = ["schema_version", "roles", "review_scratch", "project_procedure", "instruction_files", "lenses", "verification_rungs", "ci_trigger", "post_merge_watch", "skip_ci_paths", "findings_document", "analysis_dir", "implement_worktree"];
+export const LOOP_SETTINGS_KEYS = ["schema_version", "roles", "review_scratch", "project_procedure", "instruction_files", "lenses", "verification_rungs", "ci_trigger", "post_merge_watch", "skip_ci_paths", "findings_document", "analysis_dir", "implement_worktree", "contract_verified_merge"];
 const PLACEHOLDERS = ["{model}", "{prompt}", "{prompt_file}", "{export_dir}"];
 
 function fail(field: string): never { throw Error(`invalid loop settings: ${field}`); }
@@ -93,7 +98,8 @@ function file(root: string, value: unknown, field: string): string {
 function lenses(value: unknown): Lens[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) fail("lenses");
-  const out = value.map((item, index) => {
+  // The return type keeps the severity's literal union, which an object literal would widen to string.
+  const out = value.map((item, index): Lens => {
     const field = `lenses[${index}]`, lens = object(item, field);
     keys(lens, ["name", "check", "severity"], field);
     const name = text(lens.name, `${field}.name`);
@@ -158,6 +164,31 @@ function watch(value: unknown): LoopSettings["post_merge_watch"] {
     try { new RegExp(text(item.no_publication_pattern, "post_merge_watch.no_publication_pattern")); } catch { fail("post_merge_watch.no_publication_pattern"); }
   }
   return { argv, ...(item.no_publication_pattern === undefined ? {} : { no_publication_pattern: item.no_publication_pattern as string }) };
+}
+
+function globs(value: unknown, field: string, options: { empty: boolean }): string[] {
+  if (!Array.isArray(value) || (!options.empty && !value.length)) fail(field);
+  const out = value.map((item, index) => text(item, `${field}[${index}]`));
+  if (new Set(out).size !== out.length) fail(`${field} duplicates`);
+  return out;
+}
+
+function contractVerifiedMerge(value: unknown, declared: Rung[]): ContractVerifiedMerge {
+  const item = object(value, "contract_verified_merge");
+  keys(item, ["classes", "owner_gated_paths"], "contract_verified_merge");
+  if (!Array.isArray(item.classes) || !item.classes.length) fail("contract_verified_merge.classes must list at least one class");
+  const classes = item.classes.map((entry, index) => {
+    const field = `contract_verified_merge.classes[${index}]`, cls = object(entry, field);
+    keys(cls, ["name", "contract", "paths", "rungs"], field);
+    const name = text(cls.name, `${field}.name`);
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) fail(`${field}.name`);
+    // A class's correctness is decided by executable checks, so it names at least one declared rung.
+    const rungs = globs(cls.rungs, `${field}.rungs must name at least one verification rung`, { empty: false });
+    for (const rung of rungs) if (!declared.some(item => item.name === rung)) fail(`${field}.rungs names ${rung}, which is not a declared verification rung`);
+    return { name, contract: text(cls.contract, `${field}.contract`), paths: globs(cls.paths, `${field}.paths`, { empty: false }), rungs };
+  });
+  if (new Set(classes.map(cls => cls.name)).size !== classes.length) fail("contract_verified_merge.classes duplicates");
+  return { classes, owner_gated_paths: item.owner_gated_paths === undefined ? [] : globs(item.owner_gated_paths, "contract_verified_merge.owner_gated_paths", { empty: true }) };
 }
 
 function route(role: LoopRole, value: unknown): RoleRoute {
@@ -228,9 +259,12 @@ export function loadLoopSettings(root: string, options: { settingsPath?: string;
     if (new Set(out).size !== out.length) fail("instruction_files duplicates");
     return out;
   })();
-  return { schema_version: 1, root, configured: settingsRead.configured, settings_path: settingsRead.path, roles, review_scratch,
+  const declaredRungs = rungs(input.verification_rungs);
+  return { schema_version: 1, root, configured: settingsRead.configured, settings_path: settingsRead.path,
+    settings_entry: options.settingsPath ?? ".vh-adlc/loop.yaml", roles, review_scratch,
     ...(input.project_procedure === undefined ? {} : { project_procedure: file(root, input.project_procedure, "project_procedure") }),
-    instruction_files, lenses: lenses(input.lenses), verification_rungs: rungs(input.verification_rungs),
+    instruction_files, lenses: lenses(input.lenses), verification_rungs: declaredRungs,
+    ...(input.contract_verified_merge === undefined ? {} : { contract_verified_merge: contractVerifiedMerge(input.contract_verified_merge, declaredRungs) }),
     ...(input.post_merge_watch === undefined ? {} : { post_merge_watch: watch(input.post_merge_watch) }),
     ci_trigger: input.ci_trigger === undefined ? "automatic" : input.ci_trigger === "manual" || input.ci_trigger === "automatic" ? input.ci_trigger : fail("ci_trigger must be automatic or manual"),
     implement_worktree: input.implement_worktree === undefined ? "shared" : input.implement_worktree === "isolated" || input.implement_worktree === "shared" ? input.implement_worktree : fail("implement_worktree must be shared or isolated"),
@@ -251,11 +285,34 @@ export function loadLoopSettingsAt(repo: string, commit: string, options: { over
     if (archive.exitCode !== 0) fail(`commit ${commit} cannot be read`);
     const tar = Bun.spawnSync(["tar", "-x", "-C", dir], { stdin: archive.stdout, stdout: "ignore", stderr: "pipe" });
     if (tar.exitCode !== 0) fail(`commit ${commit} cannot be exported`);
+    // git archive drops a path marked export-ignore, which would otherwise read as no settings at all.
+    const entry = ".vh-adlc/loop.yaml";
+    const held = Bun.spawnSync(["git", "cat-file", "-e", `${commit}:${entry}`], { cwd: repo, stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+    let exported = true;
+    try { lstatSync(join(dir, entry)); } catch { exported = false; }
+    if (held && !exported) fail(`the settings file at ${commit} is excluded from git archive (export-ignore)`);
+    // context reports the same refusal through exportIgnored, which lists this same archive.
     const settings = loadLoopSettings(dir, options);
     return { ...settings, root: repo };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Why `loadLoopSettingsAt` refuses `commit` because `git archive` drops its settings file, or null. The
+ * archive itself decides, so an export-ignore on the file or on any parent directory counts.
+ */
+export function exportIgnored(repo: string, commit: string, entry = ".vh-adlc/loop.yaml"): string | null {
+  const held = Bun.spawnSync(["git", "cat-file", "-e", `${commit}:${entry}`], { cwd: repo, stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+  if (!held) return null;
+  // Only the settings path is archived, so a large tree is never buffered; export-ignore on the file or
+  // on a parent directory still leaves it out.
+  const archive = Bun.spawnSync(["git", "archive", "--format=tar", commit, "--", entry], { cwd: repo, stdout: "pipe", stderr: "ignore" });
+  const listed = Bun.spawnSync(["tar", "-t"], { stdin: archive.stdout, stdout: "pipe", stderr: "ignore" });
+  if (listed.exitCode !== 0) return null;
+  return listed.stdout.toString().split("\n").includes(entry) ? null
+    : `invalid loop settings: the settings file at ${commit} is excluded from git archive (export-ignore)`;
 }
 
 /** The role and route an operation runs on. Resume follows the operation it continues. */

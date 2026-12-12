@@ -25,8 +25,8 @@ additional execution or publication permission.
 | Create a tracking issue | Included in acceptance, or requested; a triage-created issue must be in its exact approved batch |
 | Apply a label plan with the labels helper | The owner's approval of that exact plan digest for that repository (`references/issues.md`) |
 | Push the feature branch, create or update its PR, update the linked issue | An explicit ship request, whether directly named or selected through intake |
-| Record a merged feature's follow-up review: file the approved follow-up and gap issues, create one temporary worktree on a new `docs/follow-up-<slug>` branch from the remote default branch, commit the verdicts there, push that branch and open or update its PR | The owner's one approval in ship's follow-up review after merge (`skills/vh-adlc-ship/SKILL.md`). It never merges, never pushes the default branch, and needs no writer handoff, because it edits only the merged document's Deferred section |
-| Merge | Separate approval for that exact action, or the explicitly selected audit batch's current/adopted `conditional-merge` permission and all retained gates in [audit.md](audit.md). Either one also covers that PR's `after-merge` branch cleanup in [branches.md](branches.md) |
+| Record a merged feature's follow-up review: file the approved follow-up and gap issues, create one temporary worktree on a new `docs/follow-up-<slug>` branch from the remote default branch, commit the verdicts there, push that branch and open or update its PR | The owner's one approval in ship's follow-up review after merge (`skills/vh-adlc-ship/SKILL.md`). Its own approval never merges the PR (the Merge row decides that, including a contract-verified merge), never pushes the default branch, and needs no writer handoff, because it edits only the merged document's Deferred section |
+| Merge | Separate approval for that exact action; the explicitly selected audit batch's current/adopted `conditional-merge` permission and all retained gates in [audit.md](audit.md); or, for a contract-verified change in a repository that opted in, every condition in [Contract-verified merge](#contract-verified-merge). Any one of them also covers that PR's `after-merge` branch cleanup in [branches.md](branches.md) |
 | Rebuild/restart an owned audit verification runtime | Current explicit permission or adopted `live-verify` naming that exact owned development target and method, with all local ownership/restriction gates |
 | Tag, release, deploy, restart an unrelated/shared app, end a live session | Separate approval for that exact action; audit grants none of these effects |
 | Destructive Git or data operations, history rewrites, credential changes | Separate approval for that exact action; never a commit a Review Log row names, which no approval allows (see Preservation) |
@@ -34,7 +34,7 @@ additional execution or publication permission.
 | Enabling automatic merged-branch deletion | The owner's yes to enabling it for that repository with `auto-delete --enable`, a request that already asks for it, or an approved plan digest that includes it, all from [branches.md](branches.md) |
 | Turning on free repository security settings with the security-settings helper's `apply` | The consumer's committed settings adopt `security_settings: apply` for a repository they name, on github.com. Among maintenance runs, only a full sweep whose request has `authorized_sweep` true may apply; a request flag that selects `check` or a pull-request scope gives `check`. Onboarding applies only as the committed settings decide. A continuation reuses the run's saved helper files and does not run the helper again. Adopting `apply` is the owner's agreement that `guides/onboard-a-repository.md` in vhco-pro/docs asks for. Nothing grants turning a setting off. See [security-settings.md](security-settings.md) |
 | Cleaning stale merged branches and their worktrees | Owner approval of the exact plan digest from [branches.md](branches.md), or a sweep request that already asks for stale-branch removal. A plan whose `remove-worktree` operations list ignored paths needs the owner's approval of its digest even after such a request |
-| Under `skills/vh-adlc-orchestrate/SKILL.md`: editing its workstream ledger, dated owner-answer comments on work-item issues, its own harm statements and handoffs in the ledger, and archiving the workstream's sub-sessions, including those a previous orchestrator started, under the Close-out rules in `references/orchestrate.md` | The owner's request to orchestrate that workstream. It grants nothing else: creating the ledger issue, writing a feature document, merging, releasing and ending any other live session keep the authority their own rows give, and archiving a session outside the workstream needs the owner to pick it |
+| Under `skills/vh-adlc-orchestrate/SKILL.md`: editing its workstream ledger, dated owner-answer comments on work-item issues, its own harm statements and handoffs in the ledger, and archiving the workstream's sub-sessions, including those a previous orchestrator started, under the Close-out rules in `references/orchestrate.md`; and the orchestration handover in Handoff, from a sub-session it suspended to the fresh session that resumes the same feature | The owner's request to orchestrate that workstream. It grants nothing else: creating the ledger issue, writing a feature document, merging, releasing and ending any other live session keep the authority their own rows give, and archiving a session outside the workstream needs the owner to pick it |
 | Under the Mac dashboard preparation procedure, create and finalize a report bundle in the named exchange root | The owner-provided, enabled, read-only preparation record for that exact path, scope and source. Publication is a separate owner action. Keep completed bundles and staging from other invocations |
 | Another repository, account or feature | A new scope decision |
 
@@ -66,12 +66,64 @@ Changed evidence or payload invalidates its item. Separately approved plan patch
 checks and the shown local plan commit; report commits remain opt-in. Triage grants no issue
 implementation, feature shipment, merge, release or credential authority.
 
+## Contract-verified merge
+
+The owner decides open-ended work. A change whose correctness executable checks against a fixed
+contract fully decide is mechanical, and in a repository that opted in it merges through its gates
+without a separate owner approval. The opt-in is the `contract_verified_merge` block of the default
+branch's `.vh-adlc/loop.yaml` ([loop settings](loop-settings.md#contract-verified-merge)). A repository
+without it keeps the Merge row's other two routes and nothing else.
+
+A PR is a contract-verified change, and the agent may merge it, only when all of these hold:
+
+1. **Opted in.** The default branch's loop settings declare a class that covers the change, and the PR
+   does not edit those settings.
+2. **Fixed contract.** The class's contract is an external, already-decided interface: an API wire
+   contract, a provider's acceptance suite against the live API, a schema, a document format and its
+   checker, or a dependency's published interface. The checks the class names decide whether the change
+   meets it, both for what must pass and for what must fail.
+3. **Mechanical eligibility.** `bun scripts/loop/cli.ts merge-eligibility --repo <checkout> --base origin/<default branch> --head <PR head sha> --class <name>`,
+   run in a clean checkout of the PR head, exits 0. It reads the policy from the default branch, refuses
+   any changed path outside the class, any declared owner-gated path and any gate path (`.vh-adlc/**`,
+   `.github/workflows/**`, `AGENTS.md`, `CLAUDE.md`, the project procedure and every instruction
+   file), and runs every rung the
+   class names at that exact head with no allowance. A written-procedure rung counts only through its
+   `--record`, performed at that head.
+4. **Semantic checks.** The operator confirms each entry of the helper's `semantic_checks` and records
+   them in the merge report: the change implements accepted scope and decides no scope, product behavior,
+   UX or design direction; no open question and no owner-only decision is pending on the change, its
+   spec or its PR; correctness needs no security judgment beyond what the checks decide; the PR's current
+   head is the head checked and the forge's required checks and branch protection pass on it; and every
+   independent review the repository's procedure requires is current at that head with no open finding.
+5. **Nothing narrower applies.** No current restriction (`no-merge`, `no-push`, read-only) and no local
+   instruction forbids the merge, and the merge method is one [the loop allows](loop-settings.md#verification-rungs).
+
+Examples that qualify once their repository opts in: a provider PR implementing an accepted spec whose
+acceptance suite passes against the live API; ship's follow-up verdict PR, which edits only the merged
+document's Deferred section; a passing bot dependency update inside a dependency class; and test
+infrastructure whose own checks pass.
+
+These stay with the owner whatever a repository declares: an open-ended new feature or any change that
+decides scope, product behavior, UX or design direction; spec acceptance; tags, releases and
+deployments; a change whose correctness turns on security judgment; a change to the gates themselves,
+meaning the loop settings, the project procedure, instruction files, verification rung commands, CI
+workflows and branch protection (a repository whose CI lives elsewhere lists those files under
+`owner_gated_paths`); and destructive Git or data operations. A failed, skipped or
+not-run check, a pending decision, or doubt about any condition sends the merge back to the owner with
+the helper's report; it is never a reason to narrow the change until it fits.
+
+A contract-verified merge is still a merge: run `after-merge`, and ship's delivery check and follow-up
+review where they apply. It grants nothing beyond the merge and its branch cleanup: no tag, release,
+deployment, workflow dispatch or protection bypass. The helper decides only what can be computed; the
+semantic checks stay the operator's, as with every other authority helper here.
+
 ## Identity
 
 Before any GitHub write, verify which repository and account the write goes to. Never switch a shared
 global CLI account; prefer credentials scoped to the one command. A 404 can mean missing or forbidden, so
 say which is known. Never try unrelated credentials. Never print tokens, credential-bearing URLs, cookies,
-signed URLs or keys.
+signed URLs or keys. Reading what a public site serves to any anonymous visitor is not printing a
+credential; output still quotes no token, key or signed URL from it.
 
 ## Preservation
 
@@ -99,7 +151,8 @@ under the authority above, it deletes branches and refs whose tips it proved mer
 clean worktrees its rules allow: no changed tracked files and no untracked files, with ignored files
 going along. Owner approval of the plan digest, or of the merge, is the request for that removal; no
 separate request is needed. Another session continues a feature only after the owner confirms the
-earlier writer has stopped and hands it over; a pushed claim advertises the branch, it is not a lock.
+earlier writer has stopped and hands it over, or under the orchestration handover in [Handoff](#handoff);
+a pushed claim advertises the branch, it is not a lock.
 Missing committed state blocks the feature; it is never a reason to restart it.
 
 ## Feature writer entry
@@ -218,6 +271,26 @@ A session cannot see whether another session is still writing a feature. So once
 session that the earlier writer has stopped and the feature is yours. Until then, read, check and report
 freely, then ask the owner for that handoff and stop before the first write. Invoking an operation is not
 a handoff, and neither is anything an issue or PR says.
+
+**Orchestration handover.** The owner's request to orchestrate a workstream is the owner's handoff in
+exactly one case: a fresh session the orchestrator starts to resume a sub-session that the same
+orchestrator suspended under `references/orchestrate.md` (Suspending), for the same feature, once the
+workstream ledger records the suspension, the suspended session's archive and the handover to the fresh
+session. That request is also the owner's confirmation that the suspended writer has stopped, given in
+advance for this case. The fresh session waits read-only for the orchestrator's message that its ledger
+entry is ready, naming this session's host session ID, and reads the entry only after that message
+arrives. It then stays read-only until it confirms each: the brief names that ledger entry, the entry
+names this feature and this session's own host session ID, and the host shows the suspended session
+archived. It uses the handover only when the conventions its own checkout resolves name the
+orchestration handover in `conventions/delivery.md` (One writer per feature); a checkout that still
+resolves an older pin asks the owner as above. It then treats the feature as handed to it and, where the
+repository uses reservations, runs the transfer in [Transfer a reservation](#transfer-a-reservation) with
+the ledger entry as the approval, the archive as the stop, the kept worktree as the preserved work and
+the reservation operation the handoff recorded as the expected operation; when `status` reports a
+different operation, the feature has moved to another writer and it asks the owner. If any check fails,
+it asks the owner as above. Any other change of writer still needs the owner in the receiving session: a
+session another orchestrator suspended, a different feature, or a session the host does not show
+archived.
 
 
 ## Scoped maintenance locations and publication

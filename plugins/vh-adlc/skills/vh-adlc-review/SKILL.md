@@ -23,7 +23,7 @@ Independent read-only review does not acquire a reservation.
 
 This operation's loop role and route come from `.vh-adlc/loop.yaml` through
 `bun scripts/loop/cli.ts route` (`references/loop-settings.md`); without the file, every role keeps the
-host default. Before acting, run `bun scripts/loop/cli.ts context --default-branch <default branch>` and read every file it lists at the version `references/loop-settings.md` (Instruction freshness) names: the repository's instruction
+host default. Before acting, run `bun scripts/loop/cli.ts context --repo <checkout> --default-branch <default branch>` and read every file it lists at the version `references/loop-settings.md` (Instruction freshness) names: the repository's instruction
 files and its project procedure, whose local rules apply alongside this procedure. If its `plugin.stale` is true, stop before any write and report its `warning`: the session runs an older plugin than the host has installed. If it reports `plugin.binary_warning`, run only the binary `scripts/ensure-vh-adlc.sh` prints, never a `vh-adlc` found on PATH. A reviewer role's `command` route runs through `bun scripts/loop/cli.ts review` in place
 of the host dispatch described below, as `references/review-protocol.md` (Routes) describes: a `ready`
 outcome is stored like a host reviewer's records, and a `pending` outcome leaves the review pending. A
@@ -84,6 +84,21 @@ commit X, the repository directory, the document, the docs revision, the binary 
 
 Never edit a returned record, never change a verdict, and never tick a criterion the review did not return
 as `met`.
+
+## Rounds under the advisory convention
+
+When the resolved `conventions/feature-documents.md` contains `A spec review is one advisory pass.`, these rules
+bound the implementation reviews:
+
+- Findings are advice: they never untick a criterion or start a review. List them in the report as follow-up
+  candidates; filing an issue for one keeps the authority rules in `references/authority.md`.
+- When a criterion is not `met` and the author has fixed it, one re-check review runs. Dispatch it with
+  `--recheck <AC-NN,...>` naming those criteria and `--since <commit>` naming the commit before the fix, or pass
+  the same two values in a host dispatch. It still returns every record.
+- A third implementation review needs the owner's yes before a third dispatch. Without it, report the criteria that
+  are still not `met` and ask the owner to residualise them or let the work wait.
+
+Under a convention without that sentence, the steps above apply as they stand, with no limit on reviews.
 
 ## Report
 

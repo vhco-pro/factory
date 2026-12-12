@@ -10,7 +10,7 @@ test("generic framework discovery resolves the existing canonical lifecycle and 
   expect(metadata.name).toBe("vh-adlc");expect(typeof metadata.description).toBe("string");expect(metadata).not.toHaveProperty("model");expect(metadata).not.toHaveProperty("allowed-tools");
   const links=[...skill.matchAll(/\]\(([^)]+)\)/g)].map(match=>resolve(dirname(path),match[1]));
   for(const name of["lifecycle.md","authority.md","loop.md"]){const target=resolve(plugin,"references",name);expect(links).toContain(target);expect(readFileSync(target,"utf8").length).toBeGreaterThan(0);}
-  expect(readdirSync(resolve(plugin,"skills"))).toHaveLength(20);
+  expect(readdirSync(resolve(plugin,"skills"))).toHaveLength(22);
 });
 
 test("native skill discovery exposes triage with one harness-neutral canonical procedure", () => {
@@ -19,7 +19,7 @@ test("native skill discovery exposes triage with one harness-neutral canonical p
   const metadata = Bun.YAML.parse(match![1]) as Record<string, unknown>;
   expect(metadata.name).toBe("vh-adlc-triage"); expect(metadata).not.toHaveProperty("model"); expect(metadata).not.toHaveProperty("allowed-tools");
   expect(skill).toContain("references/triage.md"); expect(skill).toContain("references/lifecycle.md");
-  const nonEngineering = ["blog", "diagram", "docs-impact", "docs-drift", "docs-truth", "handoff", "clean", "orchestrate"].map((name) => `vh-adlc-${name}`);
+  const nonEngineering = ["blog", "diagram", "docs-impact", "docs-drift", "docs-truth", "retro", "handoff", "seo", "clean", "orchestrate"].map((name) => `vh-adlc-${name}`);
   const names = readdirSync(resolve(plugin, "skills")).filter((path) => path.startsWith("vh-adlc-") && !nonEngineering.includes(path));
   expect(names).toHaveLength(11);
 
@@ -46,21 +46,20 @@ test("the procedure describes complete collection, evidence, report history and 
 
 test("public guides agree on engineering and content operations, runtime needs and unverified new surfaces", () => {
   const guide = readFileSync(resolve(root, "docs/user-guides/workflows.md"), "utf8");
+  const operations = readFileSync(resolve(root, "docs/reference/operations.md"), "utf8");
   const install = readFileSync(resolve(root, "docs/get-started/installation.md"), "utf8");
   const compatibility = readFileSync(resolve(root, "docs/reference/compatibility.md"), "utf8");
-  expect(guide).toContain("twenty skills");
-  expect(guide).toContain("one coordination operation");
-  expect(guide).toMatch(/\| [^|]+ \| `vh-adlc-orchestrate` \|/);
-  expect(guide).toContain("`vh-adlc-clean`");
-  expect(guide).toContain("eleven engineering operations");
-  expect(guide).toContain("`vh-adlc-triage`");
-  expect(guide).toContain("`vh-adlc-blog`");
-  expect(guide).toContain("six content operations");
-  expect(guide).toMatch(/\| Architecture diagram \| `vh-adlc-diagram` \|/);
+  // The operations reference now carries the full list the workflows guide used to hold: every
+  // packaged skill gets its own section there, and the count matches the package.
+  const skills = readdirSync(resolve(plugin, "skills"));
+  expect(skills).toHaveLength(22);
+  expect(operations).toContain("vh-adlc ships 22 operations as skills");
+  for (const name of skills) expect(operations).toContain(`\n### ${name}\n`);
+  expect(guide).toContain("lists all 22");
   expect(guide).toMatch(/exact.*batch/i);
 
-  expect(guide).toMatch(/\| Portable session handoff \| `vh-adlc-handoff` \|/);
-  expect(install).toContain("twenty skills");
+  expect(install).toContain("twenty-two skills");
+  expect(install).toContain("`vh-adlc-retro`");
   expect(install).toContain("eleven engineering operations");
   expect(install).toContain("one coordination operation");
   expect(install).toContain("vh-adlc clean");

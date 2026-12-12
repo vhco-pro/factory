@@ -24,10 +24,11 @@ import { join } from "node:path";
 import { loadLoopSettings, loadLoopSettingsAt, routeFor, type LoopOperation } from "./settings";
 import { runReviewRoute } from "./review-route";
 import { contextReport, loopContext, type LoopContext } from "./procedure";
-import { cacheReviewPages } from "./pages";
+import { cacheReviewPages, docsCache } from "./pages";
 import { applicableRungs, deferredRungs, featureDelta, mayAdvance, RUNG_STAGES, runRungs, type RungStage } from "./rungs";
 import { ciReport, conventionSupportsSkipPaths, deliveryVerdict, repositoryVisibility, skipMarker } from "./delivery";
 import { claim, isolation } from "./claim";
+import { mergeEligibility } from "./merge";
 import { diffPaths, rangePaths } from "./git-paths";
 import { reviewScope, type ReviewScope } from "./review-scope";
 import { writeFileSync } from "node:fs";
@@ -52,7 +53,7 @@ function need(options: Record<string, string>, name: string): string {
 }
 
 /** The prompt a command-route reviewer receives: the canonical reviewer instructions and the dispatch identity. */
-export function reviewPrompt(input: { repository: string; document: string; commit: string; kind: string; docsRevision: string; binary: string; pluginPin: string; scope?: ReviewScope }, context?: LoopContext): string {
+export function reviewPrompt(input: { repository: string; document: string; commit: string; kind: string; docsRevision: string; binary: string; pluginPin: string; scope?: ReviewScope; recheck?: { criteria: string[]; since: string } }, context?: LoopContext): string {
   const agent = readFileSync(join(PLUGIN, "agents", "vh-adlc-reviewer.agent.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "");
   return `${agent.trim()}
 
@@ -65,14 +66,36 @@ export function reviewPrompt(input: { repository: string; document: string; comm
 - vhco-pro/docs revision: ${input.docsRevision}
 - vh-adlc binary: ${input.binary}
 - Plugin pin: ${input.pluginPin}
-${scopeLines(input.scope)}
+${scopeLines(input.scope)}${input.recheck ? `- Re-check: ${input.recheck.criteria.join(", ")}, changed since ${input.recheck.since}\n` : ""}
 ${context && context.read.length ? `Repository instructions to check the document against: ${context.read.join(", ")}
 ` : ""}${context && context.lenses.length ? `Declared lenses, each a check whose failure is a finding at the given severity:
 ${context.lensText}
 ` : ""}
 This dispatch asks for a TARGET line: after the MODEL line, give \`TARGET: ${input.commit}\` with the exact commit you
 reviewed, then the records.
+${limitLines(input.scope)}`;
+}
+
+/** The accepted limits a spec review does not raise again; an empty list says so. */
+function limitLines(scope?: ReviewScope): string {
+  if (!scope?.limits) return "";
+  const { scope: stated, deferred } = scope.limits;
+  return `
+## Accepted limits for this document
+
+Stated limits in Scope:
+
+${stated.length ? stated.join("\n\n") : "(none)"}
+
+Deferred entries:
+
+${deferred || "(none)"}
 `;
+}
+
+/** The resolved feature-documents convention from the docs cache, which the review command fills first; "" when absent. */
+function conventionText(revision: string): string {
+  try { return readFileSync(join(docsCache(revision), "conventions", "feature-documents.md"), "utf8"); } catch { return ""; }
 }
 
 /** The dispatch lines for a spec review's scope; an implementation review has none. */
@@ -87,6 +110,16 @@ ${scope.diff.trimEnd()}
 `;
 }
 
+/** Written-procedure rung results from --record: one record, or several joined by ";". */
+function records(value: string | undefined): Map<string, { state: "passed" | "failed"; reason: string }> {
+  const entries = (value ?? "").split("\0").flatMap(item => item.split(/;(?=\s*[a-z0-9-]+=(?:passed|failed):)/)).map(entry => entry.trim()).filter(Boolean);
+  return new Map(entries.map(entry => {
+    const match = /^([a-z0-9-]+)=(passed|failed):(.+)$/.exec(entry);
+    if (!match) throw Error(`--record expects <rung>=passed|failed:<what was observed>, got ${entry}`);
+    return [match[1]!, { state: match[2] as "passed" | "failed", reason: `recorded: ${match[3]}` }] as const;
+  }));
+}
+
 export async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   const options = args(rest);
@@ -95,6 +128,11 @@ export async function main(argv: string[]): Promise<number> {
   if (command === "review-scope") {
     console.log(JSON.stringify(reviewScope(repo, need(options, "document"), need(options, "commit"))));
     return 0;
+  }
+  if (command === "merge-eligibility") {
+    // The policy comes from the default branch inside mergeEligibility, never from the working tree.
+    const result = await mergeEligibility(repo, { base: need(options, "base"), head: need(options, "head"), className: need(options, "class"), records: records(options.record) });
+    console.log(JSON.stringify(result)); return result.eligible ? 0 : 3;
   }
   const settings = command === "review" ? (undefined as unknown as ReturnType<typeof loadLoopSettings>) : loadLoopSettings(repo);
   if (command === "route") {
@@ -149,12 +187,7 @@ export async function main(argv: string[]): Promise<number> {
     // A procedure rung's result is recorded by the operation that performed it, at the current head.
     // Each --record holds one record or several joined by ";". A ";" splits only where another
     // <rung>=passed|failed: follows, so a record's own text may contain one.
-    const entries = (options.record ?? "").split("\0").flatMap(value => value.split(/;(?=\s*[a-z0-9-]+=(?:passed|failed):)/)).map(entry => entry.trim()).filter(Boolean);
-    const recorded = new Map(entries.map(entry => {
-      const match = /^([a-z0-9-]+)=(passed|failed):(.+)$/.exec(entry);
-      if (!match) throw Error(`--record expects <rung>=passed|failed:<what was observed>, got ${entry}`);
-      return [match[1]!, { state: match[2] as "passed" | "failed", reason: `recorded: ${match[3]}` }] as const;
-    }));
+    const recorded = records(options.record);
     const results = options.run === "true" ? (await runRungs(repo, applicable)).map(({ output, ...rest }) => {
       const record = recorded.get(rest.name);
       const procedure = applicable.find(rung => rung.name === rest.name)?.procedure !== undefined;
@@ -190,13 +223,15 @@ export async function main(argv: string[]): Promise<number> {
     }
     const prompt = reviewPrompt({ repository: kind === "spec" ? "the current directory, a read-only export of the commit" : "the current directory, a private clone of the reviewed commit",
       document, commit, kind, docsRevision: need(options, "docs-revision"), binary: need(options, "binary"), pluginPin: need(options, "plugin-pin"),
-      ...(kind === "spec" ? { scope: reviewScope(repo, document, commit) } : {}) }, loopContext(policy));
+      ...(kind === "spec" ? { scope: reviewScope(repo, document, commit) } : {}),
+      ...(kind === "implementation" && options.recheck ? { recheck: { criteria: options.recheck.split(",").map(id => id.trim()).filter(Boolean), since: need(options, "since") } } : {}) }, loopContext(policy));
     const outcome = await runReviewRoute({ repo, commit, kind, document, route: { model: route.model!, argv: route.argv, ...(route.model_attestation ? { model_attestation: route.model_attestation } : {}) }, prompt,
-      scratch: policy.review_scratch, timeoutMs: options["timeout-ms"] ? Number(options["timeout-ms"]) : undefined });
+      scratch: policy.review_scratch, timeoutMs: options["timeout-ms"] ? Number(options["timeout-ms"]) : undefined,
+      convention: conventionText(need(options, "docs-revision")) });
     console.log(JSON.stringify({ role: route.role, ...outcome }));
     return outcome.status === "ready" ? 0 : 3;
   }
-  throw Error(`unknown command ${command ?? ""}; use route, context, rungs, ci, skip, delivery, isolation, claim, review or review-scope`);
+  throw Error(`unknown command ${command ?? ""}; use route, context, rungs, ci, skip, delivery, isolation, claim, merge-eligibility, review or review-scope`);
 }
 
 if (import.meta.main) {

@@ -1,4 +1,8 @@
-[Documentation](../README.md) / Compatibility
+---
+title: "Compatibility"
+description: "Tested hosts, plugin versions and known limits for each operation."
+nav_order: 4
+---
 
 # Compatibility
 
@@ -135,6 +139,21 @@ sub-sessions. It is unverified on every host: the package tests check the proced
 scenario run has exercised it in a live workstream.
 [Feature document](../specs/workstream-orchestration.md)
 
+Plugin 0.49.0 makes the orchestrator archive a finished sub-session in the same turn, suspend one that
+has no runnable work or runs a stale plugin, and cap the sub-sessions with runnable work. A project
+procedure may set `Running-session limit`, `Suspend after` and `Scratch directory` in its
+`## Orchestration` section; without them the defaults are three sessions, two status passes or 24 hours,
+and `.tmp/`. Make sure the scratch directory is ignored in the repository, or sub-sessions send their
+handoffs by message only. The request to orchestrate also hands a suspended feature to the fresh
+session that resumes it, so the owner no longer confirms that handover in the new session.
+[Feature document](../specs/orchestration-session-hygiene.md)
+
+Plugin 0.50.0 has the fresh session wait for the orchestrator's ready message before it reads its
+ledger entry, and checks the running-session limit before a dependent session hears that its blocker
+cleared. The handover applies only when the conventions the receiving checkout resolves name it, which
+needs `vhco-pro/docs` revision `bde4301` or later; on an older pin the session asks the owner. The plugin's
+fallback pin moves to that revision.
+
 ## Support matrix
 
 Supported means the scenario run in `tests/vh-adlc/evidence/` passed on that host. Everything else is
@@ -155,6 +174,7 @@ claiming that the whole scenario matrix passed.
 | Claude Code remote sessions | Unsupported | Not inferred from another Claude Code surface |
 | VS Code Copilot Chat 1.142, Local harness, macOS arm64 | Core GUI loop and explicit-model rejection passed; permission-mode caveat recorded separately | [Local GUI run](../../tests/vh-adlc/evidence/vscode-local/gui-smoke.md) |
 | VS Code Copilot Chat, Copilot and Claude harnesses | Unsupported | Not tested |
+| `vh-adlc-retro` session retrospective, plugin 0.45.0 | Recorded runs on Claude Code 2.1.332 and Codex CLI 0.172.0, macOS arm64, passed at cc737f47 on the accepted design: first runs 3 of 3 on Claude Code and 2 of 3 on Codex, second runs 2 of 2 on each. On Codex CLI under the default `workspace-write` sandbox, `save` needs write access to the report folder: approve the command, or add the report root to `sandbox_workspace_write.writable_roots`. The report is shown in chat before the save; if the write is refused, or the command never runs, the skill says the recurrence record was not saved. `adopt`, which records an applied or declined proposal, needs the same access; a plugin without it ignores the events | [Recorded runs](../internal/evidence/session-retrospective/README.md) |
 | `vh-adlc-orchestrate` workstream orchestration, plugin 0.32.0 | Unverified on every host; only package tests of the procedure's text have run | [Workstream orchestration](#workstream-orchestration) |
 | Copilot CLI lifecycle intake and agent loop | Unsupported | [Copilot CLI evidence](../../tests/vh-adlc/evidence/copilot-cli/README.md) |
 | `vh-adlc-clean` host cleanup, plugin 0.13.0, Claude Code and Codex on Linux | Headless Claude Code 2.1.316 auto-mode and Codex CLI 0.163.0 `workspace-write` sessions and the real-host sequence passed on one Linux host with the operation as it stood at plugin 0.11.0, unchanged in 0.13.0; interactive sessions are not covered | [Host cleanup acceptance](../specs/host-cleanup.md); [AC-11 procedure](../../tests/vh-adlc/evidence/clean/procedure.md); [host cleanup](#host-cleanup) |
@@ -190,6 +210,16 @@ each task and runs once when ship verifies the feature, before push, completion 
 refuse the field, so update the plugin before adding it to `.vh-adlc/loop.yaml`. See the
 [loop settings reference](../../plugins/vh-adlc/references/loop-settings.md#verification-rungs).
 
+Plugin 0.48.0 reads `contract_verified_merge` from `.vh-adlc/loop.yaml` and adds the
+`merge-eligibility` command. Older plugins refuse the field, so update every session's plugin before adding
+it. See the [loop settings reference](../../plugins/vh-adlc/references/loop-settings.md#contract-verified-merge).
+
+Plugin 0.46.0 pins `vhco-pro/docs@5e8e154`, where a spec review is one advisory pass and the gates no longer
+need a fresh spec review once you have accepted the current text. Under that convention the spec and review
+skills follow the [criterion-verdict reviews](../specs/criterion-verdict-review.md) rules. A repository that
+pins an older convention keeps the earlier review loop. See the
+[spec skill](../../plugins/vh-adlc/skills/vh-adlc-spec/SKILL.md#review-mode).
+
 ## Article operation
 
 The article and promotion procedure is packaged as `vh-adlc-blog`. Its source
@@ -201,7 +231,19 @@ drafting from supplied voice references works. The operation can use the pinned
 prose guide when the humanizer skill is unavailable.
 
 Continue with [your first feature](../get-started/first-feature.md) or
-[review requirements](../user-guides/workflows.md#reviews).
+[review requirements](../concepts/reviews-and-acceptance.md).
+
+## SEO assessment
+
+`vh-adlc-seo` is written for Claude Code and has not yet been observed in a forward run.
+It is a written procedure with no packaged helper: the session fetches the site's own
+pages with `curl` and reads the dated exports the adopter's adapter lists. Its
+instructions forbid calling a paid API. The host's own permission settings are the
+boundary; the procedure's rules are instructions, not enforcement.
+
+The static checks in `tests/vh-adlc/seo.test.ts` confirm the procedure, agent and skill
+text only. No live Google, Bing, Ahrefs or Semrush integration has been exercised, and
+terms follow the [SEO procedure](../../plugins/vh-adlc/references/seo.md).
 
 ## Shared documentation impact
 
