@@ -155,6 +155,43 @@ one process or device merits its own implementation milestone.
 
 Later increments require their own reviewed scope and proof before implementation.
 
+### Canvas evaluation
+
+The workstream dashboard is fully open source. Canvas and Queue are two views
+of the same workstream report and permission boundary. Compare them before
+adding Canvas to the shipped dashboard. Keep Queue available during the trial.
+The canvas uses the dashboard's theme and groups sessions by their recorded
+workstation. A zoomed-out view shows which workstations have active or waiting
+sessions. A closer view opens the same status, blockers and next steps the
+queue shows.
+
+Include a capability only when it fills a gap in the native tools or offers a
+concrete benefit that is missing there. The canvas can help an owner find a
+blocked session across workstations and harnesses, then bring them to the
+existing queue item. Reuse an existing native link or CLI handoff only when the
+adapter verifies the target and the ordinary authorization checks pass.
+Conversations, commands, agent execution and approvals remain with the native
+host. Use only reported relationships. Device grouping describes where work
+runs and carries no authority to open or control a session.
+
+Session Cockpit covers the current conversation and its child runs, including
+its cache, context and idle policies. Keep that session-level work with
+Cockpit. The dashboard can show the minimum status and source identity needed
+to tell two similar sessions apart across devices. A direct Cockpit link
+belongs in a follow-up only if the host supports exact session binding and it
+saves the owner a step. [Session Cockpit spec](https://github.com/michielvha/vh-adlc/blob/5353e882d724c2e7181b493b21e5cb1cfcb10d17/docs/specs/session-cockpit.md#scope)
+
+Compare both views on the same recorded inputs. Ask the owner to find a blocker
+on another workstation, identify the exact session with similar names on two
+devices, and find the oldest decision awaiting an answer. Record time to the
+correct item, navigation steps and wrong selections. Verify that keyboard and
+phone users can reach the same details in the existing queue, and that both
+views report the same archive, stale and unknown states. Advance Canvas only
+after an observed improvement on cross-device triage or a comparable workflow,
+with equal identification accuracy and the existing permission checks. The
+first browser trial uses fixture data to verify the view and navigation. The
+owner comparison and live native handoffs still need to run.
+
 ## Scope
 
 Keep recognized ledger history and recorded text. Use typed facts or
@@ -2345,6 +2382,7 @@ None.
 - D-06: Add automatic disposal of completed report bundles and abandoned staging, with proof that only the approved selection can be removed. From: owner cut on 2026-11-30. Verdict: pending.
 - D-07: Support pairing and unpairing across dashboard CLI and hub versions with the same stale-confirmation guarantees. From: owner cut on 2026-12-01. Verdict: pending.
 - D-08: On an authorized disposable Mac, verify physical sleep with a still-current report and separately across report expiry. Record wake refresh, exact eligible links, retained stale questions, continuous elapsed time and old-route refusal. From: drift re-review R-68. Verdict: pending.
+- D-09: Compare the open-source [Canvas and Queue views](#canvas-evaluation) for workstream triage and navigation to existing tools before promoting Canvas. From: owner direction on 2026-12-12. Verdict: pending.
 
 ## Review Log
 
