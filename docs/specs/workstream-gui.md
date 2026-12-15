@@ -2202,6 +2202,7 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
 
 - [x] T55 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Keep pending verification out of facts, preserve both explicit completions in a conjoined report, and retain emphasized revisions and standalone choice authorizations (AC-01, AC-03, AC-09).
       Evidence: The four cases failed before the change. All 66 report and Markdown reader tests passed with the fixes.
+      Evidence: The R-177 regressions failed before the parser change. All 80 fallback and history cases passed after it. Both Markdown modes keep unverified PR states unknown, preserve confirmed deliveries when a correction is unverified, and keep rehearsal notes about verification tools separate from the PR claim. Explicit GitHub observations still take precedence.
 
 - [x] T56 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Preserve grouped and conjoined completions with their evidence, recognize both placements of a dated rehearsal correction, exclude unopened drafts, and scope inline authorization to the exact reply (AC-01, AC-03, AC-09).
       Evidence: The four new cases failed before the change. All 70 report and Markdown reader tests then passed.

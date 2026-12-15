@@ -274,10 +274,13 @@ const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check
   String.raw`this (?:morning|afternoon|evening)|today|yesterday|\d{4}-\d{2}-\d{2}|${clockTime})|` +
   String.raw` (?:from|per) ${verifyingRole}(?:the )?(?:notes?|reports?|ledger))?` +
   String.raw`(?: by (?:[^();]|\([^()]*\))+)?`;
-const unverifiedPerfect = String.raw`(?:(?:has|have|had) (?:not|never)|(?:has|have|had)n['’]t) ` +
-  String.raw`(?:yet )?been (?:independently )?(?:checked|verified|confirmed|validated|substantiated)`;
+const unverifiedAuxiliary = String.raw`(?:still )?(?:(?:has|have|had) (?:not|never)|(?:has|have|had)n['’]t) (?:yet )?`;
+const verificationPastParticiple = String.raw`(?:independently )?(?:checked|verified|confirmed|validated|substantiated)`;
+const unverifiedPerfect = String.raw`${unverifiedAuxiliary}been ${verificationPastParticiple}`;
 const unverifiedPredicate = String.raw`(?:(?:is|are|was|were|remains?) (?:(?:still|currently|now) )?${uncertainty}|${unverifiedPerfect})`;
-const referentialUncertainty = String.raw`${referentialClaim} ${unverifiedPredicate}`;
+const activeUnverifiedPredicate = String.raw`${questionActor} ${unverifiedAuxiliary}${verificationPastParticiple}`;
+const referentialUncertainty = String.raw`(?:${referentialClaim} ${unverifiedPredicate}|` +
+  String.raw`${activeUnverifiedPredicate} ${referentialClaim})`;
 const referentialRehearsal = String.raw`${referentialClaim} ${nominalRehearsal}` +
   String.raw`(?: (?:for|of|during|before|after|to) (?:[^();]|\([^()]*\))+)?`;
 const referentialQualification = String.raw`(?:${referentialUncertainty}\b|${referentialRehearsal})`;
@@ -552,14 +555,19 @@ const namedQualificationPredicate = new RegExp("^" + namedQualificationPhrase, "
 const namedNoteSubject = String.raw`${linkItemQuantity}${addressedReportItem}(?:${linkListSeparator}${addressedReportItem})*`;
 const confirmedVerificationPhrase = String.raw`(?:has|have|had) been (?:independently )?(?:checked|verified|confirmed|validated)\b`;
 const namedNoteClause = String.raw`${namedNoteSubject} (?:${namedQualificationPhrase}|${confirmedVerificationPhrase})`;
-const rehearsalActivity = String.raw`(?:(?:the|an?) )?(?:(?:${verificationTopic}|test|audit|fixture|browser) )+` +
-  String.raw`(?:script|test|check|probe|process|run|procedure|tool|helper) (?:ran|(?:was|were) (?:run|executed|performed)|took place) ` +
+const rehearsalTool = String.raw`(?:(?:the|an?) )?(?:(?:${verificationTopic}|test|audit|fixture|browser) )+` +
+  String.raw`(?:script|test|check|probe|process|run|procedure|tool|helper)`;
+const rehearsalActivity = String.raw`(?:${rehearsalTool} (?:ran|(?:was|were) (?:run|executed|performed)|took place)|` +
+  String.raw`${questionActor} (?:ran|executed|performed) ${rehearsalTool}) ` +
   String.raw`(?:(?:only|just) )?(?:in|for|during) ${rehearsalDescription}`;
 const independentRehearsal = new RegExp("^" + rehearsalActivity, "i");
 const noteContrast = String.raw`(?:but|while|yet|whereas|although|(?:even )?though)`;
 const noteConnector = String.raw`(?:,?\s+${noteContrast}\s+|(?<listJoin>,?\s+and\s+|,\s*)|[\u2013\u2014]\s*| - |(?<colon>:\s*))`;
+const activeNoteVerification = new RegExp(
+  String.raw`^(?<pending>${activeUnverifiedPredicate}) (?<items>${addressedReportItems})\.?$`, "i");
 const qualificationNoteBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$)|` +
   String.raw`${noteConnector}(?=(?<named>${namedNoteClause})|(?<referential>${referentialQualification})|(?<activity>${rehearsalActivity})|` +
+  String.raw`(?<verification>${rawReportVerification}|${activeUnverifiedPredicate} ${addressedReportItems})|` +
   String.raw`${evidenceLinkList}(?=$|[.,!?;](?=\s|$))|(?<citationWithContext>${evidenceLinkList})))`, "gi");
 const noteLeadingConnector = new RegExp(String.raw`^(?:and|${noteContrast})\s+`, "i");
 const statePredicateAtStart = new RegExp("^" + statePredicate, "i");
@@ -1060,7 +1068,8 @@ function qualificationNoteParts(contents: string, project: (text: string) => str
   let start = 0;
   for (const token of contents.matchAll(qualificationNoteBoundary)) {
     if (!token.groups?.boundary) continue;
-    if (token.groups.colon && !token.groups.named && !token.groups.referential && !token.groups.activity) continue;
+    if (token.groups.colon && !token.groups.named && !token.groups.referential && !token.groups.activity &&
+        !token.groups.verification) continue;
     const citation = token.groups.citationWithContext;
     if (citation && !labelledNoteEvidence.test(citation) &&
         !(links && [...assertionLinksIn(citation, links)].some(({ label }) => sourceLabel.test(label) || citationEvent(label)))) continue;
@@ -1096,11 +1105,16 @@ function scopeUncertaintyNotes(markdown: string, repository?: string, previous: 
       const named = subject && namedQualificationPredicate.test(predicate);
       const generic = !named && standaloneUncertaintyNote.test(description);
       const unrelatedRehearsal = !named && !generic && independentRehearsal.test(description);
-      const targets = named ? assertionTargets(subject[1]) : [];
-      if ((!named && !generic && !unrelatedRehearsal) || (!subjects.length && targets.length)) return [part.trim()];
+      const verification = (activeNoteVerification.exec(description) ?? addressedReportVerification.exec(description))?.groups;
+      const items = named ? subject[1] : verification?.items;
+      const targets = items ? assertionTargets(items) : [];
+      const addressed = verification && (targets.length > 0 || verification.items.includes(foreignForgeItem));
+      if ((!named && !generic && !unrelatedRehearsal && !addressed) || (!subjects.length && targets.length)) return [part.trim()];
       hasScopedQualifier = true;
       for (const link of part.matchAll(new RegExp(assertionLink, "g"))) excludedEvidence.add(offset + opening + start + link.index);
-      uncertain.push(...targets.filter(({ number, kind }) => includesTarget(subjects, number, kind)));
+      if (named || verification?.pending) {
+        uncertain.push(...targets.filter(({ number, kind }) => includesTarget(subjects, number, kind)));
+      }
       return generic ? [part.trim()] : [];
     }).filter(Boolean);
     if (hasScopedQualifier) return ordinary.length ? " (" + ordinary.join("; ") + ")" : "";
