@@ -132,12 +132,18 @@ test("legacy reports keep scoped evidence but omit free prose without note prove
     streams: [{ workspace: "local", workstream: "mac", epoch: "current", publisher, owner: key("owner"), viewer }] });
   const outline = { ...report, deliveries: [{ id: "legacy", title: "Legacy delivery", recordedAt: report.observedAt,
     source: "https://github.com/example/work/pull/42", detail: "Legacy note without scope" }] };
+  store.publish({ workspace: "local", workstream: "mac", epoch: "current", sequence: 1, report: validateHubReport(outline),
+    wire: new TextEncoder().encode(JSON.stringify(outline)), receivedAt: Date.parse(report.observedAt) });
+  const view = () => route(new Request(origin + "/api/v1/local/mac/view", {
+    headers: { authorization: `Basic ${btoa(`viewer:${viewer}`)}` } }));
+  const retained = await (await view()).text();
+  expect(retained).toContain("https://github.com/example/work/pull/42");
+  expect(retained).not.toContain("Legacy note without scope");
   const publication = await route(new Request(origin + "/api/v1/local/mac/reports", { method: "POST",
     headers: { authorization: `Bearer ${publisher}`, "content-type": "application/json" },
-    body: JSON.stringify({ protocol: 1, epoch: "current", sequence: 1, report: outline }) }));
+    body: JSON.stringify({ protocol: 1, epoch: "current", sequence: 2, report: outline }) }));
   expect(publication.status).toBe(201);
-  const response = await route(new Request(origin + "/api/v1/local/mac/view", { headers: { authorization: `Basic ${btoa(`viewer:${viewer}`)}` } }));
-  const body = await response.text();
+  const body = await (await view()).text();
   expect(body).toContain("https://github.com/example/work/pull/42");
   expect(body).not.toContain("Legacy note without scope");
   store.close();

@@ -59,11 +59,14 @@ test("work filters persist between Board, List, Canvas and Runs and recover from
 test("owner and viewer see every allowed choice and a separate queue hold", async ({ browser, page }) => {
   await page.goto("/#overview-view");
   await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible();
+  const finished = page.getByRole("checkbox", { name: "Hide finished" });
+  await finished.uncheck();
   await page.getByRole("searchbox", { name: "Search" }).fill("not the pending decision");
   const inboxMetric = page.getByRole("link", { name: "Needs you", exact: true });
   await expect(inboxMetric.locator("../..").locator("dd")).toHaveText("1");
   await inboxMetric.click();
   await expect(page.getByRole("searchbox", { name: "Search" })).toHaveValue("");
+  await expect(finished).not.toBeChecked();
   await expect(page.getByRole("heading", { name: "Which build should ship?" })).toBeVisible();
   await expect(page.getByText("decision: wait", { exact: true })).toBeVisible();
   await expect(page.getByText("decision: go", { exact: true })).toBeVisible();

@@ -1,10 +1,12 @@
-import { join } from "node:path";
+import { closeSync, existsSync, openSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { validateHubReport, type HubReport } from "./ledger";
 import { publicLedger } from "./public-ledger";
 import type { PrivateView } from "./view";
 import { privateWorkspace, streamConfig } from "./private-api";
 import { reportStore } from "./store";
+import { dispatchJournal } from "./dispatch";
 
 type ServerConfig = {
   origin: URL;
@@ -126,6 +128,17 @@ export function factoryHandler(config: ServerConfig) {
 
 if (import.meta.main) {
   const env = Bun.env;
+  if (Bun.argv[2] === "init-dispatch-journal") {
+    const [location, marker] = Bun.argv.slice(3);
+    if (!location || !marker || Bun.argv.length !== 5 || resolve(location) === resolve(marker)) {
+      throw new Error("Supply the private journal and separate marker paths once, during first setup");
+    }
+    process.umask(0o077);
+    closeSync(openSync(location, "wx", 0o600));
+    closeSync(openSync(marker, "wx", 0o600));
+    dispatchJournal(location, true, marker).close();
+    process.exit(0);
+  }
   const port = Number(env.FACTORY_PORT ?? "4329");
   const origin = new URL(env.FACTORY_ORIGIN ?? "http://127.0.0.1:" + port);
   const ledgerUrl = env.FACTORY_LEDGER;
@@ -144,7 +157,28 @@ if (import.meta.main) {
   const streams = configFile ? streamConfig(await Bun.file(configFile).json()) : undefined;
   const storePath = env.FACTORY_STORE;
   if (storePath) process.umask(0o077);
-  const privateApi = streams && storePath && privateWorkspace(reportStore(storePath), { streams, origin: origin.origin }) || undefined;
+  const journalPath = env.FACTORY_DISPATCH_JOURNAL;
+  const markerPath = env.FACTORY_DISPATCH_MARKER;
+  let journal: ReturnType<typeof dispatchJournal> | undefined;
+  if (journalPath || markerPath) {
+    if (!streams || !storePath || !journalPath || !markerPath || origin.protocol !== "https:") {
+      throw new Error("Delivery requires private HTTPS, a dispatch journal and its independent marker");
+    }
+    const paths = [storePath, journalPath, markerPath];
+    const files = paths.filter(existsSync).map((path) => {
+      const { dev, ino } = statSync(path, { bigint: true });
+      return `${dev}:${ino}`;
+    });
+    if (new Set(paths.map((path) => resolve(path))).size !== 3 || new Set(files).size !== files.length) {
+      throw new Error("The report store, journal and marker must be separate files");
+    }
+    try {
+      journal = dispatchJournal(journalPath, false, markerPath);
+    } catch {
+      console.error("Factory delivery is disabled. The dispatch journal and retained claim marker could not be verified.");
+    }
+  }
+  const privateApi = streams && storePath && privateWorkspace(reportStore(storePath), { streams, origin: origin.origin, journal }) || undefined;
   const first = streams?.[0];
   const server = Bun.serve({ hostname: env.FACTORY_BIND ?? "127.0.0.1", port,
     fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password, repository, privateApi,

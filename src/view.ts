@@ -1,6 +1,10 @@
 import type { HubReport, Snapshot } from "./ledger";
 import type { MarkdownLedger, readMarkdownLedgerView } from "./markdown-ledger";
 import type { Observation, RecordedRun } from "./history";
+import type { DispatchProvider, DispatchState } from "./dispatch";
+
+export type DeliveryOffer = { bindingId: string; questionId: string; choiceId: string; provider: "claude" | "codex";
+  label: string; device: string; reply: string; revision: number; proof: string };
 
 type ChatLink = { label: string; url: string };
 
@@ -33,6 +37,7 @@ export type PrivateView = {
   report: FactoryReport | null;
   remainingMs: number;
   pairings: { questionId: string; pairingId: string; provider: "claude" | "codex"; choiceId?: string; label?: string }[];
+  delivery?: { offers: DeliveryOffer[]; statuses: { questionId: string; id: string; state: DispatchState; choiceId: string; provider: DispatchProvider }[] };
 };
 
 export type FactoryReport = HubReport & { recordedRuns?: RecordedRun[]; observations?: Record<string, Observation> };

@@ -3,9 +3,11 @@ import { maxHubReportBytes, validateHubReport } from "./ledger";
 import type { FactoryReport, PrivateView } from "./view";
 import type { reportStore } from "./store";
 import type { RecordedRun } from "./history";
+import { decisionDelivery, type DeliveryGrant } from "./delivery";
+import type { dispatchJournal } from "./dispatch";
 
 const id = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/;
-const path = /^\/api\/v1\/([^/]+)\/([^/]+)\/(view|reports|open)$/;
+const path = /^\/api\/v1\/([^/]+)\/([^/]+)\/(view|reports|open|confirm|adapter)$/;
 const date = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z)?$/;
 const sessionTtl = 2 * 60 * 60 * 1000;
 const hash = (value: string) => createHash("sha256").update(value).digest();
@@ -13,7 +15,7 @@ const noCache = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosnif
 
 type Pairing = { id: string; questionId: string; digest: string; provider: "claude" | "codex"; url: string; choiceId?: string; label?: string };
 type Stream = { workspace: string; workstream: string; epoch: string; owner: string; viewer?: string; publisher: string;
-  maxAgeMs?: number; pairings?: Pairing[] };
+  maxAgeMs?: number; pairings?: Pairing[]; delivery?: DeliveryGrant[] };
 
 function record(input: unknown): Record<string, unknown> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("object");
@@ -59,7 +61,8 @@ function nativePairings(input: unknown): Pairing[] {
 export function streamConfig(input: unknown): Stream[] {
   if (!Array.isArray(input) || input.length === 0) throw new Error("Configure at least one scoped workstream");
   const seen = new Set<string>();
-  return input.map((entry) => {
+  const credentials = new Set<string>();
+  const streams = input.map((entry) => {
     const row = record(entry);
     const scope = { workspace: identifier(row.workspace), workstream: identifier(row.workstream), epoch: identifier(row.epoch) };
     const key = `${scope.workspace}/${scope.workstream}`;
@@ -69,12 +72,31 @@ export function streamConfig(input: unknown): Stream[] {
     const publisher = token(row.publisher);
     const viewer = row.viewer === undefined ? undefined : token(row.viewer);
     if (new Set([owner, publisher, viewer]).size !== 3) throw new Error("Use distinct role credentials");
+    credentials.add(owner); credentials.add(publisher); if (viewer) credentials.add(viewer);
     const maxAgeMs = row.maxAgeMs;
     if (maxAgeMs !== undefined && (typeof maxAgeMs !== "number" || !Number.isSafeInteger(maxAgeMs) || maxAgeMs < 1000 || maxAgeMs > sessionTtl)) {
       throw new Error("Invalid observation lifetime");
     }
-    return { ...scope, maxAgeMs, owner, publisher, viewer, pairings: nativePairings(row.pairings) };
+    const pairings = nativePairings(row.pairings);
+    const grants = row.delivery;
+    if (grants !== undefined && (!Array.isArray(grants) || grants.length > 2000)) throw new Error("delivery");
+    const delivery: DeliveryGrant[] = (grants ?? []).map((value: unknown) => {
+      const grant = record(value);
+      const pairing = identifier(grant.pairing);
+      if (!pairings.some(({ id }) => id === pairing)) throw new Error("delivery.pairing");
+      return { id: identifier(grant.id), device: text(grant.device, 120, "delivery.device"), credential: token(grant.credential),
+        account: identifier(grant.account), session: identifier(grant.session), nativeQuestion: identifier(grant.nativeQuestion), pairing };
+    });
+    if (new Set(delivery.map(({ id }) => id)).size !== delivery.length || new Set(delivery.map(({ pairing }) => pairing)).size !== delivery.length) {
+      throw new Error("Duplicate delivery binding");
+    }
+    return { ...scope, maxAgeMs, owner, publisher, viewer, pairings, delivery };
   });
+  for (const grant of streams.flatMap(({ delivery }) => delivery)) {
+    if (credentials.has(grant.credential)) throw new Error("Use a separate credential for each delivery grant");
+    credentials.add(grant.credential);
+  }
+  return streams;
 }
 
 function text(value: unknown, length: number, field: string) {
@@ -120,11 +142,16 @@ function readReport(value: unknown): FactoryReport {
       return [[key, { id, workstreams, note }]];
     }));
   }
-  const omitUnscopedProse = <T extends { id: string; detail?: string }>(entries: T[]) => entries.map((entry) =>
-    report.observations?.[entry.id] ? entry : { ...entry, detail: undefined });
-  report.deliveries = omitUnscopedProse(report.deliveries);
-  if (report.recordedRuns) report.recordedRuns = omitUnscopedProse(report.recordedRuns);
-  return report;
+  return scopedHistory(report);
+}
+
+function scopedHistory(report: FactoryReport): FactoryReport {
+  const observations = Object.fromEntries(Object.entries(report.observations ?? {}).filter(([, entry]) =>
+    entry.workstreams.length === 1 && entry.workstreams[0] === report.workstreamId));
+  const scoped = <T extends { id: string; detail?: string }>(entries: T[]) => entries.map((entry) =>
+    Object.hasOwn(observations, entry.id) ? entry : { ...entry, detail: undefined });
+  return { ...report, observations, deliveries: scoped(report.deliveries),
+    recordedRuns: report.recordedRuns && scoped(report.recordedRuns) };
 }
 
 async function requestJson(request: Request) {
@@ -147,8 +174,10 @@ async function requestJson(request: Request) {
   }
 }
 
-export function privateWorkspace(store: ReturnType<typeof reportStore>, config: { streams: Stream[]; origin: string; clock?: () => number }) {
+export function privateWorkspace(store: ReturnType<typeof reportStore>, config: { streams: Stream[]; origin: string; clock?: () => number;
+  journal?: ReturnType<typeof dispatchJournal> }) {
   const now = config.clock ?? Date.now;
+  const delivery = config.journal && decisionDelivery(store, config.journal, now);
   const allowed = new Map(config.streams.map((stream) => [`${stream.workspace}/${stream.workstream}`, { ...stream,
     ownerAuth: hash(`Basic ${btoa(`owner:${stream.owner}`)}`), viewerAuth: stream.viewer && hash(`Basic ${btoa(`viewer:${stream.viewer}`)}`),
     publisherAuth: hash(`Bearer ${stream.publisher}`) }]));
@@ -171,11 +200,23 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
     const [_, workspace, workstream, route] = path.exec(url.pathname) ?? [];
     const stream = allowed.get(`${workspace}/${workstream}`);
     if (!route) return json({ error: "not_found" }, 404);
-    if (route === "view" || route === "open") {
+    if (route === "view" || route === "open" || route === "confirm") {
       if (!membership.length) return json({ error: "authentication_required" }, 401, true);
       if (!stream || !membership.includes(stream)) return json({ error: "not_found" }, 404);
     }
     if (!stream) return json({ error: "authentication_required" }, 401);
+    if ((route === "confirm" || route === "adapter") && request.method === "POST") {
+      if (!delivery) return json({ error: "delivery_disabled" }, 404);
+      if (route === "confirm" && (origin !== config.origin || !timingSafeEqual(auth, stream.ownerAuth))) {
+        return json({ error: "confirmation_authority" }, 403);
+      }
+      let payload;
+      try { payload = (await requestJson(request)).body; }
+      catch { return json({ error: "invalid_request", field: "body" }, 422); }
+      const [status, response] = route === "confirm" ? delivery.confirm(stream, payload, request.headers.get("x-factory-confirmation")) :
+        delivery.adapter(stream, payload, request.headers.get("authorization"));
+      return json(response, status);
+    }
     const maxAge = stream.maxAgeMs ?? sessionTtl;
     if ((route === "view" || route === "open") && request.method === "GET") {
       const owner = timingSafeEqual(auth, stream.ownerAuth);
@@ -201,10 +242,11 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
         return pairing ? new Response(null, { status: 303, headers: { ...noCache, "Referrer-Policy": "no-referrer", Location: pairing.url } }) :
           json({ error: "stale_binding" }, 409);
       }
-      const result: PrivateView = { schemaVersion: 1, revision: entry?.revision ?? 0, report: entry?.report ?? null,
+      const result: PrivateView = { schemaVersion: 1, revision: entry?.revision ?? 0, report: entry ? scopedHistory(entry.report) : null,
         storeId, state: remainingMs ? "fresh" : entry ? "stale" : "empty",
         grantId: pairings.length ? stream.epoch : null, pairings: pairings.map(({ id, questionId, provider, choiceId, label }) =>
-          ({ pairingId: id, questionId, provider, choiceId, label })), remainingMs };
+          ({ pairingId: id, questionId, provider, choiceId, label })), remainingMs,
+        ...(delivery && owner && entry ? { delivery: delivery.view(stream, entry.report.questions) } : {}) };
       return json(result, 200);
     }
     if (route !== "reports" || request.method !== "POST") return json({ error: "method" }, 405);

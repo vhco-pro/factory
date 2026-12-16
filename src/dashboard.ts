@@ -1,7 +1,7 @@
 import type { HubReport } from "./ledger";
 import { bareLinks, markdownLinks, referenceAt, referenceUrl, repositoryLink } from "./forge";
 import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
-import type { DashboardView, FactoryReport, PrivateView } from "./view";
+import type { DashboardView, DeliveryOffer, FactoryReport, PrivateView } from "./view";
 import { defaultFilters, facets, matchesFilters, readFilters, toggleValue, type Facet, type FilterRow } from "./filters";
 import { historyTimeline, ownerHolds } from "./history";
 
@@ -507,7 +507,16 @@ function privateDashboard(config: BrowserConfig) {
   const sourceLink = element("cockpit-source-link") as HTMLAnchorElement;
   const sourceUrl = config.ledger && repositoryLink(config.repository, config.ledger);
   const detail = element("cockpit-detail") as HTMLDialogElement;
+  const confirmDialog = element("factory-confirm") as HTMLDialogElement;
+  const send = element("factory-confirm-send") as HTMLButtonElement;
+  const cancel = element("factory-confirm-cancel") as HTMLButtonElement;
+  let pendingOffer: DeliveryOffer | undefined;
+  let submitting = false;
   element("cockpit-detail-close").addEventListener("click", () => detail.close());
+  cancel.addEventListener("click", () => confirmDialog.close());
+  confirmDialog.addEventListener("cancel", (event) => { if (submitting) event.preventDefault(); });
+  confirmDialog.addEventListener("close", () => { pendingOffer = undefined; });
+  send.addEventListener("click", () => { if (pendingOffer && !submitting) void confirmReply(pendingOffer); });
   let currentView: View = "overview";
   let zoom = 100;
   const filterKey = "factory.filters:" + config.scope;
@@ -716,7 +725,7 @@ function privateDashboard(config: BrowserConfig) {
       ${question.recommendation
         ? `<p><strong>Recommendation</strong> ${forgeText(question.recommendation)}</p>` : ""}
       ${question.options.length ? `<ul class="ask-options">${question.options.map((option) => `
-        <li class="choice-row${option.recommended ? " recommended-option" : ""}">
+        <li class="choice-row${option.recommended ? " recommended-option" : ""}" data-delivery-choice="${text(option.id)}">
           <div class="choice-summary"><div class="choice-heading"><strong>${forgeText(option.label)}</strong>
             ${option.recommended ? '<span class="recommendation-label">Recommended</span>' : ""}</div>
             ${option.detail ? `<p>${forgeText(option.detail)}</p>` : ""}
@@ -729,7 +738,9 @@ function privateDashboard(config: BrowserConfig) {
             <a class="ask-chat-link" data-choice-link></a><span data-choice-destination></span>
             <span class="native-guidance" id="choice-guidance-${text(question.id)}-${text(option.id)}" data-choice-guidance hidden>Check the active conversation in the Claude terminal before replying.</span>
           </div>
+          <div class="choice-delivery" data-delivery-options></div>
         </li>`).join("")}</ul>` : ""}
+      <p data-delivery-status class="native-guidance" role="status" hidden></p>
       <p class="native-guidance" data-native-fallback>Find the original question in native chat.</p>
     </article>`;
     }).join("") : '<p class="empty">No unanswered questions match this view.</p>';
@@ -737,6 +748,65 @@ function privateDashboard(config: BrowserConfig) {
     if (holds.length) list.insertAdjacentHTML("beforeend", `<section class="owner-holds" aria-labelledby="hold-title">
       <h3 id="hold-title">Queue holds <span>${holds.length}</span></h3><ul>${holds.map((hold) => `<li><strong>${forgeText("issue #" + hold.number)} ${text(hold.title)}</strong><span>${forgeText(hold.next ?? "")}</span></li>`).join("")}</ul></section>`);
     updateLinks();
+  }
+
+  const deliveryStatuses = { queued: "Waiting for the enrolled chat", claimed: "Delivered to the waiting tool. Chat acknowledgement pending.",
+    unconfirmed: "Delivery unconfirmed. Check the original chat before replying again.",
+    expired: "This reply expired before delivery." };
+
+  function updateDelivery() {
+    for (const card of questions.querySelectorAll<HTMLElement>("[data-hub-question]")) {
+      const questionId = card.dataset.hubQuestion;
+      const statusNode = card.querySelector<HTMLElement>("[data-delivery-status]")!;
+      const status = retained?.delivery?.statuses.find((item) => item.questionId === questionId);
+      const content = !status ? "" : status.state === "accepted" ?
+        `Accepted by ${status.provider === "claude" ? "Claude" : "Codex"}` : deliveryStatuses[status.state];
+      if (statusNode.textContent !== content) statusNode.textContent = content;
+      statusNode.hidden = !status;
+      for (const row of card.querySelectorAll<HTMLElement>("[data-delivery-choice]")) {
+        const container = row.querySelector<HTMLElement>("[data-delivery-options]")!;
+        const offers = state === "fresh" && linksConfirmed && !status ? (retained?.delivery?.offers ?? []).filter((offer) =>
+          offer.questionId === questionId && offer.choiceId === row.dataset.deliveryChoice) : [];
+        const markup = offers.map((offer) => `<button type="button" class="cockpit-button" data-delivery-binding="${text(offer.bindingId)}">Reply to ${text(offer.label)} · ${text(offer.device)}</button>`).join("");
+        if (container.innerHTML !== markup) container.innerHTML = markup;
+      }
+    }
+  }
+
+  questions.addEventListener("click", (event) => {
+    const target = event.target instanceof Element && event.target.closest<HTMLElement>("[data-delivery-binding]");
+    if (!target || confirmDialog.open || state !== "fresh" || !linksConfirmed) return;
+    const offer = retained?.delivery?.offers.find(({ bindingId, choiceId, questionId }) => bindingId === target.dataset.deliveryBinding &&
+      choiceId === target.closest<HTMLElement>("[data-delivery-choice]")?.dataset.deliveryChoice &&
+      questionId === target.closest<HTMLElement>("[data-hub-question]")?.dataset.hubQuestion);
+    if (!offer) return;
+    pendingOffer = offer;
+    element("factory-confirm-destination").textContent = `${offer.provider === "claude" ? "Claude" : "Codex"} · ${offer.label} · ${offer.device}`;
+    element("factory-confirm-text").textContent = offer.reply;
+    element("factory-confirm-status").textContent = "";
+    confirmDialog.showModal();
+    cancel.focus();
+  });
+
+  async function confirmReply(offer: DeliveryOffer) {
+    submitting = send.disabled = cancel.disabled = true;
+    try {
+      const response = await fetch(config.scope + "/confirm", { method: "POST", signal: AbortSignal.timeout(6000),
+        headers: { "Content-Type": "application/json", "X-Factory-Confirmation": offer.proof },
+        body: JSON.stringify({ bindingId: offer.bindingId, questionId: offer.questionId, choiceId: offer.choiceId, revision: offer.revision }) });
+      if (!response.ok) {
+        element("factory-confirm-status").textContent = "The confirmation was refused. Check the current decision before trying again.";
+        void check();
+        return;
+      }
+      confirmDialog.close();
+      void check();
+    } catch {
+      element("factory-confirm-status").textContent = "Factory could not confirm the request. Check the decision status before retrying.";
+      void check();
+    } finally {
+      submitting = send.disabled = cancel.disabled = false;
+    }
   }
 
   function updateLinks() {
@@ -1054,7 +1124,8 @@ function privateDashboard(config: BrowserConfig) {
         evidence: delivery.source, note: delivery.detail,
         observation: report.observations?.[delivery.id] })),
       ...report.sessions.filter(isArchived).map((session) => ({ id: "session:" + session.id, kind: "Archived session", title: session.name,
-        status: sessionStates[session.state], time: session.checkedAt ?? undefined, evidence: undefined, note: session.activity,
+        status: sessionStates[session.state], time: session.checkedAt ?? undefined, evidence: session.reference && referenceRepository
+          ? referenceUrl(referenceRepository, session.reference.kind, session.reference.number) : undefined, note: session.activity,
         observation: undefined })),
     ];
     const timeline = historyTimeline(rows, new Set([report.workstreamId]));
@@ -1243,6 +1314,7 @@ function privateDashboard(config: BrowserConfig) {
     element("workstream-questions").setAttribute("data-report-state", state);
     element("workstream-view").hidden = !retained?.report;
     updateLinks();
+    updateDelivery();
   }
 
   function expire() {
@@ -1334,7 +1406,7 @@ function privateDashboard(config: BrowserConfig) {
     if (event.target instanceof Element && event.target.closest('[data-open-inbox], [data-view="decisions"]')) {
       event.preventDefault();
       window.location.hash = "decisions";
-      preferences = { ...defaultFilters }; search.value = ""; saveFilters();
+      preferences = { ...defaultFilters, hideFinished: preferences.hideFinished }; search.value = ""; saveFilters();
     }
   });
   window.addEventListener("hashchange", () => {

@@ -583,6 +583,8 @@ h3 { font-size: 1.0625rem; font-weight: 680; line-height: 1.34; text-wrap: prett
 .reply-actions { display: flex; justify-content: end; gap: .6rem; margin-top: 1rem; }
 #confirm-reply { background: #244473; }
 .copy:disabled { opacity: .65; cursor: default; }
+.choice-delivery:empty { display: none; }
+.choice-delivery .cockpit-button { white-space: normal; }
 
 .ask-heading:has(.ask-chat-link) {
   display: grid;
