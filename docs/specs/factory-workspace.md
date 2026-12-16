@@ -1,6 +1,6 @@
 ---
-status: planned
-status_description: "The owner accepted the Decisions evidence and Canvas amendments."
+status: in-progress
+status_description: "Building and verifying the Decisions evidence and Canvas amendments."
 issue: null
 branch: feature/factory-workspace
 goal: "An owner follows a live workstream and answers its open decisions through a private, independently hosted dashboard."
