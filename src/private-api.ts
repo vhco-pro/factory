@@ -206,6 +206,10 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
       if (!membership.length) return json({ error: "authentication_required" }, 401, true);
       if (!stream || !membership.includes(stream)) return json({ error: "not_found" }, 404);
     }
+    if (route === "adapter" && !stream?.delivery?.some(({ credential }) =>
+      timingSafeEqual(auth, hash(`Bearer ${credential}`)))) {
+      return json({ error: "adapter_authentication" }, 401);
+    }
     if (!stream) return json({ error: "authentication_required" }, 401);
     if (route === "history" && request.method === "GET") {
       const selected = new Set(url.searchParams.getAll("workstream"));

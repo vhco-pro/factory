@@ -62,7 +62,7 @@ test("the owner sees the exact reply before delivery and the enrolled CLI can ac
   const scope = browserName === "firefox" ? deliveryScopes.firefox : deliveryScopes.chromium;
   const adapter = (action: string, attemptId?: string) => page.request.post(`/api/v1/rehearsal/${scope}/adapter`, {
     headers: { authorization: `Bearer ${deliveryCredential(scope)}` },
-    data: { action, attemptId, bindingId: "fixture-device", provider: "codex", session: fixtureThread, nativeQuestion: "pending-ship",
+    data: { protocol: 2, action, attemptId, bindingId: "fixture-device", provider: "codex", session: fixtureThread, nativeQuestion: "pending-ship",
       nonce: "a".repeat(64) },
   });
   expect(await (await adapter("poll")).json()).toEqual({ waiting: true });
@@ -80,14 +80,19 @@ test("the owner sees the exact reply before delivery and the enrolled CLI can ac
   await dialog.getByRole("button", { name: "Send reply" }).click();
   await expect(dialog).toBeHidden();
   const { attempt } = await (await adapter("poll")).json();
-  expect(attempt.reply).toBe("decision: go");
+  expect(attempt.reply).toBeUndefined();
+  expect((await adapter("ack", attempt.id)).status()).toBe(409);
+  const { attempt: released } = await (await adapter("take", attempt.id)).json();
+  expect(released.reply).toBe("decision: go");
+  expect((await adapter("take", attempt.id)).status()).toBe(409);
   expect((await adapter("poll")).status()).toBe(409);
   expect(await (await adapter("ack", attempt.id)).json()).toMatchObject({ state: "accepted", provider: "codex" });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText("Accepted by Codex", { exact: true })).toBeVisible();
+  await expect(page.getByText("Codex adapter acknowledged the reply", { exact: true })).toBeVisible();
 });
 
 test("Runs reveals a shared observation only while both authorized workstreams are selected", async ({ page }) => {
+  await page.clock.install();
   await page.goto("/#runs");
   const runs = page.getByRole("region", { name: "Run history" });
   await expect(runs.getByText("Fedora deployment", { exact: true })).toBeVisible();
@@ -100,6 +105,16 @@ test("Runs reveals a shared observation only while both authorized workstreams a
   await expect(runs.getByText("Fedora deployment", { exact: true })).toHaveCount(0);
   await expect(note).toHaveCount(0);
   await expect(runs.locator('a[href="https://github.com/example/work/pull/45"]')).toBeVisible();
+  await page.getByRole("checkbox", { name: "fedora", exact: true }).check();
+  await page.getByLabel("Archive", { exact: true }).selectOption("all");
+  await page.getByRole("searchbox", { name: "Search" }).fill("#212");
+  const foreignIssue = runs.locator('a[href="https://github.com/example/fedora/issues/212"]');
+  await expect(foreignIssue).toBeVisible();
+  await foreignIssue.focus();
+  const refresh = page.waitForResponse((response) => response.url().includes("/history?"));
+  await page.clock.fastForward(16_000);
+  expect((await refresh).ok()).toBe(true);
+  await expect(foreignIssue).toBeFocused();
 });
 
 test("the overview opens a reported next step and links its queue hold to GitHub", async ({ page }) => {

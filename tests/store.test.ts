@@ -130,6 +130,14 @@ test("the private dashboard opens the caller's authorized workstream and conceal
   expect(sibling.status).toBe(404);
   expect(absent.status).toBe(sibling.status);
   expect(await sibling.text()).toBe(await absent.text());
+  const adapter = (scope: string) => handle(new Request(origin + `/api/v1/local/${scope}/adapter`, {
+    method: "POST", headers: { authorization: `Basic ${btoa(`owner:${key("owner")}`)}`, "content-type": "application/json" },
+    body: "{}",
+  }));
+  const siblingAdapter = await adapter("second");
+  const absentAdapter = await adapter("absent");
+  expect(siblingAdapter.status).toBe(absentAdapter.status);
+  expect(await siblingAdapter.text()).toBe(await absentAdapter.text());
   const membershipResponse = await request("/api/v1/workstreams", key("owner"));
   expect(await membershipResponse.json()).toEqual({ workstreams: [{ workspace: "local", workstream: "mac" }] });
   store.close();

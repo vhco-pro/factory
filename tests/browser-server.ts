@@ -48,7 +48,9 @@ if (import.meta.main) {
     }))];
   const api = privateWorkspace(store, { origin: url, streams, journal: dispatchJournal(":memory:", true) });
   for (const { workspace, workstream } of streams) {
-    const source = workstream === "fedora" ? { ...legacyReport, sessions: [], questions: [], queue: [],
+    const source = workstream === "fedora" ? { ...legacyReport, referenceRepository: "https://github.com/example/fedora",
+      sessions: [{ ...session, id: "archive-fedora", name: "Fedora archive", state: "done", archived: true,
+        reference: { kind: "issue", number: 212, state: "closed" } }], questions: [], queue: [],
       deliveries: [{ id: "shared-fedora", title: "Fedora deployment", recordedAt: observedAt, source: "https://github.com/example/work/pull/46" }],
       observations: { "shared-fedora": shared } } : report;
     const seed = await api(new Request(`${url}/api/v1/${workspace}/${workstream}/reports`, { method: "POST",

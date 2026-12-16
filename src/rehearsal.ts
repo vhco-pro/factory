@@ -31,15 +31,19 @@ export function rehearseReply(choiceId: string) {
       wire: new TextEncoder().encode(JSON.stringify(report)), receivedAt: now });
     const delivery = decisionDelivery(store, journal, () => now);
     const nonce = key();
-    const receiver = { bindingId: grant.id, provider: "codex", session: grant.session, nativeQuestion: grant.nativeQuestion, nonce };
+    const receiver = { protocol: 2, bindingId: grant.id, provider: "codex", session: grant.session, nativeQuestion: grant.nativeQuestion, nonce };
     const auth = "Bearer " + grant.credential;
     delivery.adapter(stream, { ...receiver, action: "poll" }, auth);
     const offer = delivery.view(stream, report.questions).offers.find(({ choiceId }) => choiceId === choice.id);
     if (!offer) throw new Error("The rehearsal offer could not be verified");
     const intent = { bindingId: grant.id, questionId, choiceId: choice.id, revision: offer.revision };
     if (delivery.confirm(stream, intent, offer.proof)[0] !== 200) throw new Error("The rehearsal confirmation was refused");
-    const [status, response] = delivery.adapter(stream, { ...receiver, action: "poll" }, auth);
-    if (status !== 200 || !("attempt" in response) || response.attempt.reply !== choice.reply) throw new Error("The test receiver got an unexpected reply");
+    const [claimed, reservation] = delivery.adapter(stream, { ...receiver, action: "poll" }, auth);
+    if (claimed !== 200 || !("attempt" in reservation)) throw new Error("The test receiver could not claim the reply");
+    const [status, response] = delivery.adapter(stream, { ...receiver, action: "take", attemptId: reservation.attempt.id }, auth);
+    if (status !== 200 || !("attempt" in response) || !("reply" in response.attempt) || response.attempt.reply !== choice.reply) {
+      throw new Error("The test receiver got an unexpected reply");
+    }
     if (delivery.adapter(stream, { ...receiver, action: "ack", attemptId: response.attempt.id }, auth)[0] !== 200) {
       throw new Error("The test receiver could not acknowledge the reply");
     }

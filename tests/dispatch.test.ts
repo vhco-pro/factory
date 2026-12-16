@@ -25,15 +25,19 @@ test("dispatch journal only returns an answer once, including across restart", (
     first.close();
     copyFileSync(file, older);
     const active = dispatchJournal(file, false, marker);
-    expect(active.claim(request.scope, request.question, "native-wait-b", 11, () => "wrong chat")).toBeNull();
-    expect(active.claim(request.scope, request.question, request.gate, 11, () => undefined)).toBeNull();
-    expect(active.claim(request.scope, request.question, request.gate, 11, () => "decision: go")).toEqual({ id: attempt.id, choiceId: "go", reply: "decision: go" });
+    expect(active.claim(request.scope, request.question, "native-wait-b", 11, () => true)).toBeNull();
+    expect(active.claim(request.scope, request.question, request.gate, 11, () => false)).toBeNull();
+    expect(active.claim(request.scope, request.question, request.gate, 11, () => true)).toEqual({ id: attempt.id, choiceId: "go" });
+    expect(active.acknowledge(request.scope, request.question, request.gate, attempt.id, 12)).toBeNull();
+    expect(active.take(request.scope, request.question, request.gate, attempt.id, 12, () => "decision: go"))
+      .toEqual({ id: attempt.id, choiceId: "go", reply: "decision: go" });
     active.close();
     expect(() => dispatchJournal(older, false, marker)).toThrow("does not cover");
     expect(() => dispatchJournal(file, false, join(dir, "missing-marker.sqlite"))).toThrow();
 
     const restarted = dispatchJournal(file, false, marker);
-    expect(restarted.claim(request.scope, request.question, request.gate, 12, () => "duplicate")).toBeNull();
+    expect(restarted.claim(request.scope, request.question, request.gate, 12, () => true)).toBeNull();
+    expect(restarted.take(request.scope, request.question, request.gate, attempt.id, 12, () => "duplicate")).toBeNull();
     expect(restarted.status(request.scope, request.question, 31)?.state).toBe("unconfirmed");
     expect(restarted.acknowledge(request.scope, request.question, "native-wait-b", attempt.id, 32)).toBeNull();
     expect(restarted.acknowledge(request.scope, request.question, request.gate, attempt.id, 33)?.state).toBe("accepted");
@@ -115,18 +119,24 @@ test("the owner confirms one exact waiting CLI gate and the sibling receives no 
     const makeRequest = (route: string, method: string, auth: string, body?: unknown, proof?: string) =>
       endpoint(new Request(origin + scope + route, { method, headers: { authorization: auth, origin, "Content-Type": "application/json",
         ...(proof ? { "X-Factory-Confirmation": proof } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }));
-    const publish = (sequence: number) => makeRequest("/reports", "POST", `Bearer ${publisher}`,
-      { protocol: 1, epoch: "current", sequence, report: refreshedReport });
+    const publish = (sequence: number, current = refreshedReport) => makeRequest("/reports", "POST", `Bearer ${publisher}`,
+      { protocol: 1, epoch: "current", sequence, report: current });
     expect((await publish(2)).status).toBe(201);
-    const poll = () => waitingRequest(claude, { action: "poll", nonce: "b".repeat(64) }, (url, init) => endpoint(new Request(url, init)));
+    const adapter = (action: string, attemptId?: string) =>
+      waitingRequest(claude, { action, attemptId, nonce: "b".repeat(64) }, (url, init) => endpoint(new Request(url, init)));
+    const poll = () => adapter("poll");
     expect(await poll()).toEqual({ waiting: true });
     const currentView = await (await makeRequest("/view", "GET", ownerAuth)).json() as PrivateView;
     const next = currentView.delivery!.offers[0];
     expect((await makeRequest("/confirm", "POST", ownerAuth, {
       bindingId: next.bindingId, questionId: next.questionId, choiceId: next.choiceId, revision: next.revision,
     }, next.proof)).status).toBe(200);
-    expect((await publish(3)).status).toBe(201);
-    expect(await poll()).toEqual({ waiting: true });
+    const claimed = await poll() as { attempt: { id: string; choiceId: string } };
+    expect(claimed.attempt).toEqual({ id: expect.any(String), choiceId: "claude" });
+    await expect(adapter("ack", claimed.attempt.id)).rejects.toThrow("409");
+    expect((await publish(3, { ...refreshedReport, questions: [] })).status).toBe(201);
+    await expect(adapter("take", claimed.attempt.id)).rejects.toThrow("409");
+    await expect(adapter("ack", claimed.attempt.id)).rejects.toThrow("409");
   } finally {
     await Promise.allSettled([candidate, sibling]);
     store.close();

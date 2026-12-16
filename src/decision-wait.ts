@@ -17,7 +17,7 @@ export async function waitingRequest(config: WaitConfig, call: Record<string, un
   const url = new URL(`/api/v1/${config.workspace}/${config.workstream}/adapter`, origin);
   const response = await fetchAdapter(url, { method: "POST", redirect: "error", signal: AbortSignal.timeout(4_000),
     headers: { authorization: `Bearer ${config.credential}`, "content-type": "application/json" },
-    body: JSON.stringify({ ...call, bindingId: config.bindingId, provider: config.provider, session: config.session, nativeQuestion: config.nativeQuestion }) });
+    body: JSON.stringify({ ...call, protocol: 2, bindingId: config.bindingId, provider: config.provider, session: config.session, nativeQuestion: config.nativeQuestion }) });
   if (!response.ok) throw new Error(`Factory adapter refused the operation (${response.status})`);
   const value: unknown = await response.json();
   if (!value || typeof value !== "object") throw new Error("Invalid response from Factory");
@@ -32,9 +32,14 @@ export async function waitForDecision(config: WaitConfig, settings: { timeoutMs?
     while (Date.now() < deadline) {
       const response = await waitingRequest(config, { action: "poll", nonce }, settings.fetchAdapter);
       if ("attempt" in response && response.attempt && typeof response.attempt === "object" &&
-          "id" in response.attempt && typeof response.attempt.id === "string" && "reply" in response.attempt && typeof response.attempt.reply === "string") {
+          "id" in response.attempt && typeof response.attempt.id === "string") {
+        const attemptId = response.attempt.id;
+        const payload = await waitingRequest(config, { action: "take", attemptId, nonce }, settings.fetchAdapter);
+        if (!("attempt" in payload) || !payload.attempt || typeof payload.attempt !== "object" ||
+          !("id" in payload.attempt) || payload.attempt.id !== attemptId ||
+          !("reply" in payload.attempt) || typeof payload.attempt.reply !== "string") throw new Error("Invalid released reply from Factory");
         received = true;
-        return { attemptId: response.attempt.id, reply: response.attempt.reply, nonce };
+        return { attemptId, reply: payload.attempt.reply, nonce };
       }
       if (!("waiting" in response) || response.waiting !== true) throw new Error("Invalid pending response from Factory");
       await Bun.sleep(settings.pollMs ?? 600);

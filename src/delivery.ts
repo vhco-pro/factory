@@ -83,6 +83,7 @@ export function decisionDelivery(store: ReturnType<typeof reportStore>, journal:
       if (!grant || !authorization || !timingSafeEqual(Buffer.from(digestValue(authorization)), Buffer.from(digestValue(`Bearer ${grant.credential}`)))) {
         return [401, { error: "adapter_authentication" }] as const;
       }
+      if (body.protocol !== 2) return [422, { field: "protocol" }] as const;
       const bound = target(stream, grant);
       if (!bound || body.session !== grant.session || body.nativeQuestion !== grant.nativeQuestion ||
         typeof body.nonce !== "string" || !/^[a-f0-9]{64}$/.test(body.nonce)) return [422, { field: "nativeQuestion" }] as const;
@@ -98,15 +99,21 @@ export function decisionDelivery(store: ReturnType<typeof reportStore>, journal:
         if (gates.get(bound.key)?.key === key) gates.delete(bound.key);
         return [200, { closed: true }] as const;
       }
-      if (body.action !== "poll") return [422, { field: "action" }] as const;
       const options = choices(stream, bound.pairing);
       const active = gates.get(bound.key);
+      const replyFor = (id: string, proof: string) => {
+        if (!options || proof !== confirmation(stream, options.revision, key, id)) return;
+        return options.values.find((item) => item.id === id)?.reply;
+      };
+      if (body.action === "take" && typeof body.attemptId === "string") {
+        if (!active || active.key !== key || active.until <= current) return [409, blocked] as const;
+        const reply = journal.take(scope(stream), question, key, body.attemptId, current, replyFor);
+        return reply ? [200, { attempt: reply }] as const : [409, blocked] as const;
+      }
+      if (body.action !== "poll") return [422, { field: "action" }] as const;
       if (!options || active && active.until > current && active.key !== key) return [409, blocked] as const;
       gates.set(bound.key, { key, until: current + gateLifetime });
-      const attempt = journal.claim(scope(stream), question, key, current, (id, proof) => {
-        if (proof !== confirmation(stream, options.revision, key, id)) return;
-        return options.values.find((item) => item.id === id)?.reply;
-      });
+      const attempt = journal.claim(scope(stream), question, key, current, (id, proof) => replyFor(id, proof) !== undefined);
       if (attempt) return [200, { attempt, provider: bound.pairing.provider }] as const;
       const status = journal.status(scope(stream), question, current);
       return status && status.state !== "queued" ? [409, blocked] as const : [200, { waiting: true }] as const;

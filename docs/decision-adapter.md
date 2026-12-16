@@ -1,4 +1,4 @@
-# Factory decision adapter v1
+# Factory decision adapter v2
 
 The adapter needs the Bun version in `BUN_VERSION` on macOS or Linux. Compare `REVISION` with the Factory candidate and verify the archive's published SHA-256 before extracting it. A Factory operator must first enroll the specific provider account, device, conversation and question. Run the adapter from the enrolled chat's tool for that question.
 
@@ -9,7 +9,9 @@ bun factory-decision.mjs wait --config "$configuration"
 bun factory-decision.mjs ack --config "$configuration" --attempt "$attempt_id" --nonce "$nonce"
 ```
 
-The wait polls `POST /api/v1/{workspace}/{workstream}/adapter`. It returns one JSON object with `attemptId`, `reply` and `nonce` when the owner confirms a choice. Call `ack` only after the current chat receives that exact result. A refused, expired or unconfirmed attempt requires checking the original conversation before any manual reply. A device should keep published question IDs unique across distinct native questions.
+The wait polls `POST /api/v1/{workspace}/{workstream}/adapter` using adapter protocol 2. A claim returns only an attempt ID. The wait then takes the reply using the same gate, which Factory checks again against the current question and report. It returns one JSON object with `attemptId`, `reply` and `nonce` only after that step succeeds. Call `ack` after the current chat has received that exact result. Factory records the enrolled adapter's acknowledgement. A refused, expired or unconfirmed attempt requires checking the original conversation before any manual reply. Use distinct published question IDs for distinct native questions.
+
+Use the adapter and journal with their matching Factory release. An older dispatch journal keeps a newer server in read mode until the operator has reconciled held attempts using their original application and native conversations.
 
 The private owner and publication API uses the same workspace and workstream path prefix. `POST /reports` accepts protocol 1, an approved epoch, an increasing sequence and a typed report. `GET /view` exposes the current scoped report and permitted actions. `POST /confirm` accepts a workstream owner's same-origin confirmation with the current proof, binding, revision, question and choice. An adapter cannot publish or confirm a reply.
 
