@@ -13,6 +13,7 @@ covers:
   - .containerignore
   - docs/decision-adapter.md
   - playwright.config.ts
+  - tsconfig.json
   - .github/workflows/
   - scripts/
   - src/
