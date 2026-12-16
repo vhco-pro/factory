@@ -1,6 +1,6 @@
 ---
-status: draft
-status_description: "The Decisions evidence and Canvas amendments are under review."
+status: planned
+status_description: "The owner accepted the Decisions evidence and Canvas amendments."
 issue: null
 branch: feature/factory-workspace
 goal: "An owner follows a live workstream and answers its open decisions through a private, independently hosted dashboard."
@@ -217,6 +217,7 @@ None. The Fedora target, public source repository and private deployment are the
 | 2026-12-16 | R-6 | implementation | `77e27ee6aab3925f3987ec4f47fbbd862817c51d` | gpt-6.2-sol | procedural | 3 not met, 2 not verified, 1 untested |
 | 2026-12-16 | R-7 | implementation | `843e1a601f63bf3d9e9290473395ae00716e7e91` | gpt-6.2-sol | procedural | 3 not met, 2 not verified, 1 untested |
 | 2026-12-16 | R-8 | spec | `3d8d424d48e39bd1771537ecae6adc359fa5df76` | gpt-6.2-sol | procedural | 12 should-fix findings |
+| 2026-12-16 | R-8 | spec | `a9bdd3edf7c7dd9fbe5aebb9b234bbe8d7acebab` | n/a | n/a | accepted by owner |
 
 ### R-1
 
