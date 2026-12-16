@@ -114,6 +114,25 @@ export async function assertQueueSummaryAndSource(page, call) {
   await page.getByRole("button", { name: "All", exact: true }).click();
   assert.deepEqual(recordedStatuses, [unknown, "Open pull request"]);
   assert.deepEqual(unknownStatuses, [unknown, unknown]);
+  await publish(call, 120_000, {
+    sessions: active,
+    queue: [
+      { number: 44, title: "Assigned fixture", sessionId: active[0].id },
+      { number: 45, title: "Unassigned fixture", next: "After review", sessionId: null },
+    ],
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const queued = page.getByRole("button", { name: "Queued", exact: true });
+  await queued.waitFor();
+  await queued.focus();
+  await page.keyboard.press("Enter");
+  const ticket = page.locator(".queued-ticket");
+  assert.equal(await ticket.count(), 1);
+  assert.equal(await ticket.getByRole("link").getAttribute("href"), repository + "/issues/45");
+  assert.match(await ticket.innerText(), /No worker assigned · After review/);
+  assert.equal(await queueNames.count(), 0);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+
 }
 
 export async function assertApostropheLinks(page, call) {

@@ -238,10 +238,29 @@ export function prepareHubReport(input: unknown) {
   return validateHubReport(input);
 }
 
+function reportQueue(input: unknown, sessions: readonly Session[]) {
+  if (!Array.isArray(input)) throw new ReportFieldError("queue", "Queue must be a list");
+  const live = new Set(sessions.filter(({ archived, activity }) => !(archived ?? archivedActivity(activity))).map(({ id }) => id));
+  const seen = new Set<number>();
+  return input.map((value, index) => {
+    const field = `queue.${index}`;
+    const { number, title, next, sessionId } = requireFields(value, ["number", "title", "sessionId"], "Queue item", ["next"], field);
+    if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0 || seen.has(number)) {
+      throw new ReportFieldError(field + ".number", "Queue issue numbers must be positive and unique");
+    }
+    if (sessionId !== null && (typeof sessionId !== "string" || !live.has(sessionId))) {
+      throw new ReportFieldError(field + ".sessionId", "Queue item must refer to a current session");
+    }
+    seen.add(number);
+    return { number, title: atReportField(field + ".title", () => line(title, "Issue title")), sessionId,
+      ...(next === undefined ? {} : { next: atReportField(field + ".next", () => line(next, "Pickup note")) }) };
+  });
+}
+
 export function validateHubReport(input: unknown) {
   const row = requireFields(input, ["schemaVersion", "workspaceId", "workstreamId", "source", "observedAt",
     "historyCoverage", "sessions", "questions", "deliveries", "decisions"], "Workstream report",
-    ["historyRange", "references", "referenceRepository"], "");
+    ["historyRange", "references", "referenceRepository", "queue"], "");
   atReportField("schemaVersion", () => version(row));
   const observedAt = atReportField("observedAt", () => reportInstant(row.observedAt, "Observation time"));
   const sessions = sessionList(row.sessions, observedAt, "sessions");
@@ -271,6 +290,10 @@ export function validateHubReport(input: unknown) {
       !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository))) {
     throw new ReportFieldError("referenceRepository", "Invalid reference repository");
   }
+  if (row.queue !== undefined && repository === undefined) {
+    throw new ReportFieldError("referenceRepository", "Queue items require a reference repository");
+  }
+  const queue = row.queue === undefined ? undefined : reportQueue(row.queue, sessions);
   const byNumber = new Map(references?.map((reference) => [reference.number, reference]));
   for (const [index, { reference }] of sessions.entries()) {
     if (!reference) continue;
@@ -280,12 +303,17 @@ export function validateHubReport(input: unknown) {
     }
     byNumber.set(reference.number, reference);
   }
+  for (const [index, item] of (queue ?? []).entries()) {
+    if (byNumber.get(item.number)?.kind === "pull-request") {
+      throw new ReportFieldError(`queue.${index}.number`, "Queue items must refer to GitHub issues");
+    }
+  }
   return {
     schemaVersion: 1 as const,
     workspaceId: atReportField("workspaceId", () => identifier(row.workspaceId, "Workspace")),
     workstreamId: atReportField("workstreamId", () => identifier(row.workstreamId, "Workstream")),
     source: atReportField("source", () => line(row.source, "Source")), observedAt, historyCoverage: coverage,
-    ...(historyRange ? { historyRange } : {}), ...(references ? { references } : {}),
+    ...(historyRange ? { historyRange } : {}), ...(references ? { references } : {}), ...(queue ? { queue } : {}),
     ...(repository !== undefined ? { referenceRepository: repository } : {}), sessions, questions,
     deliveries: reportOutcomes(row.deliveries, observedAt, true),
     decisions: reportOutcomes(row.decisions, observedAt, false),

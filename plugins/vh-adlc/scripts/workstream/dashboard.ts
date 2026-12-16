@@ -483,9 +483,10 @@ function privateDashboard(config: BrowserConfig) {
   let staleTimer: number | undefined;
   let freshness: { remainingMs: number; elapsedStart: number; wallStart: number } | undefined;
   let linksConfirmed = false;
-  let filter: "all" | "archived" | SessionState = "all";
+  let filter: "all" | "archived" | "queued" | SessionState = "all";
   let references = new Map<number, ForgeReference>();
   let referenceRepository: string | undefined;
+  const queuedFilter = filters.find((button) => button.dataset.filter === "queued");
   const archiveFilter = filters.find((button) => button.dataset.filter === "archived");
   if (archiveFilter) archiveFilter.hidden = false;
   const questions = element("workstream-questions");
@@ -694,13 +695,22 @@ function privateDashboard(config: BrowserConfig) {
     const expanded = new Set(keepRowState
       ? [...sessionsList.querySelectorAll<HTMLDetailsElement>("details[open]")].map((row) => row.dataset.session) : []);
     const focused = keepRowState ? document.activeElement?.closest<HTMLDetailsElement>("details[data-session]")?.dataset.session : undefined;
-    const visible = filter === "attention" ? [] : report.sessions.filter((session) =>
+    const queued = filter === "all" || filter === "queued" ? report.queue?.filter(({ sessionId }) => sessionId === null) ?? [] : [];
+    const visible = filter === "attention" || filter === "queued" ? [] : report.sessions.filter((session) =>
       filter === "archived" ? isArchived(session) : !isArchived(session) && (filter === "all" || filter === session.state));
     sessionsList.hidden = filter === "attention";
     const empty = element("sessions-empty");
-    empty.hidden = filter === "attention" || Boolean(visible.length);
-    empty.textContent = filter === "archived" ? "No archived sessions." :
+    empty.hidden = filter === "attention" || Boolean(visible.length || queued.length);
+    empty.textContent = filter === "queued" ? "No tickets without a worker." :
+      filter === "archived" ? "No archived sessions." :
       report.sessions.length ? "No sessions match this filter." : "No sessions have been reported.";
+    const ticketRows = queued.map(({ number, title, next }) => {
+      const label = new RegExp(`#${number}\\b`).test(title) ? title : `#${number} ${title}`;
+      const name = referenceRepository ? link(label, referenceUrl(referenceRepository, "issue", number), { kind: "issue", number }) : text(label);
+      return `<li class="queued-ticket"><span><strong>${name}</strong>
+        <span class="session-activity">No worker assigned${next ? " · " + forgeText(next) : ""}</span></span>
+        <span class="status unknown">Queued</span></li>`;
+    });
     sessionsList.innerHTML = visible.map((session) => `<li><details class="session" data-session="${text(session.id)}" ${expanded.has(session.id) ? "open" : ""}>
       <summary><span><span class="session-name"><strong>${sessionName(session)}</strong></span>
       <span class="session-activity">${forgeText(session.activity)}</span></span>
@@ -710,7 +720,7 @@ function privateDashboard(config: BrowserConfig) {
       <div class="fact"><dt>Waiting on</dt><dd>${session.blockers.map((item) => `<span>${forgeText(blockerLabel(item))}</span>`).join("") || "None reported"}</dd></div>
       <div class="fact"><dt>Next step</dt><dd>${forgeText(session.next)}</dd></div>
       <div class="fact"><dt>From you</dt><dd>${forgeText(session.owner)}</dd></div></dl>${renderSessionMeta(session)}</div>
-    </details></li>`).join("");
+    </details></li>`).join("") + ticketRows.join("");
     if (focused) [...sessionsList.querySelectorAll<HTMLDetailsElement>("details")].find((row) => row.dataset.session === focused)
       ?.querySelector("summary")?.focus({ preventScroll: true });
   }
@@ -719,6 +729,7 @@ function privateDashboard(config: BrowserConfig) {
     const focused = document.activeElement;
     referenceRepository = report.referenceRepository === config.repository ? report.referenceRepository : undefined;
     references = new Map(referenceRepository ? report.references?.map((reference) => [reference.number, reference]) : undefined);
+    if (queuedFilter && report.queue !== undefined) queuedFilter.hidden = false;
     if (referenceRepository) {
       for (const { reference } of report.sessions) {
         if (reference && !references.has(reference.number)) references.set(reference.number, reference);
@@ -823,7 +834,7 @@ function privateDashboard(config: BrowserConfig) {
 
   for (const button of filters) button.addEventListener("click", () => {
     const selected = button.dataset.filter;
-    if (selected !== "all" && selected !== "archived" && !isSessionState(selected)) return;
+    if (selected !== "all" && selected !== "archived" && selected !== "queued" && !isSessionState(selected)) return;
     filter = selected;
     for (const choice of filters) choice.setAttribute("aria-pressed", String(choice === button));
     element("unlinked-decisions").hidden = filter !== "all";

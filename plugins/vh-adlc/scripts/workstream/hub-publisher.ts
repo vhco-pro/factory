@@ -283,6 +283,7 @@ export async function runOwner(command: OwnerCommand, args: string[], fixture?: 
         meta.dayPrecisionDeliveries !== true) throw new Refused("unsupported_api");
     const report = staged?.report;
     if (report) {
+      if (report.queue !== undefined && meta.ticketQueue !== true) throw new Refused("unsupported_api");
       if (meta.queueFacts !== true && (report.references !== undefined ||
           report.sessions.some(({ archived, reference }) => archived !== undefined || reference?.state === "unknown"))) {
         throw new Refused("unsupported_api");

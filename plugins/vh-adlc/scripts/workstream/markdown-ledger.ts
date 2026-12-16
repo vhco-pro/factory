@@ -94,7 +94,8 @@ function workItems(lines: string[], repository?: string) {
         if (reference) issues.add(String(reference.number));
       }
     }
-    return { issues, rawActivity, session: {
+    const localSession = row[short ? 1 : headers.indexOf("local session")] ?? "";
+    return { issues, rawActivity, localSession, session: {
       id: repository ? "work-" + (index + 1) : "work-" + key(name),
       name,
       state: phase,
@@ -103,7 +104,7 @@ function workItems(lines: string[], repository?: string) {
       next: plain(row[short ? 3 : next], 500, repository) || "No next step recorded",
       owner: "See the open decisions in the ledger",
       host: "Host not recorded",
-      harness: /\bcodex exec\b/i.test(row[short ? 1 : headers.indexOf("local session")] ?? "") ? "Codex" : "Harness not recorded",
+      harness: /\bcodex exec\b/i.test(localSession) ? "Codex" : "Harness not recorded",
       checkedAt: null,
     } };
   });
@@ -1768,18 +1769,89 @@ function ledgerRepository(ledgerUrl: string) {
 
 export function prepareObservedMarkdownReport(input: unknown, context: MarkdownReportContext) {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Object.keys(input).length !== 3 || !("markdown" in input) || typeof input.markdown !== "string" ||
+      Object.keys(input).some((key) => !["markdown", "repository", "references", "historyMarkdown"].includes(key)) ||
+      !("markdown" in input) || typeof input.markdown !== "string" ||
       !("repository" in input) || input.repository !== ledgerRepository(context.ledgerUrl) || !("references" in input)) {
     throw new Error("Supply Markdown and observations from the ledger's repository");
   }
-  return prepareMarkdownReport(input.markdown, context, forgeReferences(input.references));
+  const historyMarkdown = "historyMarkdown" in input ? input.historyMarkdown : undefined;
+  if (historyMarkdown !== undefined && typeof historyMarkdown !== "string") {
+    throw new ReportFieldError("historyMarkdown", "History snapshot must be Markdown text");
+  }
+  return prepareMarkdownReport(input.markdown, context, forgeReferences(input.references), historyMarkdown);
 }
 
-export function prepareMarkdownReport(body: string, context: MarkdownReportContext, observations?: ForgeReference[]) {
+function retainedHistory(entries: Map<string, string[]>, markdown: string | undefined) {
+  const section = entries.get("history");
+  if (!section && markdown === undefined) return;
+  const digests = section?.flatMap((line) => /^SHA-256: ([0-9a-f]{64})$/.exec(line.trim())?.[1] ?? []) ?? [];
+  if (digests.length !== 1) throw new Error("Use one SHA-256 digest in the History section");
+  if (markdown === undefined) return;
+  if (createHash("sha256").update(markdown).digest("hex") !== digests[0]) {
+    throw new Error("History snapshot digest does not match");
+  }
+  const archived = workstreamSections(markdown);
+  for (const heading of ["owner decisions", "reports"]) {
+    const historical = archived.entries.get(heading) ?? [];
+    const repeated = new Set(listItems(historical));
+    const additions = listItems(entries.get(heading) ?? []).filter((entry) => !repeated.has(entry));
+    entries.set(heading, [...historical, "", ...additions.map((entry) => "- " + entry.replaceAll("\n", "\n  "))]);
+  }
+  return archived.subSessions;
+}
+
+function ticketQueue(lines: string[], repository: string, items: ReturnType<typeof workItems>, references: Map<number, ForgeReference>) {
+  const queued = new Map<number, { number: number; title: string; next?: string; sessionId: string | null }>();
+  for (const item of listItems(lines)) {
+    const [link] = markdownLinks(item);
+    const ref = link?.index === 0 ? referenceAt(repository, link.href) : undefined;
+    if (ref?.kind !== "issue" || queued.has(ref.number) || references.get(ref.number)?.kind === "pull-request") continue;
+    const title = plain(link.label);
+    if (!title) continue;
+    const sessionId = items.find(({ session, issues }) =>
+      !archivedActivity(plain(session.activity)) && issues.has(String(ref.number)))?.session.id ?? null;
+    const next = plain(item.slice(link.end), 500, repository);
+    queued.set(ref.number, { number: ref.number, title, sessionId, ...(next ? { next } : {}) });
+  }
+  return [...queued.values()];
+}
+
+function reconcileArchivedWorkers(current: ReturnType<typeof workItems>, archived: ReturnType<typeof workItems>) {
+  const identity = ({ localSession, session: { id: _id, ...session } }: ReturnType<typeof workItems>[number]) =>
+    JSON.stringify([localSession, session]);
+  const retainedIds = new Map<string, string[]>();
+  const reserved = new Set<string>();
+  for (const item of archived) {
+    const key = identity(item);
+    const ids = retainedIds.get(key) ?? [];
+    ids.push(item.session.id);
+    retainedIds.set(key, ids);
+    reserved.add(item.session.id);
+  }
+  const restored = new Set<string>();
+  for (const item of current) {
+    const { session } = item;
+    const originalId = archivedActivity(plain(session.activity)) ? retainedIds.get(identity(item))?.shift() : undefined;
+    if (originalId) {
+      session.id = originalId;
+      restored.add(originalId);
+    } else if (reserved.has(session.id)) {
+      session.id = "current-" + session.id;
+    }
+  }
+  return archived.filter(({ session }) => !restored.has(session.id));
+}
+
+export function prepareMarkdownReport(body: string, context: MarkdownReportContext, observations?: ForgeReference[],
+    historyMarkdown?: string) {
   const { workspaceId, workstreamId, source, observedAt, ledgerUrl } = context;
   const { entries, subSessions, decisions } = workstreamSections(body);
   const repository = ledgerRepository(ledgerUrl);
   const items = workItems(subSessions, repository);
+  const archivedLines = retainedHistory(entries, historyMarkdown);
+  const archivedItems = archivedLines ? workItems(archivedLines, repository)
+    .filter(({ session }) => archivedActivity(plain(session.activity))) : [];
+  const imported = archivedItems.length ? reconcileArchivedWorkers(items, archivedItems) : [];
   const questions = ownerQuestions(decisions, items, repository).map(({ replyProblem: _replyProblem, ...question }, index) => ({
     ...question, id: "question-" + (index + 1),
     options: question.options.map((option, choice) => ({ ...option, id: "choice-" + (choice + 1) })),
@@ -1788,16 +1860,33 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
   const { history, merged } = recorded(entries, cutoff, ledgerUrl, true);
   const references = observedReferences(repository, subSessions, items.map(({ rawActivity }) => rawActivity),
     merged, cutoff.slice(0, 10));
+  if (archivedLines) {
+    const historical = observedReferences(repository, archivedLines, archivedItems.map(({ rawActivity }) => rawActivity),
+      merged, cutoff.slice(0, 10));
+    for (const { issues } of archivedItems) {
+      const number = Number([...issues][0]);
+      const reference = historical.get(number);
+      if (reference && !references.has(number)) {
+        references.set(number, reference.state === "merged" ? reference : { ...reference, state: "unknown" });
+      }
+    }
+  }
   for (const reference of observations ?? []) references.set(reference.number, reference);
+  const queueLines = entries.get("queue");
+  const queue = queueLines ? ticketQueue(queueLines, repository, items, references) : undefined;
   const sessions = items.map(({ session, issues }) => {
     const reference = references.get(Number([...issues][0]));
     return { ...session, ...(archivedActivity(plain(session.activity)) ? { archived: true } : {}),
       ...(reference ? { reference } : {}) };
   });
+  for (const { session, issues } of imported) {
+    const reference = references.get(Number([...issues][0]));
+    sessions.push({ ...session, archived: true, ...(reference ? { reference } : {}) });
+  }
   return validateHubReport({
     schemaVersion: 1, workspaceId, workstreamId, source, observedAt,
-    historyCoverage: "unknown", referenceRepository: repository,
-    references: [...references.values()], sessions, questions,
+    historyCoverage: entries.has("history") && !archivedLines ? "partial" : "unknown", referenceRepository: repository,
+    references: [...references.values()], sessions, questions, ...(queue ? { queue } : {}),
     deliveries: history.flatMap(({ kind, ...record }) => kind === "built" ? [{ ...record, recordedPrecision: "day" }] : []),
     decisions: history.flatMap(({ kind, ...record }) => kind === "decision" ? [record] : []),
   });

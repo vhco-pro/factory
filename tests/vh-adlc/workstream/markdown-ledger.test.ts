@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { readMarkdownLedger } from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
+import { createHash } from "node:crypto";
+import { prepareMarkdownReport, prepareObservedMarkdownReport, readMarkdownLedger } from "../../../plugins/vh-adlc/scripts/workstream/markdown-ledger";
 
 const url = "https://github.com/example/project/issues/1";
 const issue = {
@@ -74,4 +75,54 @@ test("lettered choices remain separate and the exact reply keeps its bytes", () 
     { label: "A", detail: "Keep a test.", recommended: true, reply: "17  test A" },
     { label: "B", detail: "Remove it." },
   ]);
+});
+
+test("the queue distinguishes assigned issues, unassigned issues and archived workers", () => {
+  const repository = "https://github.com/example/project";
+  const context = { workspaceId: "local", workstreamId: "mac", source: "Mac",
+    ledgerUrl: url, observedAt: issue.updatedAt };
+  const markdown = issue.body + `
+## Queue
+- [#17 Queue](${repository}/issues/17)
+- [#18 Setup](${repository}/issues/18) after #17
+- [Review](${repository}/pull/19)
+- [Other project](https://github.com/example/other/issues/20)
+- [Follow-up](${repository}/issues/22) when capacity opens
+- [Duplicate](${repository}/issues/22)
+`;
+  const report = prepareMarkdownReport(markdown, context);
+  expect(report.queue).toEqual([
+    { number: 17, title: "#17 Queue", sessionId: report.sessions[0].id },
+    { number: 18, title: "#18 Setup", next: "after #17", sessionId: null },
+    { number: 22, title: "Follow-up", next: "when capacity opens", sessionId: null },
+  ]);
+  expect(report.sessions).toHaveLength(2);
+});
+
+test("retained Markdown restores decisions, delivery evidence and archived workers without duplicating live entries", () => {
+  const repository = "https://github.com/example/project";
+  const context = { workspaceId: "local", workstreamId: "mac", source: "Mac",
+    ledgerUrl: url, observedAt: issue.updatedAt };
+  const baseline = prepareMarkdownReport(issue.body, context);
+  const archive = createHash("sha256").update(issue.body).digest("hex");
+  const markdown = issue.body.replace(/^\| \[#18.*\n/m, "")
+    .replace(/\n## Reports[\s\S]*$/, "") + `\n\n## History\n\nSHA-256: ${archive}\n`;
+  const prepare = (historyMarkdown?: string) =>
+    prepareObservedMarkdownReport({ repository, markdown, references: [], historyMarkdown }, context);
+  const rebuilt = prepare(issue.body);
+  expect(rebuilt.sessions).toEqual(baseline.sessions);
+  expect(rebuilt.decisions).toEqual(baseline.decisions);
+  expect(rebuilt.deliveries).toEqual(baseline.deliveries);
+  expect(rebuilt.historyCoverage).toBe("unknown");
+  expect(prepare().historyCoverage).toBe("partial");
+  expect(() => prepare(issue.body + "\n")).toThrow("History snapshot digest does not match");
+
+  const reordered = issue.body.replace(/(^\| \[#17.*\n)(^\| \[#18.*\n)/m, "$2$1") +
+    `\n\n## History\n\nSHA-256: ${archive}\n`;
+  const staged = prepareObservedMarkdownReport({ repository, markdown: reordered, references: [], historyMarkdown: issue.body }, context);
+  expect(staged.sessions.filter(({ archived }) => archived)).toEqual(baseline.sessions.filter(({ archived }) => archived));
+  const active = staged.sessions.find(({ archived }) => !archived);
+  if (!active) throw new Error("The current worker disappeared during the rebuild");
+  expect(active.id).not.toBe(baseline.sessions.find(({ archived }) => archived)?.id);
+  expect(staged.questions[0].sessionId).toBe(active.id);
 });

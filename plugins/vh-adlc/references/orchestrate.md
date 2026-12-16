@@ -181,6 +181,11 @@ owner asks for `status`, refresh the ledger and reply in the orchestrator chat w
 showing `Work | State | Blocker | Next step`, followed by all open owner questions. Summarize the work and
 blockers from the ledger and sub-session reports, and use the question format in Communication and stops.
 
+Use the [GitHub workstream template](workstream-ledger.md) for a new ledger.
+Keep queue membership and current dispatch facts there. Link to the work-item issue for
+its brief, spec and evidence. Keep one queue bullet per issue when preparing Markdown
+dashboard reports, including unassigned work awaiting capacity or dependencies.
+
 ### Dashboard report preparation
 
 Use the Mac dashboard's designated owner-provided preparation record. A missing or disabled
@@ -196,7 +201,10 @@ dashboard request. Include issue and PR states checked during this status pass.
 For a Markdown ledger, use `--markdown-observations` with the ledger binding and
 send the ledger text and same-repository reference facts together as JSON. Record
 an unknown state when a known item's check failed and send an empty array
-when no items were checked. In an open decision, put `Authorization: <what this allows>`
+when no items were checked. If the wrapper declares a retained history snapshot, include
+its exact Markdown in `historyMarkdown`. The dashboard reports incomplete coverage when that
+snapshot is unavailable. Use the same typed report shape when preparing directly from
+work-item evidence. In an open decision, put `Authorization: <what this allows>`
 on its own indented line with the choice, before its optional exact reply.
 [Dashboard report input](../scripts/workstream/README.md#prepare-and-publish-a-report)
 Report its completed path and SHA-256 to the owner on request. Leave the routine

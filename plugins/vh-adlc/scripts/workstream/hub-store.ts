@@ -192,7 +192,7 @@ export class HubStore {
       this.#advanceClock(state);
       return {
         schemaVersion: 1 as const, ...this.#binding, storeId: state.storeId,
-        pairingProtocol, nativeChatProviders, dayPrecisionDeliveries: true, queueFacts: true, queueFactsVersion,
+        pairingProtocol, nativeChatProviders, dayPrecisionDeliveries: true, queueFacts: true, queueFactsVersion, ticketQueue: true,
         grantGeneration: state.grantGeneration,
         grantId: state.grant?.id ?? null, maxAgeMs: state.grant?.maxAgeMs ?? null, revision: state.revision,
       };

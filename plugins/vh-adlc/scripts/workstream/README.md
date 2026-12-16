@@ -8,6 +8,10 @@ connection** for the verified Remote Control link. Check the active conversation
 in the Claude terminal before replying. Use **Open chat** for the exact paired
 Codex chat. The ordinary ledger still holds coordination and dated owner answers.
 
+Choose **Queued** to see tickets without a worker, in the order reported by the coordinator.
+A pickup note can name a prerequisite. When a current worker is assigned, its session row
+represents the ticket. [Copy the GitHub workstream template](../../references/workstream-ledger.md).
+
 Choose **Archived** to see archived sessions. **All** and **Finished** show
 sessions that are still in the queue, including finished sessions awaiting
 close-out. A report can set `archived: true` on a session. The Markdown adapter
@@ -20,6 +24,33 @@ An older report without a repository binding can still link full URLs
 in the configured repository with neutral state. A typed report can carry repository-wide reference facts in
 `references` and a session's primary work item in `reference`. Unverified
 states are labelled as unrecorded.
+
+### Rebuild from a retained ledger
+
+Keep the current workstream Markdown alongside the exact retained source in storage that
+survives a dashboard reset. A verified file or retained copy can supply that source. Record
+its location and SHA-256 in the current wrapper's **History** section. Keep the original with
+its reports, owner decisions and archived rows.
+
+For `hub prepare --markdown-observations`, include the retained file's exact text in the
+optional JSON string `historyMarkdown`, alongside `markdown`, `repository` and
+`references`. Use the live wrapper issue for `--ledger-url`. The preparer verifies the
+digest before reading the dated records and archived workers. A missing snapshot leaves
+the report's history coverage incomplete. A supplied snapshot with a different digest
+fails preparation.
+
+Prepare a new report into the configured exchange and use the standard copy and
+owner-confirmed publication procedure with a fresh named store. Each publication
+replaces the preceding view, so include the retained source in subsequent preparations.
+Compare recorded decisions, delivery evidence and archived rows against the original
+projection before trimming an existing wrapper.
+
+An API or other producer can send the same typed `hub prepare` report directly. The
+optional `queue` contains ordered objects with `number`, `title`, `sessionId` and optional
+`next`. Supply `sessionId: null` for unassigned issues. Bind the report to the same GitHub
+repository as the store. Supply the verified `deliveries` and `decisions` with their
+stable IDs and evidence links from the work-item sources. The hub and browser use this
+report shape for either input route.
 
 ### Install from a selected marketplace commit
 
