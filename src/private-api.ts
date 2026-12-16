@@ -11,7 +11,7 @@ const sessionTtl = 2 * 60 * 60 * 1000;
 const hash = (value: string) => createHash("sha256").update(value).digest();
 const noCache = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
-type Pairing = { id: string; questionId: string; digest: string; provider: "claude" | "codex"; url: string };
+type Pairing = { id: string; questionId: string; digest: string; provider: "claude" | "codex"; url: string; choiceId?: string; label?: string };
 type Stream = { workspace: string; workstream: string; epoch: string; owner: string; viewer?: string; publisher: string;
   maxAgeMs?: number; pairings?: Pairing[] };
 
@@ -34,20 +34,25 @@ function nativePairings(input: unknown): Pairing[] {
   if (input === undefined) return [];
   if (!Array.isArray(input) || input.length > 2000) throw new Error("pairings");
   const seen = new Set<string>();
+  const ids = new Set<string>();
   return input.map((entry) => {
     const row = record(entry);
     const provider = row.provider;
     const digest = row.digest;
     const pairing = identifier(row.id);
     const questionId = identifier(row.questionId);
+    const choiceId = row.choiceId === undefined ? undefined : identifier(row.choiceId);
+    const label = row.label === undefined ? undefined : text(row.label, 120, "pairings.label");
+    const slot = `${questionId}/${choiceId ?? ""}`;
     const destination = row.url;
     if (provider !== "claude" && provider !== "codex" || typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest) ||
-        typeof destination !== "string" || seen.has(questionId)) throw new Error("pairings");
+        typeof destination !== "string" || seen.has(slot) || ids.has(pairing)) throw new Error("pairings");
     const valid = provider === "claude" ? /^https:\/\/claude\.ai\/code\/(session|cse)_[A-Za-z0-9]+$/ :
       /^codex:\/\/threads\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
     if (!valid.test(destination) || /[\r\n]/.test(destination)) throw new Error("pairings.url");
-    seen.add(questionId);
-    return { id: pairing, questionId, digest, provider, url: destination };
+    seen.add(slot);
+    ids.add(pairing);
+    return { id: pairing, questionId, digest, provider, url: destination, choiceId, label };
   });
 }
 
@@ -101,6 +106,7 @@ function readReport(value: unknown): FactoryReport {
   }
   if (observations !== undefined) {
     const authorized = new Set([...report.deliveries, ...(report.recordedRuns ?? [])].map((entry) => entry.id));
+    const withheld = new Set<string>();
     report.observations = Object.fromEntries(Object.entries(record(observations)).flatMap(([key, value]) => {
       if (!authorized.has(key)) throw new Error("observations.entry");
       const observation = record(value);
@@ -108,9 +114,17 @@ function readReport(value: unknown): FactoryReport {
       const workstreams = [...new Set(observation.workstreams.map(identifier))].sort();
       const id = identifier(observation.id);
       const note = text(observation.note, 12_000, "observations.note");
-      // This response contains and authorizes one workstream. Preserve the grouping marker without its mixed note.
-      return [[key, { id, workstreams, note: workstreams.length === 1 && workstreams[0] === report.workstreamId ? note : "" }]];
+      // This response authorizes one workstream. Do not send a mixed observation or its repeated prose.
+      if (workstreams.length !== 1 || workstreams[0] !== report.workstreamId) {
+        withheld.add(key);
+        return [];
+      }
+      return [[key, { id, workstreams, note }]];
     }));
+    const prune = <T extends { id: string; detail?: string }>(entries: T[]) => entries.map((entry) =>
+      withheld.has(entry.id) ? { ...entry, detail: undefined } : entry);
+    report.deliveries = prune(report.deliveries);
+    if (report.recordedRuns) report.recordedRuns = prune(report.recordedRuns);
   }
   return report;
 }
@@ -164,7 +178,9 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
       const storeId = `${workspace}/${workstream}/${stream.epoch}`;
       const pairings = owner && remainingMs && entry ? (stream.pairings ?? []).filter((pairing) => {
         const question = entry.report.questions.find((item) => item.id === pairing.questionId);
-        return question && hash(JSON.stringify(question)).toString("hex") === pairing.digest;
+        if (!question || hash(JSON.stringify(question)).toString("hex") !== pairing.digest) return false;
+        if (pairing.choiceId) return question.options.some(({ id }) => id === pairing.choiceId);
+        return new Set(question.options.filter(({ reply }) => reply).map(({ replyChannel }) => replyChannel ?? question.channel)).size <= 1;
       }) : [];
       if (route === "open") {
         const values = url.searchParams;
@@ -178,7 +194,8 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
       }
       const result: PrivateView = { schemaVersion: 1, revision: entry?.revision ?? 0, report: entry?.report ?? null,
         storeId, state: remainingMs ? "fresh" : entry ? "stale" : "empty",
-        grantId: pairings.length ? stream.epoch : null, pairings: pairings.map(({ id, questionId, provider }) => ({ pairingId: id, questionId, provider })), remainingMs };
+        grantId: pairings.length ? stream.epoch : null, pairings: pairings.map(({ id, questionId, provider, choiceId, label }) =>
+          ({ pairingId: id, questionId, provider, choiceId, label })), remainingMs };
       return json(result, 200);
     }
     if (route !== "reports" || request.method !== "POST") return json({ error: "method" }, 405);

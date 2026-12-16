@@ -1,19 +1,19 @@
 import { expect, test } from "bun:test";
-import { historyGroups, ownerHolds } from "../src/history";
+import { historyTimeline, ownerHolds } from "../src/history";
 
 const same = { id: "source-1", workstreams: ["desktop", "linux"], note: "Shared source text" };
 
-test("one observation groups its rows and reveals its note only when every workstream is visible", () => {
+test("one observation shares its note without changing row order or expanding its disclosure scope", () => {
   const rows = [
     { id: "a", time: "2026-12-15", observation: same },
-    { id: "b", time: "2026-12-15", observation: same },
-    { id: "c", time: "2026-12-15" },
+    { id: "b", time: "2026-12-13", observation: same },
+    { id: "c", time: "2026-12-14" },
   ];
   const authorized = new Set(["desktop", "linux"]);
-  expect(historyGroups(rows, authorized).map(({ rows, note }) => [rows.map(({ id }) => id), note]))
-    .toEqual([[['a', 'b'], "Shared source text"], [['c'], undefined]]);
-  expect(historyGroups(rows, new Set(["desktop"]))[0].note).toBeUndefined();
-  expect(historyGroups([{ ...rows[0], observation: { ...same, workstreams: [] } }], authorized)[0].note).toBeUndefined();
+  expect(historyTimeline(rows, authorized).map(({ row, note }) => [row.id, note]))
+    .toEqual([["a", "Shared source text"], ["c", undefined], ["b", undefined]]);
+  expect(historyTimeline(rows, new Set(["desktop"]))[0].note).toBeUndefined();
+  expect(historyTimeline([{ ...rows[0], observation: { ...same, workstreams: [] } }], authorized)[0].note).toBeUndefined();
 });
 
 test("source-recorded owner holds are retained without converting tickets to decisions", () => {

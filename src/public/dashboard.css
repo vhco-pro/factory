@@ -726,6 +726,8 @@ h3 { font-size: 1.0625rem; font-weight: 680; line-height: 1.34; text-wrap: prett
   margin-bottom: .5rem;
 }
 .hold-count { display: inline-flex; gap: .35rem; align-items: center; }
+.choice-handoff { display: grid; gap: .35rem; align-self: center; color: var(--muted); font-size: .79rem; }
+.choice-handoff[hidden] { display: none; }
 .history-group + .history-group { border-top: 1px solid var(--line); }
 .history-row { display: grid; grid-template-columns: minmax(7rem, 11rem) minmax(12rem, 1fr) minmax(8rem, auto); align-items: baseline; gap: .25rem .8rem; padding: .7rem .15rem; }
 .history-kind, .history-status { color: var(--muted); font-size: .79rem; }

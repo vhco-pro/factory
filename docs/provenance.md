@@ -5,8 +5,8 @@ The upstream commit is `662582e169af8626ac07803c72b9851fbccc48e5` in `michielvha
 | Source under `plugins/vh-adlc/scripts/workstream/` | Factory path |
 | --- | --- |
 | `dashboard.ts` | `src/dashboard.ts` |
-| `dashboard.css` | `public/dashboard.css` |
-| `index.html` | `public/index.html` |
+| `dashboard.css` | `src/public/dashboard.css` |
+| `index.html` | `src/public/index.html` |
 | `ledger.ts` | `src/ledger.ts` |
 | `forge.ts` | `src/forge.ts` |
 | `decision-choices.ts` | `src/decision-choices.ts` |

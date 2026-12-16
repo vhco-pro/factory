@@ -3,7 +3,7 @@ import { bareLinks, markdownLinks, referenceAt, referenceUrl, repositoryLink } f
 import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
 import type { DashboardView, FactoryReport, PrivateView } from "./view";
 import { defaultFilters, facets, matchesFilters, readFilters, toggleValue, type Facet, type FilterRow } from "./filters";
-import { historyGroups, ownerHolds } from "./history";
+import { historyTimeline, ownerHolds } from "./history";
 
 const escapeCharacters: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const text = (value: string | number) => String(value).replace(/[&<>"']/g, (character) => escapeCharacters[character]);
@@ -665,7 +665,7 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   function metrics(report: HubReport) {
-    const sessions = report.sessions.filter((session) => !isArchived(session));
+    const sessions = report.sessions;
     const rows = [
       { css: "", symbol: "list-todo", label: "Sessions", count: sessions.length, href: "#list" },
       { css: "active", symbol: "circle-play", label: "In progress", count: sessions.filter(({ state }) => state === "active").length, href: "#board" },
@@ -724,6 +724,10 @@ function privateDashboard(config: BrowserConfig) {
             ${perChoice ? `<span class="choice-channel">${option.replyChannel || question.channel
               ? "Reply in " + text(option.replyChannel ?? question.channel ?? "") : "Answer channel not recorded"}</span>` : ""}
             <code>${text(option.reply)}</code></div>` : ""}
+          <div class="choice-handoff" data-choice-handoff="${text(option.id)}" hidden>
+            <a class="ask-chat-link" data-choice-link></a><span data-choice-destination></span>
+            <span class="native-guidance" id="choice-guidance-${text(question.id)}-${text(option.id)}" data-choice-guidance hidden>Check the active conversation in the Claude terminal before replying.</span>
+          </div>
         </li>`).join("")}</ul>` : ""}
       <p class="native-guidance" data-native-fallback>Find the original question in native chat.</p>
     </article>`;
@@ -736,22 +740,28 @@ function privateDashboard(config: BrowserConfig) {
 
   function updateLinks() {
     const active = state === "fresh" && linksConfirmed;
-    const pairings = new Map(retained?.pairings.map((pairing) => [pairing.questionId, pairing]));
+    const pairings = new Map(retained?.pairings.map((pairing) => [`${pairing.questionId}/${pairing.choiceId ?? ""}`, pairing]));
+    function destination(pairing: PrivateView["pairings"][number] | undefined) {
+      if (!active || !retained?.grantId || !pairing) return;
+      const { storeId, grantId, revision } = retained;
+      const { questionId, pairingId } = pairing;
+      const selectors = new URLSearchParams({ storeId, grantId, revision: String(revision), questionId, pairingId });
+      return config.scope + "/open?" + selectors;
+    }
     for (const card of questions.querySelectorAll<HTMLElement>("[data-hub-question]")) {
       const link = card.querySelector<HTMLAnchorElement>("[data-native-chat]")!;
       const guidance = card.querySelector<HTMLElement>("[data-native-guidance]")!;
       const fallback = card.querySelector<HTMLElement>("[data-native-fallback]")!;
       const questionId = card.dataset.hubQuestion!;
-      const pairing = pairings.get(questionId);
+      const pairing = pairings.get(`${questionId}/`);
       const isClaude = pairing?.provider === "claude";
       if (document.activeElement === link && (!pairing || state !== "fresh")) focusQueueHeading();
       link.hidden = !pairing;
       link.textContent = isClaude ? "Open Claude connection" : "Open chat";
-      if (active && retained?.grantId && pairing) {
-        const { storeId, grantId, revision } = retained;
-        const { pairingId } = pairing;
-        const selectors = new URLSearchParams({ storeId, grantId, revision: String(revision), questionId, pairingId });
-        link.href = config.scope + "/open?" + selectors;
+      const href = destination(pairing);
+      if (href && pairing) {
+        link.href = href;
+        if (pairing.label) link.textContent += " · " + pairing.label;
         link.removeAttribute("aria-disabled");
         link.removeAttribute("tabindex");
         fallback.hidden = true;
@@ -766,6 +776,27 @@ function privateDashboard(config: BrowserConfig) {
         fallback.hidden = false;
         guidance.hidden = true;
       }
+      let anyChoice = false;
+      for (const handoff of card.querySelectorAll<HTMLElement>("[data-choice-handoff]")) {
+        const choice = pairings.get(`${questionId}/${handoff.dataset.choiceHandoff}`);
+        const url = destination(choice);
+        const target = handoff.querySelector<HTMLAnchorElement>("[data-choice-link]")!;
+        const choiceGuidance = handoff.querySelector<HTMLElement>("[data-choice-guidance]")!;
+        const label = handoff.querySelector<HTMLElement>("[data-choice-destination]")!;
+        handoff.hidden = !url;
+        if (!url || !choice) {
+          if (document.activeElement === target) focusQueueHeading();
+          target.removeAttribute("href");
+          continue;
+        }
+        anyChoice = true;
+        target.href = url;
+        target.textContent = choice.provider === "claude" ? "Open Claude connection" : "Open chat";
+        label.textContent = choice.label ?? (choice.provider === "claude" ? "Claude Code" : "Codex");
+        choiceGuidance.hidden = choice.provider !== "claude";
+        target.setAttribute("aria-describedby", choiceGuidance.hidden ? "" : choiceGuidance.id);
+      }
+      if (anyChoice) fallback.hidden = true;
     }
   }
 
@@ -1018,13 +1049,18 @@ function privateDashboard(config: BrowserConfig) {
         status: sessionStates[session.state], time: session.checkedAt ?? undefined, evidence: undefined, note: session.activity,
         observation: undefined })),
     ];
-    const groups = historyGroups(rows, new Set([report.workstreamId]));
+    const timeline = historyTimeline(rows, new Set([report.workstreamId]));
     const date = (value: string | undefined) => !value ? "Date not recorded" :
       /^\d{4}-\d{2}-\d{2}$/.test(value) ? ledgerDate.format(new Date(value)) : deliveryTime.format(new Date(value));
-    const display = groups.map(({ rows, note }) => `<div class="history-group">${rows.map((entry) => `<article class="history-row">
+    const historyEvidence = (address?: string) => {
+      if (!address) return "";
+      const target = URL.parse(address);
+      return target?.protocol === "https:" && !target.username && !target.password ? link("Source", target.href, referenceAt(config.repository, target.href)) : "";
+    };
+    const display = timeline.map(({ row: entry, note }) => `<div class="history-group"><article class="history-row">
       <span class="history-kind">${entry.kind}</span><div class="history-name"><strong>${forgeText(entry.title)}</strong>
       <span class="history-status">${text(entry.status)}</span></div><div class="history-evidence"><time>${text(date(entry.time))}</time>
-      ${evidence(entry.evidence)}</div>${!entry.observation && entry.note ? `<details><summary>Source note</summary><p>${forgeText(entry.note)}</p></details>` : ""}</article>`).join("")}
+      ${historyEvidence(entry.evidence)}</div>${!entry.observation && entry.note ? `<details><summary>Source note</summary><p>${forgeText(entry.note)}</p></details>` : ""}</article>
       ${note ? `<details class="shared-note"><summary>Shared source note</summary><p>${forgeText(note)}</p></details>` : ""}</div>`).join("");
     element("cockpit-runs").innerHTML = viewHeader("runs", "Run history", "Recorded runs, deliveries and archived sessions.") +
       `<section class="panel cockpit-content"><h3>History <span>${rows.length}</span></h3>${display || '<p class="cockpit-empty">No history matches these filters.</p>'}</section>

@@ -87,10 +87,10 @@ export function factoryHandler(config: ServerConfig) {
     switch (requestUrl.pathname) {
       case "/health": return response("ok\n", "text/plain");
       case "/": {
-        const html = await Bun.file(join(config.assetRoot, "public/index.html")).text();
+        const html = await Bun.file(join(config.assetRoot, "src/public/index.html")).text();
         return response(html.replace(marker, '<script src="/dashboard-config.js"></script>'), "text/html; charset=utf-8");
       }
-      case "/dashboard.css": return response(Bun.file(join(config.assetRoot, "public/dashboard.css")), "text/css; charset=utf-8");
+      case "/dashboard.css": return response(Bun.file(join(config.assetRoot, "src/public/dashboard.css")), "text/css; charset=utf-8");
       case "/dashboard.js": return response(Bun.file(join(config.assetRoot, "dist/dashboard.js")), "text/javascript; charset=utf-8");
       case "/dashboard-config.js": return response(`window.workstreamHub = ${JSON.stringify({ scope: config.privateScope ?? scope, repository,
         ledger: config.ledgerUrl, preview: !config.privateApi })};`, "text/javascript; charset=utf-8");

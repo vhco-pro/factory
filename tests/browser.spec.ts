@@ -23,12 +23,16 @@ test("work filters persist between Board, List, Canvas and Runs and recover from
   await page.getByLabel("Archive", { exact: true }).selectOption("archived");
   await finished.uncheck();
   await expect(page.locator("#sessions").getByText("Archived worker", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Sessions", exact: true }).locator("../..").locator("dd")).toHaveText("1");
   await page.getByRole("button", { name: "Reset filters" }).click();
   await page.getByRole("link", { name: "Canvas", exact: true }).click();
   await expect(page.locator("#cockpit-canvas").getByText("Current migration", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Runs", exact: true }).click();
   await expect(page.locator("#cockpit-runs").getByText("CI run #44", { exact: true })).toBeVisible();
-  await expect(page.locator("#cockpit-runs").getByRole("link", { name: "PR #44", exact: true })).toBeVisible();
+  const run = page.locator("#cockpit-runs article").filter({ hasText: "CI run #44" });
+  await expect(run.getByRole("link", { name: "Source" })).toHaveAttribute("href", "https://github.com/example/work/actions/runs/44");
+  await expect(page.locator("#cockpit-runs").getByRole("link", { name: /PR #44$/ })).toBeVisible();
   await expect(page.locator("#cockpit-runs").getByText("Published the exact build")).toBeHidden();
   await page.locator("#cockpit-runs").getByText("Source note", { exact: true }).click();
   await expect(page.locator("#cockpit-runs").getByText("Published the exact build")).toBeVisible();
@@ -42,13 +46,18 @@ test("owner and viewer see every allowed choice and a separate queue hold", asyn
   await expect(page.getByRole("heading", { name: "Which build should ship?" })).toBeVisible();
   await expect(page.getByText("decision: wait", { exact: true })).toBeVisible();
   await expect(page.getByText("decision: go", { exact: true })).toBeVisible();
-  await expect(page.getByText("Manual sign-off")).toBeVisible();
+  await expect(page.getByText("Planner on Mac", { exact: true })).toBeVisible();
+  await expect(page.getByText("Worker on Fedora", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Claude connection" })).toHaveAttribute("href", /pairingId=wait-pair/);
+  await expect(page.getByRole("link", { name: "Open chat", exact: true })).toHaveAttribute("href", /pairingId=go-pair/);
+  await expect(page.getByRole("region", { name: /Queue holds/ }).getByText("Manual sign-off")).toBeVisible();
   await expect(page.getByRole("button", { name: /send/i })).toHaveCount(0);
   const reader = await browser.newContext({ httpCredentials: { username: "viewer", password: viewer } });
   try {
     const viewerPage = await reader.newPage();
     await viewerPage.goto("http://127.0.0.1:4330/#decisions");
     await expect(viewerPage.getByRole("heading", { name: "Which build should ship?" })).toBeVisible();
+    await expect(viewerPage.getByText("Planner on Mac", { exact: true })).toHaveCount(0);
     const denied = await reader.request.post("http://127.0.0.1:4330/api/v1/test/mac/reports", { data: {} });
     expect(denied.status()).toBe(401);
     const foreign = await reader.request.get("http://127.0.0.1:4330/api/v1/test/other/view");

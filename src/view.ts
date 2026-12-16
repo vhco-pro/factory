@@ -32,7 +32,7 @@ export type PrivateView = {
   revision: number;
   report: FactoryReport | null;
   remainingMs: number;
-  pairings: { questionId: string; pairingId: string; provider: "claude" | "codex" }[];
+  pairings: { questionId: string; pairingId: string; provider: "claude" | "codex"; choiceId?: string; label?: string }[];
 };
 
 export type FactoryReport = HubReport & { recordedRuns?: RecordedRun[]; observations?: Record<string, Observation> };

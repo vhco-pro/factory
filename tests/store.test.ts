@@ -54,13 +54,15 @@ test("the standalone CLI publishes the incumbent vh-adlc preparation envelope to
 test("only the owner can open the currently approved Claude or Codex conversation", async () => {
   const store = reportStore(":memory:");
   const question = { id: "open", sessionId: null, title: "Accept the reviewed plan?", reason: "The owner can choose", target: null, channel: null,
-    options: [{ id: "accept", label: "Accept", detail: "Use the reviewed plan" }] };
+    options: [{ id: "accept", label: "Accept", detail: "Use the reviewed plan", reply: "accept plan", replyChannel: "Claude planner" },
+      { id: "hold", label: "Hold", detail: "Wait for a review", reply: "hold plan", replyChannel: "Codex review" }] };
   const second = { ...question, id: "codex" };
   const normalized = validateHubReport({ ...report, questions: [question, second] });
   const sha = (index: number) => createHash("sha256").update(JSON.stringify(normalized.questions[index])).digest("hex");
   const destinations = ["https://claude.ai/code/session_Fixture", "codex://threads/0f000000-0000-4000-8000-000000000001"];
   const streams = streamConfig([{ workspace: "local", workstream: "mac", epoch: "current", publisher, owner: key("owner"), viewer,
-    pairings: [{ id: "pair-c", questionId: "open", provider: "claude", digest: sha(0), url: destinations[0] },
+    pairings: [{ id: "pair-c", questionId: "open", choiceId: "accept", label: "Claude planner", provider: "claude", digest: sha(0), url: destinations[0] },
+      { id: "pair-hold", questionId: "open", choiceId: "hold", label: "Codex review", provider: "codex", digest: sha(0), url: destinations[1] },
       { id: "pair-x", questionId: "codex", provider: "codex", digest: sha(1), url: destinations[1] }] }]);
   const route = privateWorkspace(store, { origin, streams, clock: () => Date.parse(report.observedAt) + 1000 });
   const base = "/api/v1/local/mac";
@@ -73,10 +75,30 @@ test("only the owner can open the currently approved Claude or Codex conversatio
     return route(new Request(origin + base + "/open?" + query, { headers: { authorization: `Basic ${btoa(`${username}:${username === "owner" ? key("owner") : viewer}`)}` } }));
   };
   expect((await click("open", "pair-c")).headers.get("location")).toBe(destinations[0]);
-  expect((await click("codex", "pair-x")).headers.get("location")).toBe(destinations[1]);
+  expect((await click("open", "pair-hold")).headers.get("location")).toBe(destinations[1]);
+  expect((await click("codex", "pair-x")).status).toBe(409);
   expect((await click("open", "pair-c", "viewer")).status).toBe(401);
   expect((await click("open", "pair-x")).status).toBe(409);
   expect((await publish(2, [{ ...question, title: "Replace the plan?" }, second])).status).toBe(201);
   expect((await click("open", "pair-c")).status).toBe(409);
+  store.close();
+});
+
+test("mixed history notes and sibling names never enter a scoped view", async () => {
+  const store = reportStore(":memory:");
+  const route = privateWorkspace(store, { origin, clock: () => Date.parse(report.observedAt) + 1_000,
+    streams: [{ workspace: "local", workstream: "mac", epoch: "current", publisher, owner: key("owner"), viewer }] });
+  const mixed = { ...report, deliveries: [{ id: "associated", title: "One scoped delivery", recordedAt: report.observedAt,
+    source: "https://github.com/example/work/pull/42", detail: "Sensitive duplicate content" }],
+    observations: { associated: { id: "mixed", workstreams: ["mac", "hidden-sibling"], note: "Sensitive duplicate content" } } };
+  const submitted = await route(new Request(origin + "/api/v1/local/mac/reports", { method: "POST",
+    headers: { authorization: `Bearer ${publisher}`, "content-type": "application/json" },
+    body: JSON.stringify({ protocol: 1, epoch: "current", sequence: 1, report: mixed }) }));
+  expect(submitted.status).toBe(201);
+  const view = await route(new Request(origin + "/api/v1/local/mac/view", { headers: { authorization: `Basic ${btoa(`viewer:${viewer}`)}` } }));
+  const body = await view.text();
+  expect(body).toContain("https://github.com/example/work/pull/42");
+  expect(body).not.toContain("Sensitive duplicate content");
+  expect(body).not.toContain("hidden-sibling");
   store.close();
 });
