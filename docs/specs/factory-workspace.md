@@ -160,6 +160,7 @@ None. The Fedora target, public source repository and private deployment are the
 | 2026-12-16 | R-4 | implementation | `27a581d820a11666e325f7876abbaf751aeec6aa` | gpt-6.2-sol | procedural | 5 not met, 1 not verified |
 | 2026-12-16 | R-5 | implementation | `7da0bb640f53a009ede35c86ee2dc8e164c4b682` | gpt-6.2-sol | procedural | 4 not met, 1 untested, 1 not verified |
 | 2026-12-16 | R-6 | implementation | `77e27ee6aab3925f3987ec4f47fbbd862817c51d` | gpt-6.2-sol | procedural | 3 not met, 2 not verified, 1 untested |
+| 2026-12-16 | R-7 | implementation | `843e1a601f63bf3d9e9290473395ae00716e7e91` | gpt-6.2-sol | procedural | 3 not met, 2 not verified, 1 untested |
 
 ### R-1
 
@@ -390,6 +391,39 @@ EVIDENCE: The compiled server accepted successive reports with HTTP 201, closed 
 CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history and prevent duplicate dispatch.
 VERDICT: not verified
 EVIDENCE: The compiled loopback server returned HTTP 401 to an unauthenticated private read and HTTP 403 to a foreign origin. The prescribed rehearsal requires the exact staged image, independent tailnet clients and Fedora console access. Those were unavailable, so the review could not observe a fresh sign-in at the stable hostname, a failed cutover or an offline restore.
+
+### R-7
+
+CRITERION: AC-01 Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
+VERDICT: not met
+EVIDENCE: `bun run check` passed 18 Bun tests and 12 Playwright journeys after a local Firefox content sandbox workaround. In a separate loopback check, I enabled Hide finished in Runs and clicked Browse archived sessions. Both desktop Chromium and phone Firefox switched Archive to Archived and turned off the explicit Hide finished preference. `src/dashboard.ts:1375` changes both settings in the same action.
+
+CRITERION: AC-02 An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
+VERDICT: not met
+EVIDENCE: The browser suite showed the recorded choices, exact reply preview and scoped handoffs. In a separate fixture, an owner opened Decisions from an authorized workstream awaiting its first report. The badge showed two current decisions in sibling workstreams, but the inbox and both decision links were hidden in desktop Chromium and phone Firefox. `src/dashboard.ts:1521` hides the container holding the sibling links when the selected workstream has no report. The owner had to switch workstreams to reach the decisions.
+
+CRITERION: AC-03 A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
+VERDICT: untested
+EVIDENCE: The dispatch tests rejected publisher confirmation, a second take after restart, a journal behind its retained marker, and a take after the published question closed. The new `--close-before-take` mode in `scripts/rehearse-codex.ts` removes the question from the Factory report. The native wait stays open, so this check can pass even if the implementation fails to detect native closure between claim and provider acceptance. The target has no adequate check for that race or for real Claude delivery. No native provider calls ran in this review.
+
+CRITERION: AC-04 Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+VERDICT: not met
+EVIDENCE: The browser suite showed distinct row kinds and preserved the selected delivery's evidence when the shared note was withheld. In a separate fixture, an authorized publication corrected a shared note while preserving its observation ID and disclosure scope. Both browsers showed the correction once until I searched for the older delivery's title. With both workstreams still selected, Runs restored the superseded note. `src/dashboard.ts:1301-1304` filters rows before `historyTimeline` selects the latest note.
+
+CRITERION: AC-05 The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
+VERDICT: not verified
+EVIDENCE: The compiled loopback server accepted successive reports, removed a closed question, returned 409 for a delayed report and 422 for an unsupported schema, marked the report stale, and preserved the original delivery ID and evidence URL across an epoch rotation and restart. With Factory stopped, incumbent `hub prepare --fixture-seed` succeeded and the matched installation test reopened the `662582e1` and `a6886b6f` stores with their original report and receipt bytes. The exact adapter archive passed its checksum and runtime checks, and the builder refused the previous SHA. The OCI build stopped because Podman was unavailable. The release workflow and promotion of its staged artifacts were not exercised.
+
+CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history and prevent duplicate dispatch.
+VERDICT: not verified
+EVIDENCE: The compiled loopback server returned 401 to an unauthenticated private read and 403 to a foreign origin. The local journal test refused a snapshot behind the retained claim marker. The prescribed deployment rehearsal requires the exact staged OCI image, an independent tailnet client and Fedora console access. Those were unavailable, so stable-hostname sign-in, failed cutover and offline console restore were not observed.
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Open decisions and exact replies, `src/delivery.ts:48-53`, `src/private-api.ts:294-298`
+EVIDENCE: In a loopback fixture, an adapter took the confirmed reply, the producer closed the question, and the adapter then acknowledged the attempt. The acknowledgement returned HTTP 200 with state `accepted`, but the owner view returned an empty `delivery.statuses` array. The owner loses visibility of the receipt as soon as the question leaves the current report.
+PROPOSAL: Keep claimed attempts and their eventual receipts visible to authorized owners after the source closes the question. Add a check that closes a question between take and acknowledgement.
 
 ## Sources
 
