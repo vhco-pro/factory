@@ -1,7 +1,7 @@
 import type { HubReport } from "./ledger";
 import { bareLinks, markdownLinks, referenceAt, referenceUrl, repositoryLink } from "./forge";
 import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
-import type { DashboardView, DeliveryOffer, FactoryReport, HistoryReport, PrivateView } from "./view";
+import type { AttentionScope, DashboardView, DeliveryOffer, FactoryReport, HistoryReport, PrivateView } from "./view";
 import { defaultFilters, facets, matchesFilters, readFilters, toggleValue, type Facet, type FilterRow } from "./filters";
 import { historyTimeline, ownerHolds } from "./history";
 
@@ -546,6 +546,7 @@ function privateDashboard(config: BrowserConfig) {
   let historyWorkstreams = [initialWorkstream];
   let sharedHistory: { key: string; receivedAt: number; reports: HistoryReport[] } | undefined;
   let pendingHistory = "";
+  let attention: AttentionScope[] | undefined;
   let preferences = { ...defaultFilters };
   try { preferences = readFilters(localStorage.getItem(filterKey)); } catch { /* Storage is optional. */ }
   search.value = preferences.query;
@@ -700,6 +701,56 @@ function privateDashboard(config: BrowserConfig) {
     element("overview").innerHTML = rows.map(({ css, symbol, label, count, href }) =>
       `<div class="metric ${css}"><dt><a href="${href}"${css === "attention" ? " data-open-inbox" : ""}><span class="metric-icon">${icon(symbol, true)}</span>${label}</a></dt><dd${css === "attention" ? ' id="overview-decision-count"' : ""}>${count}</dd></div>`,
     ).join("");
+  }
+
+  function attentionCounts() {
+    return {
+      decisions: attention?.reduce((total, scope) => total + scope.questions.length, 0) ??
+        (state === "fresh" ? retained?.report?.questions.length ?? 0 : 0),
+      holds: attention?.reduce((total, scope) => total + scope.holds.length, 0) ?? ownerHolds(retained?.report?.queue ?? []).length,
+    };
+  }
+
+  function updateAttention() {
+    const counts = attentionCounts();
+    const badge = element("decision-count");
+    badge.textContent = String(counts.decisions);
+    badge.hidden = !counts.decisions;
+    const metric = document.getElementById("overview-decision-count");
+    if (metric) metric.textContent = String(counts.decisions);
+    const holds = document.getElementById("overview-hold-count");
+    if (holds) {
+      holds.textContent = `${counts.holds} ${counts.holds === 1 ? "queue hold" : "queue holds"}`;
+      holds.hidden = !counts.holds;
+    }
+    const node = element("other-workstream-attention");
+    const siblings = (attention ?? []).filter(({ workstream, questions, holds }) => workstream !== initialWorkstream &&
+      (questions.length || holds.length));
+    const markup = siblings.map((scope) => {
+      const query = new URLSearchParams({ workspace, workstream: scope.workstream });
+      const destination = "/?" + query + "#decisions";
+      return `<section class="owner-holds" aria-label="${text(scope.source)}">
+        <h3>${text(scope.source)}</h3><ul>${scope.questions.map(({ id, title }) =>
+          `<li><a href="${text(destination + "/" + encodeURIComponent(id))}">${text(cardLabel(title))}</a></li>`).join("")}
+        ${scope.holds.map(({ number, title }) =>
+          `<li><a href="${text(destination)}">${text(cardLabel(title))} · Queue hold #${number}</a></li>`).join("")}</ul>
+      </section>`;
+    }).join("");
+    if (node.innerHTML !== markup) node.innerHTML = markup;
+    node.hidden = !siblings.length;
+  }
+
+  async function loadAttention(current: number) {
+    try {
+      const response = await fetch(config.scope + "/attention", { cache: "no-store", signal: AbortSignal.timeout(6000) });
+      const payload = response.ok ? await response.json() as { scopes: AttentionScope[] } : undefined;
+      if (current !== sequence) return;
+      attention = payload?.scopes;
+    } catch {
+      if (current !== sequence) return;
+      attention = undefined;
+    }
+    updateAttention();
   }
 
   function focusQueueHeading() {
@@ -1058,17 +1109,15 @@ function privateDashboard(config: BrowserConfig) {
     overview.innerHTML = `<div class="overview-columns">
       <section class="panel overview-card inbox"><div class="overview-heading"><h2>${icon("message-circle-question-mark", true)} Needs you</h2><a href="#decisions" data-open-inbox>Open inbox ${icon("arrow", true)}</a></div>
       ${list(items.filter(({ lane }) => lane === "decisions").slice(0, 3), "No unanswered questions match this view.")}
-      ${holds.length ? `<a class="hold-count" href="#decisions" data-open-inbox>${holds.length} ${holds.length === 1 ? "queue hold" : "queue holds"} ${icon("arrow", true)}</a>` : ""}
-      ${config.rehearsal ? '<a class="hold-count" href="#decisions" data-open-inbox>Try a reply</a>' : ""}</section>
+      <a class="hold-count" id="overview-hold-count" href="#decisions" data-open-inbox hidden></a>
+      ${config.rehearsal ? '<a class="hold-count" href="#decisions">Try a reply</a>' : ""}</section>
       <section class="panel overview-card"><div class="overview-heading"><h2>${icon("circle-play", true)} In motion</h2><a href="#board">Open board ${icon("arrow", true)}</a></div>
       ${list(active.slice(0, 3), "No sessions marked in progress.")}</section></div>
       <section class="panel overview-card next-steps" aria-labelledby="next-steps-title">
         <div class="overview-heading"><h2 id="next-steps-title">Next steps</h2><a href="#list">Open queue ${icon("arrow", true)}</a></div>
         ${upcoming.length ? nextStepRows(upcoming, holdNumbers) : '<p class="cockpit-empty">No next steps match this view.</p>'}
       </section>`;
-    const count = element("decision-count");
-    count.textContent = String(report.questions.length);
-    count.hidden = report.questions.length === 0;
+    updateAttention();
   }
 
   function renderBoard() {
@@ -1210,7 +1259,7 @@ function privateDashboard(config: BrowserConfig) {
 
   function renderHistory(report: FactoryReport) {
     const selected = selectedHistory();
-    const combined = !config.preview && sharedHistory?.key === selected.join("/") ? sharedHistory.reports : [report];
+    const combined: HistoryReport[] = !config.preview && sharedHistory?.key === selected.join("/") ? sharedHistory.reports : [report];
     const pane = element("cockpit-runs");
     const active = document.activeElement;
     const focusedRow = active?.closest<HTMLElement>("[data-history-row]")?.dataset.historyRow;
@@ -1218,22 +1267,30 @@ function privateDashboard(config: BrowserConfig) {
     const focusedSummary = active instanceof HTMLElement && active.tagName === "SUMMARY" && active.parentElement?.className;
     const expanded = new Map([...pane.querySelectorAll<HTMLElement>("[data-history-row]")].map((row) =>
       [row.dataset.historyRow, new Set([...row.querySelectorAll("details[open]")].map(({ className }) => className))]));
-    const candidates = combined.filter(({ workstreamId }) => selected.includes(workstreamId)).flatMap((source) => {
+    const sources = combined.filter(({ workstreamId }) => selected.includes(workstreamId));
+    const coverages = new Set(sources.map(({ historyCoverage }) => historyCoverage));
+    const coverage = coverages.size > 1 ? "partial" : coverages.values().next().value ?? "unknown";
+    const candidates = sources.flatMap((source) => {
       const scope = source.workstreamId;
       const repository = source.referenceRepository;
+      const observedAt = source.receivedAt ?? source.observedAt;
+      const evidenceKey = (address?: string) => {
+        const reference = address && referenceAt(repository ?? config.repository, address);
+        return reference ? "#" + reference.number : undefined;
+      };
       return [
         ...(source.recordedRuns ?? []).map((run) => ({ id: scope + "/run:" + run.id, kind: "run", title: run.title,
           status: run.state, time: run.time, evidence: run.evidence, note: run.detail,
           observation: source.observations?.[run.id], device: run.device, archived: false,
-          finished: run.state === "done" || run.state === "cancelled", scope, search: [run.title, run.evidence] })),
+          finished: run.state === "done" || run.state === "cancelled", scope, observedAt, search: [run.title, run.evidence, evidenceKey(run.evidence)] })),
         ...source.deliveries.map((delivery) => ({ id: scope + "/delivery:" + delivery.id, kind: "delivery", title: delivery.title,
           status: "delivered", time: delivery.recordedPrecision === "day" ? delivery.recordedAt.slice(0, 10) : delivery.recordedAt,
           evidence: delivery.source, note: delivery.detail, observation: source.observations?.[delivery.id],
-          device: undefined, archived: false, finished: true, scope, search: [delivery.title, delivery.source] })),
+          device: undefined, archived: false, finished: true, scope, observedAt, search: [delivery.title, delivery.source, evidenceKey(delivery.source)] })),
         ...source.sessions.filter(isArchived).map((session) => ({ id: scope + "/session:" + session.id, kind: "session",
           title: session.name, status: session.state, time: session.checkedAt ?? undefined, evidence: session.reference && repository
             ? referenceUrl(repository, session.reference.kind, session.reference.number) : undefined, note: session.activity,
-          observation: undefined, device: session.host, archived: true, finished: session.state === "done", scope,
+          observation: undefined, device: session.host, archived: true, finished: session.state === "done", scope, observedAt,
           search: [session.name, session.activity, session.next, session.harness, session.host, session.reference && "#" + session.reference.number] })),
       ];
     });
@@ -1255,11 +1312,14 @@ function privateDashboard(config: BrowserConfig) {
     const display = timeline.map(({ row: entry, note }) => `<div class="history-group" data-history-row="${text(entry.id)}"><article class="history-row">
       <span class="history-kind">${entry.kind === "run" ? "Run" : entry.kind === "delivery" ? "Delivery" : "Archived session"}</span>
       <div class="history-name"><strong>${forgeText(entry.title)}</strong><span class="history-status">${text(statusLabels[entry.status] ?? entry.status)}
-      ${selected.length > 1 ? ` · ${text(entry.scope)}` : ""}</span></div><div class="history-evidence"><time>${text(date(entry.time))}</time>
+      ${selected.length > 1 ? ` · ${text(entry.scope)}` : ""}${entry.device && !unreported(entry.device) ? ` · ${text(entry.device)}` : ""}</span></div>
+      <div class="history-evidence"><time>${text(date(entry.time))}</time>
       ${historyEvidence(entry.evidence)}</div>${!entry.observation && entry.note ? `<details class="entry-note"${expanded.get(entry.id)?.has("entry-note") ? " open" : ""}><summary>Source note</summary><p>${forgeText(entry.note)}</p></details>` : ""}</article>
       ${note ? `<details class="shared-note"${expanded.get(entry.id)?.has("shared-note") ? " open" : ""}><summary>Shared source note</summary><p>${forgeText(note)}</p></details>` : ""}</div>`).join("");
     pane.innerHTML = viewHeader("runs", "Run history", "Recorded runs, deliveries and archived sessions.") +
-      `<section class="panel cockpit-content"><h3>History <span>${rows.length}</span></h3>${display || '<p class="cockpit-empty">No history matches these filters.</p>'}</section>
+      `<section class="panel cockpit-content"><h3>History <span>${rows.length}</span></h3>
+      <p class="history-coverage">History coverage ${coverage === "complete" ? "complete" : coverage === "partial" ? "partial" : "unknown"}</p>
+      ${display || '<p class="cockpit-empty">No history matches these filters.</p>'}</section>
       <a class="cockpit-button archive-link" href="#list" data-show-archive>Browse archived sessions</a>`;
     if (focusedRow) {
       const row = [...pane.querySelectorAll<HTMLElement>("[data-history-row]")].find((item) => item.dataset.historyRow === focusedRow);
@@ -1456,10 +1516,7 @@ function privateDashboard(config: BrowserConfig) {
     node.innerHTML = `<strong class="report-state ${state}">${labels[state]}</strong>`
       + (messages[state] ? `<span>${messages[state]}</span>` : "")
       + (lastReadAt ? `<span>Last read <time datetime="${text(lastReadAt)}">${text(dateTime.format(new Date(lastReadAt)))}</time></span>` : "");
-    const inboxCount = element("decision-count");
-    inboxCount.hidden = state !== "fresh" || !(retained?.report?.questions.length);
-    const metric = document.getElementById("overview-decision-count");
-    if (metric) metric.textContent = String(state === "fresh" ? retained?.report?.questions.length ?? 0 : 0);
+    updateAttention();
     element("workstream-questions").setAttribute("data-report-state", state);
     element("workstream-view").hidden = !retained?.report;
     updateLinks();
@@ -1503,6 +1560,7 @@ function privateDashboard(config: BrowserConfig) {
       if (linksConfirmed) staleTimer = window.setTimeout(expire, Math.min(remaining, 0x7fffffff));
       if (next.report && different) renderReport(next.report);
       else if (currentView === "runs" && !config.preview) void loadHistory();
+      if (!config.preview) void loadAttention(current);
       renderStatus();
     } catch {
       if (current !== sequence) return;

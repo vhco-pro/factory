@@ -9,6 +9,7 @@ import { reportStore } from "../src/store";
 import type { PrivateView } from "../src/view";
 
 const adapter = Bun.argv[2] && resolve(Bun.argv[2]);
+const closesBeforeTake = Bun.argv[3] === "--close-before-take";
 const codex = Bun.which("codex");
 if (!adapter || !codex) throw new Error("Provide the extracted Factory adapter file and a signed-in Codex CLI");
 const git = Bun.spawnSync(["git", "rev-parse", "HEAD"]);
@@ -78,9 +79,17 @@ try {
     "-keyout", "key.pem", "-out", "cert.pem"], { cwd: directory, stderr: "pipe" });
   if (certificate.exitCode) throw new Error("Could not provision the disposable loopback certificate");
   let handler: ReturnType<typeof privateWorkspace> | undefined;
+  let closeQuestion: (() => Promise<Response>) | undefined;
+  let questionClosed = false;
   server = Bun.serve({ hostname: "127.0.0.1", port: 0,
     tls: { key: Bun.file(join(directory, "key.pem")), cert: Bun.file(join(directory, "cert.pem")) },
-    fetch: (request) => handler?.(request) ?? new Response("Initializing", { status: 503 }) });
+    fetch: async (request) => {
+      if (closeQuestion && !questionClosed && request.method === "POST" && new URL(request.url).pathname.endsWith("/adapter")) {
+        const message = await request.clone().json() as { action?: string; bindingId?: string };
+        if (message.action === "take" && message.bindingId === "primary") questionClosed = (await closeQuestion()).status === 201;
+      }
+      return handler?.(request) ?? new Response("Initializing", { status: 503 });
+    } });
   const origin = "https://127.0.0.1:" + server.port;
   const clients = fixture.map(nativeWait);
   const threadIds = await Promise.all(clients.map(({ events }) => until(() => {
@@ -114,6 +123,8 @@ try {
   if ((await call("reports", "Bearer " + publisher, { protocol: 1, sequence: 1, epoch: "one", report })).status !== 201) {
     throw new Error("Could not publish the synthetic question");
   }
+  if (closesBeforeTake) closeQuestion = () => call("reports", "Bearer " + publisher,
+    { protocol: 1, sequence: 2, epoch: "one", report: { ...report, questions: [] } });
   clients.forEach(({ file }, index) => {
     const { id, credential, session, nativeQuestion } = delivery[index];
     writeFileSync(file, JSON.stringify({ origin, workspace: "test", workstream: "native", bindingId: id,
@@ -134,9 +145,20 @@ try {
   const statuses = (await view()).delivery!.statuses;
   const evidence = clients.map(({ events }) => events.flatMap(({ type, item }) => type === "item.completed" && item && typeof item === "object" ? [item] : []));
   const saw = (client: number, marker: string) => evidence[client].some((item) => "text" in item && item.text === marker);
-  if (statuses.length !== 1 || statuses[0].state !== "accepted" || statuses[0].choiceId !== "primary" ||
-    !saw(0, "FACTORY_REHEARSAL_ACCEPTED") || !saw(1, "FACTORY_REHEARSAL_REFUSED")) throw new Error("The expected native outcomes did not match");
-  console.log(JSON.stringify({ revision, provider: "codex", exactReplyAcknowledged: true, siblingRefused: true }));
+  const siblingRefused = saw(1, "FACTORY_REHEARSAL_REFUSED");
+  if (closesBeforeTake) {
+    const replyPrinted = evidence.some((items) => items.some((item) =>
+      "aggregated_output" in item && typeof item.aggregated_output === "string" && item.aggregated_output.includes('"reply":')));
+    const primaryRefused = saw(0, "FACTORY_REHEARSAL_REFUSED");
+    if (!questionClosed || statuses.length || !primaryRefused || !siblingRefused || replyPrinted) {
+      throw new Error("The expected closed-question native refusals did not match");
+    }
+    console.log(JSON.stringify({ revision, provider: "codex", questionClosed, primaryRefused, siblingRefused, replyPrinted }));
+  } else {
+    if (statuses.length !== 1 || statuses[0].state !== "accepted" || statuses[0].choiceId !== "primary" ||
+      !saw(0, "FACTORY_REHEARSAL_ACCEPTED") || !siblingRefused) throw new Error("The expected native outcomes did not match");
+    console.log(JSON.stringify({ revision, provider: "codex", exactReplyAcknowledged: true, siblingRefused }));
+  }
 } finally {
   children.forEach(({ stop }) => stop());
   server?.stop(true);

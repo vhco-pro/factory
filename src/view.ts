@@ -42,4 +42,6 @@ export type PrivateView = {
 
 export type FactoryReport = HubReport & { recordedRuns?: RecordedRun[]; observations?: Record<string, Observation> };
 export type HistoryReport = Pick<FactoryReport, "workstreamId" | "referenceRepository" | "sessions" | "deliveries" |
-  "recordedRuns" | "observations">;
+  "recordedRuns" | "observations" | "observedAt" | "historyCoverage"> & { receivedAt?: string };
+export type AttentionScope = { workstream: string; source: string;
+  questions: { id: string; title: string }[]; holds: { title: string; number: number }[] };

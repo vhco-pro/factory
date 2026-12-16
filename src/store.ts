@@ -23,6 +23,8 @@ export function reportStore(path: string) {
     ) STRICT;`);
   const get = db.query<Stored, [string, string, string]>(`SELECT sequence, digest, revision, body, received_at FROM reports
     WHERE workspace = ? AND workstream = ? AND epoch = ?`);
+  const history = db.query<Pick<Stored, "body" | "received_at">, [string, string, string]>(`SELECT body, received_at FROM reports
+    WHERE workspace = ? AND workstream = ? ORDER BY epoch = ? DESC, received_at DESC, revision DESC, epoch`);
   const receipt = db.query<Pick<Stored, "digest" | "revision">, [string, string, string, number]>(`SELECT digest, revision FROM publication_receipts
     WHERE workspace = ? AND workstream = ? AND epoch = ? AND sequence = ?`);
   const put = db.query(`INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -52,6 +54,10 @@ export function reportStore(path: string) {
       const current = get.get(workspace, workstream, epoch);
       return current ? { report: JSON.parse(current.body) as FactoryReport, revision: current.revision,
         receivedAt: current.received_at } : undefined;
+    },
+    history(workspace: string, workstream: string, epoch: string) {
+      return history.all(workspace, workstream, epoch).map(({ body, received_at }) =>
+        ({ report: JSON.parse(body) as FactoryReport, receivedAt: received_at }));
     },
     close: () => db.close(),
   };

@@ -50,6 +50,9 @@ test("work filters persist between Board, List, Canvas and Runs and recover from
   const run = page.locator("#cockpit-runs article").filter({ hasText: "CI run #44" });
   await expect(run.getByRole("link", { name: "Source" })).toHaveAttribute("href", "https://github.com/example/work/actions/runs/44");
   await expect(page.locator("#cockpit-runs").getByRole("link", { name: /PR #44$/ })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search" }).fill("#45");
+  await expect(page.locator("#cockpit-runs").getByText("Mac deployment", { exact: true })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search" }).clear();
   await expect(page.locator("#cockpit-runs").getByText("Published the exact build")).toBeHidden();
   await page.locator("#cockpit-runs .history-group").filter({ hasText: "PR #44 merged" }).getByText("Shared source note", { exact: true }).click();
   await expect(page.locator("#cockpit-runs").getByText("Published the exact build")).toBeVisible();
@@ -153,11 +156,12 @@ test("owner and viewer see every allowed choice and a separate queue hold", asyn
   await finished.uncheck();
   await page.getByRole("searchbox", { name: "Search" }).fill("not the pending decision");
   const inboxMetric = page.getByRole("link", { name: "Needs you", exact: true });
-  await expect(inboxMetric.locator("../..").locator("dd")).toHaveText("1");
+  await expect(inboxMetric.locator("../..").locator("dd")).toHaveText("2");
   await inboxMetric.click();
   await expect(page.getByRole("searchbox", { name: "Search" })).toHaveValue("");
   await expect(finished).not.toBeChecked();
   await expect(page.getByRole("heading", { name: "Which build should ship?" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Verify the Fedora result?" })).toHaveAttribute("href", /workstream=fedora#decisions\/fedora-check/);
   await expect(page.getByText("decision: wait", { exact: true })).toBeVisible();
   await expect(page.getByText("decision: go", { exact: true })).toBeVisible();
   await expect(page.getByText("Planner on Mac", { exact: true })).toBeVisible();
@@ -177,6 +181,7 @@ test("owner and viewer see every allowed choice and a separate queue hold", asyn
     const viewerPage = await reader.newPage();
     await viewerPage.goto("http://127.0.0.1:4330/#decisions");
     await expect(viewerPage.getByRole("heading", { name: "Which build should ship?" })).toBeVisible();
+    await expect(viewerPage.getByRole("link", { name: "Verify the Fedora result?" })).toHaveCount(0);
     await expect(viewerPage.getByText("Planner on Mac", { exact: true })).toHaveCount(0);
     const denied = await reader.request.post("http://127.0.0.1:4330/api/v1/test/mac/reports", { data: {} });
     expect(denied.status()).toBe(401);

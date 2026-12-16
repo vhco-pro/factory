@@ -1,13 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { archivedActivity, maxHubReportBytes, validateHubReport } from "./ledger";
-import type { FactoryReport, HistoryReport, PrivateView } from "./view";
+import type { AttentionScope, FactoryReport, HistoryReport, PrivateView } from "./view";
 import type { reportStore } from "./store";
-import type { RecordedRun } from "./history";
+import { ownerHolds, type RecordedRun } from "./history";
 import { decisionDelivery, type DeliveryGrant } from "./delivery";
 import type { dispatchJournal } from "./dispatch";
 
 const id = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/;
-const path = /^\/api\/v1\/([^/]+)\/([^/]+)\/(view|reports|open|confirm|adapter|history)$/;
+const path = /^\/api\/v1\/([^/]+)\/([^/]+)\/(view|reports|open|confirm|adapter|history|attention)$/;
 const date = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z)?$/;
 const sessionTtl = 2 * 60 * 60 * 1000;
 const hash = (value: string) => createHash("sha256").update(value).digest();
@@ -202,7 +202,7 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
     const [_, workspace, workstream, route] = path.exec(url.pathname) ?? [];
     const stream = allowed.get(`${workspace}/${workstream}`);
     if (!route) return json({ error: "not_found" }, 404);
-    if (route === "view" || route === "open" || route === "confirm" || route === "history") {
+    if (route === "view" || route === "open" || route === "confirm" || route === "history" || route === "attention") {
       if (!membership.length) return json({ error: "authentication_required" }, 401, true);
       if (!stream || !membership.includes(stream)) return json({ error: "not_found" }, 404);
     }
@@ -211,6 +211,19 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
       return json({ error: "adapter_authentication" }, 401);
     }
     if (!stream) return json({ error: "authentication_required" }, 401);
+    if (route === "attention" && request.method === "GET") {
+      const current = now();
+      const scopes: AttentionScope[] = membership.filter((entry) => entry.workspace === workspace).flatMap((entry) => {
+        const stored = store.read(workspace, entry.workstream, entry.epoch);
+        if (!stored) return [];
+        const { report, receivedAt } = stored;
+        const fresh = current < Math.min(receivedAt, Date.parse(report.observedAt)) + (entry.maxAgeMs ?? sessionTtl);
+        return [{ workstream: entry.workstream, source: report.source,
+          questions: fresh ? report.questions.map(({ id, title }) => ({ id, title })) : [],
+          holds: ownerHolds(report.queue ?? []).map(({ title, number }) => ({ title, number })) }];
+      });
+      return json({ scopes }, 200);
+    }
     if (route === "history" && request.method === "GET") {
       const selected = new Set(url.searchParams.getAll("workstream"));
       if (selected.size > 50 || url.searchParams.size !== selected.size || [...selected].some((value) => !id.test(value))) {
@@ -219,12 +232,25 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
       const scopes = membership.filter((entry) => entry.workspace === workspace && selected.has(entry.workstream));
       if (scopes.length !== selected.size) return json({ error: "not_found" }, 404);
       const reports: HistoryReport[] = scopes.flatMap((entry) => {
-        const stored = store.read(workspace, entry.workstream, entry.epoch);
-        if (!stored) return [];
-        const report = scopedHistory(stored.report, selected);
-        return [{ workstreamId: entry.workstream, referenceRepository: report.referenceRepository, deliveries: report.deliveries,
-          recordedRuns: report.recordedRuns, observations: report.observations,
-          sessions: report.sessions.filter((session) => session.archived ?? archivedActivity(session.activity)) }];
+        const seen = new Set<string>();
+        function unique<T extends { id: string }>(kind: string, rows: T[]) {
+          return rows.filter(({ id }) => {
+            const key = kind + "/" + id;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+        }
+        return store.history(workspace, entry.workstream, entry.epoch).map((stored) => {
+          const report = scopedHistory(stored.report, selected);
+          const deliveries = unique("delivery", report.deliveries);
+          const recordedRuns = unique("run", report.recordedRuns ?? []);
+          const sessions = unique("archive", report.sessions.filter((session) => session.archived ?? archivedActivity(session.activity)));
+          const observed = new Set([...deliveries, ...recordedRuns].map(({ id }) => id));
+          const observations = Object.fromEntries(Object.entries(report.observations ?? {}).filter(([id]) => observed.has(id)));
+          return { workstreamId: entry.workstream, referenceRepository: report.referenceRepository, observedAt: report.observedAt,
+            receivedAt: new Date(stored.receivedAt).toISOString(), historyCoverage: report.historyCoverage, deliveries, recordedRuns, observations, sessions };
+        });
       });
       return json({ reports }, 200);
     }

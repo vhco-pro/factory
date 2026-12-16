@@ -165,3 +165,29 @@ test("legacy reports keep scoped evidence but omit free prose without note prove
   expect(body).not.toContain("Legacy note without scope");
   store.close();
 });
+
+test("a new publication epoch retains earlier history without exposing its old questions", async () => {
+  const store = reportStore(":memory:");
+  const now = Date.parse(report.observedAt) + 1_000;
+  const route = (epoch: string) => privateWorkspace(store, { origin, clock: () => now,
+    streams: [{ workspace: "local", workstream: "mac", epoch, publisher, owner: key("owner") }] });
+  const call = (epoch: string, path: string, snapshot?: unknown) => route(epoch)(new Request(origin + "/api/v1/local/mac/" + path, {
+    method: snapshot ? "POST" : "GET",
+    headers: { authorization: snapshot ? `Bearer ${publisher}` : `Basic ${btoa(`owner:${key("owner")}`)}`,
+      "content-type": "application/json" },
+    ...(snapshot ? { body: JSON.stringify({ protocol: 1, epoch, sequence: 1, report: snapshot }) } : {}),
+  }));
+  const old = { ...report, questions: [{ id: "older", sessionId: null, title: "Old question", reason: "Historical", options: [] }],
+    deliveries: [{ id: "old", title: "Old delivery", recordedAt: report.observedAt, source: "https://github.com/example/work/pull/42" }] };
+  expect((await call("first", "reports", old)).status).toBe(201);
+  expect((await call("second", "reports", report)).status).toBe(201);
+  const current = await (await call("second", "view")).json();
+  expect(current.report.questions).toEqual([]);
+  expect(current.report.deliveries).toEqual([]);
+  const response = await (await call("second", "history?workstream=mac")).json();
+  expect(response.reports.flatMap(({ deliveries }: { deliveries: unknown[] }) => deliveries)).toMatchObject([
+    { id: "old", source: "https://github.com/example/work/pull/42" },
+  ]);
+  expect(JSON.stringify(response)).not.toContain("Old question");
+  store.close();
+});
