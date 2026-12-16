@@ -143,6 +143,7 @@ None. The Fedora target, public source repository and private deployment are the
 | 2026-12-16 | R-1 | spec | `8f7dfaf1cba7972336fe3ad20c928ab132305b3d` | n/a | n/a | accepted by owner |
 | 2026-12-16 | R-2 | implementation | `7af6a709bb56b1258e5ccd3c020c52d1c568ea5b` | gpt-6.2-sol | procedural | 5 not met, 1 not verified |
 | 2026-12-16 | R-3 | implementation | `79c609b299f72a764562e7e130a35fd4dfe65a9c` | gpt-6.2-sol | procedural | 5 not met, 1 not verified |
+| 2026-12-16 | R-4 | implementation | `27a581d820a11666e325f7876abbaf751aeec6aa` | gpt-6.2-sol | procedural | 5 not met, 1 not verified |
 
 ### R-1
 
@@ -288,6 +289,32 @@ EVIDENCE: `git ls-tree` showed one check workflow and a server image build scrip
 CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history and prevent duplicate dispatch.
 VERDICT: not verified
 EVIDENCE: The loopback server returned HTTP 401 to an unauthenticated private read and HTTP 403 to a foreign origin. The manual Fedora proof in the Test Plan requires a released digest, independent tailnet clients and offline console access. Those were unavailable for the stable-hostname sign-in, failed cutover and offline restore checks.
+
+### R-4
+
+CRITERION: AC-01 Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
+VERDICT: not met
+EVIDENCE: `bun run check` passed 14 Bun tests and four Playwright journeys. In a separate loopback check, desktop Chromium and phone Firefox both restored finished work on Board, then reset Hide finished when I opened Decisions through the sidebar. The pending decision and the hold assigned to its hidden parent were both visible. Firefox ran with `MOZ_DISABLE_CONTENT_SANDBOX=1`.
+
+CRITERION: AC-02 An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
+VERDICT: not met
+EVIDENCE: The built app showed both exact fixture replies and their separate owner-only handoff links. The owner had no confirmation control. In a separate three-workstream fixture, the picker listed only the two authorized workstreams and switched between them in both browsers. The unauthorized and nonexistent view routes returned identical HTTP 404 responses.
+
+CRITERION: AC-03 A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
+VERDICT: not met
+EVIDENCE: The owner journeys found zero Send or Confirm controls. The executed API tests returned HTTP 303 redirects for approved Claude and Codex handoffs. The target's API has no confirmation, adapter claim or acknowledgement route. No live provider delivery or recovery test ran.
+
+CRITERION: AC-04 Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+VERDICT: not met
+EVIDENCE: A synthetic report published through `79c609b2` and reopened from the same SQLite store at the target still returned delivery prose without provenance. Both browsers put that prose in an expandable Runs row and omitted the evidence link for an archived session with a recorded GitHub issue. Fractional timestamps sorted correctly, and the two scoped workstream reads withheld their shared note while retaining their separate delivery links.
+
+CRITERION: AC-05 The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
+VERDICT: not met
+EVIDENCE: `git ls-tree` showed one check workflow and a local image build script, with no release workflow or adapter packaging path. The image build stopped because Podman was unavailable. The loopback server accepted a report that closed a decision, retained the delivery ID and evidence, and returned HTTP 409 for a delayed replacement. The Bun suite verified stale reads. With Factory stopped, the incumbent `hub prepare --fixture-seed` succeeded and the matched installation test reopened the `662582e1` and `a6886b6f` stores with their original reports and receipts.
+
+CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history and prevent duplicate dispatch.
+VERDICT: not verified
+EVIDENCE: The loopback server returned HTTP 401 to an unauthenticated private read and HTTP 403 to a foreign origin. The Fedora rehearsal requires the target image digest, independently allowed tailnet clients and offline console access. Those were unavailable for the stable-hostname sign-in, failed cutover and offline restore checks.
 
 ## Sources
 
