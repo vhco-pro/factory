@@ -443,7 +443,8 @@ for (const button of filters) {
   });
 }
 type BrowserState = PrivateView["state"] | "unavailable";
-type BrowserConfig = { scope: string; repository?: string; ledger?: string; preview?: boolean };
+type BrowserConfig = { scope: string; repository?: string; ledger?: string; preview?: boolean;
+  rehearsal?: { id: string; label: string; detail: string; reply: string }[] };
 const forgeMention = new RegExp([
   String.raw`(?<![\w./-])(?<qualifiedRepository>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?<qualifiedNumber>[1-9]\d*)\b`,
   String.raw`(?<![\w/#-])(?:(?<kind>PR|pull request|issue)(?:\s+#?\s*|\s*#\s*)|#)(?<number>[1-9]\d*)\b`,
@@ -511,12 +512,22 @@ function privateDashboard(config: BrowserConfig) {
   const send = element("factory-confirm-send") as HTMLButtonElement;
   const cancel = element("factory-confirm-cancel") as HTMLButtonElement;
   let pendingOffer: DeliveryOffer | undefined;
+  let pendingSample: NonNullable<BrowserConfig["rehearsal"]>[number] | undefined;
+  let rehearsalReceipt = "";
   let submitting = false;
   element("cockpit-detail-close").addEventListener("click", () => detail.close());
   cancel.addEventListener("click", () => confirmDialog.close());
   confirmDialog.addEventListener("cancel", (event) => { if (submitting) event.preventDefault(); });
-  confirmDialog.addEventListener("close", () => { pendingOffer = undefined; });
-  send.addEventListener("click", () => { if (pendingOffer && !submitting) void confirmReply(pendingOffer); });
+  confirmDialog.addEventListener("close", () => {
+    pendingOffer = undefined;
+    pendingSample = undefined;
+    send.textContent = "Send reply";
+  });
+  send.addEventListener("click", () => {
+    if (submitting) return;
+    if (pendingOffer) void confirmReply(pendingOffer);
+    if (pendingSample) void confirmRehearsal(pendingSample);
+  });
   let currentView: View = "overview";
   let zoom = 100;
   const filterKey = "factory.filters:" + config.scope;
@@ -693,6 +704,14 @@ function privateDashboard(config: BrowserConfig) {
     heading.focus({ preventScroll: true });
   }
 
+  function nextStepRows(rows: NonNullable<HubReport["queue"]>, holds: ReadonlySet<number>) {
+    return `<ul class="next-step-list">${rows.map((entry) => `<li>
+      <button type="button" class="work-item-open" data-next-issue="${entry.number}">
+        <strong>${text(cardLabel(entry.title))}</strong><span>${text(cardLabel(entry.next ?? ""))}</span>
+      </button>${holds.has(entry.number) ? '<span class="next-step-hold">Owner decision</span>' : ""}
+    </li>`).join("")}</ul>`;
+  }
+
   function renderQuestions(report: HubReport, unfiltered: HubReport) {
     const list = element("workstream-question-list");
     const names = new Map(unfiltered.sessions.map(({ id, name }) => [id, name]));
@@ -744,9 +763,16 @@ function privateDashboard(config: BrowserConfig) {
       <p class="native-guidance" data-native-fallback>Find the original question in native chat.</p>
     </article>`;
     }).join("") : '<p class="empty">No unanswered questions match this view.</p>';
-    const holds = ownerHolds(report.queue ?? []);
+    const holds = ownerHolds(unfiltered.queue ?? []);
     if (holds.length) list.insertAdjacentHTML("beforeend", `<section class="owner-holds" aria-labelledby="hold-title">
-      <h3 id="hold-title">Queue holds <span>${holds.length}</span></h3><ul>${holds.map((hold) => `<li><strong>${forgeText("issue #" + hold.number)} ${text(hold.title)}</strong><span>${forgeText(hold.next ?? "")}</span></li>`).join("")}</ul></section>`);
+      <h3 id="hold-title">Queue holds <span>${holds.length}</span></h3>
+      ${nextStepRows(holds, new Set(holds.map(({ number }) => number)))}</section>`);
+    if (config.rehearsal?.length) list.insertAdjacentHTML("beforeend", `<section class="panel overview-card reply-rehearsal" aria-labelledby="rehearsal-title">
+      <h3 id="rehearsal-title">Try a reply</h3><p>This sample goes to Factory's test receiver. Your workstream and chats stay as they are.</p>
+      <ul class="ask-options">${config.rehearsal.map((sample) => `<li class="choice-row"><div class="choice-summary">
+        <strong>${text(sample.label)}</strong><p>${text(sample.detail)}</p></div>
+        <button type="button" class="cockpit-button" data-rehearsal-choice="${text(sample.id)}">Choose ${text(sample.label.toLowerCase())}</button>
+      </li>`).join("")}</ul><p data-rehearsal-result role="status">${text(rehearsalReceipt)}</p></section>`);
     updateLinks();
   }
 
@@ -774,6 +800,14 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   questions.addEventListener("click", (event) => {
+    const rehearsal = event.target instanceof Element && event.target.closest<HTMLElement>("[data-rehearsal-choice]");
+    if (rehearsal && !confirmDialog.open) {
+      pendingSample = config.rehearsal?.find(({ id }) => id === rehearsal.dataset.rehearsalChoice);
+      if (pendingSample) {
+        openConfirmation("Factory test receiver", pendingSample.reply, "Confirm test reply");
+        return;
+      }
+    }
     const target = event.target instanceof Element && event.target.closest<HTMLElement>("[data-delivery-binding]");
     if (!target || confirmDialog.open || state !== "fresh" || !linksConfirmed) return;
     const offer = retained?.delivery?.offers.find(({ bindingId, choiceId, questionId }) => bindingId === target.dataset.deliveryBinding &&
@@ -781,12 +815,36 @@ function privateDashboard(config: BrowserConfig) {
       questionId === target.closest<HTMLElement>("[data-hub-question]")?.dataset.hubQuestion);
     if (!offer) return;
     pendingOffer = offer;
-    element("factory-confirm-destination").textContent = `${offer.provider === "claude" ? "Claude" : "Codex"} · ${offer.label} · ${offer.device}`;
-    element("factory-confirm-text").textContent = offer.reply;
+    openConfirmation(`${offer.provider === "claude" ? "Claude" : "Codex"} · ${offer.label} · ${offer.device}`, offer.reply, "Send reply");
+  });
+
+  function openConfirmation(destination: string, reply: string, action: string) {
+    element("factory-confirm-destination").textContent = destination;
+    element("factory-confirm-text").textContent = reply;
     element("factory-confirm-status").textContent = "";
+    send.textContent = action;
     confirmDialog.showModal();
     cancel.focus();
-  });
+  }
+
+  async function confirmRehearsal(sample: NonNullable<BrowserConfig["rehearsal"]>[number]) {
+    submitting = send.disabled = cancel.disabled = true;
+    try {
+      const response = await fetch("/api/v1/rehearsal", { method: "POST", signal: AbortSignal.timeout(6000),
+        headers: { "X-Factory-Rehearsal-Choice": sample.id } });
+      if (!response.ok) throw new Error("Rehearsal refused");
+      const receipt: { status?: string; attemptId?: string } = await response.json();
+      if (receipt.status !== "accepted" || !receipt.attemptId) throw new Error("Receipt missing");
+      rehearsalReceipt = `Test receiver accepted ${sample.reply}. Receipt ${receipt.attemptId.slice(0, 8)}.`;
+      const result = questions.querySelector("[data-rehearsal-result]");
+      if (result) result.textContent = rehearsalReceipt;
+      confirmDialog.close();
+    } catch {
+      element("factory-confirm-status").textContent = "The test receiver could not confirm the sample. Try again.";
+    } finally {
+      submitting = send.disabled = cancel.disabled = false;
+    }
+  }
 
   async function confirmReply(offer: DeliveryOffer) {
     submitting = send.disabled = cancel.disabled = true;
@@ -985,13 +1043,21 @@ function privateDashboard(config: BrowserConfig) {
     const active = items.filter(({ lane }) => lane === "active");
     const list = (rows: WorkItem[], empty: string) => rows.length ? `<ul class="overview-items">${rows.map((item) =>
       `<li>${itemButton(item)}${itemReference(item)}</li>`).join("")}</ul>` : `<p class="cockpit-empty">${empty}</p>`;
-    const holds = ownerHolds(report.queue ?? []);
+    const holds = ownerHolds(retained?.report?.queue ?? []);
+    const holdNumbers = new Set(holds.map(({ number }) => number));
+    const upcoming = (report.queue ?? []).filter(({ next }) => next).toSorted((left, right) =>
+      Number(holdNumbers.has(right.number)) - Number(holdNumbers.has(left.number)));
     overview.innerHTML = `<div class="overview-columns">
       <section class="panel overview-card inbox"><div class="overview-heading"><h2>${icon("message-circle-question-mark", true)} Needs you</h2><a href="#decisions" data-open-inbox>Open inbox ${icon("arrow", true)}</a></div>
       ${list(items.filter(({ lane }) => lane === "decisions").slice(0, 3), "No unanswered questions match this view.")}
-      ${holds.length ? `<a class="hold-count" href="#decisions" data-open-inbox>${holds.length} ${holds.length === 1 ? "queue hold" : "queue holds"} ${icon("arrow", true)}</a>` : ""}</section>
+      ${holds.length ? `<a class="hold-count" href="#decisions" data-open-inbox>${holds.length} ${holds.length === 1 ? "queue hold" : "queue holds"} ${icon("arrow", true)}</a>` : ""}
+      ${config.rehearsal ? '<a class="hold-count" href="#decisions" data-open-inbox>Try a reply</a>' : ""}</section>
       <section class="panel overview-card"><div class="overview-heading"><h2>${icon("circle-play", true)} In motion</h2><a href="#board">Open board ${icon("arrow", true)}</a></div>
-      ${list(active.slice(0, 3), "No sessions marked in progress.")}</section></div>`;
+      ${list(active.slice(0, 3), "No sessions marked in progress.")}</section></div>
+      <section class="panel overview-card next-steps" aria-labelledby="next-steps-title">
+        <div class="overview-heading"><h2 id="next-steps-title">Next steps</h2><a href="#list">Open queue ${icon("arrow", true)}</a></div>
+        ${upcoming.length ? nextStepRows(upcoming, holdNumbers) : '<p class="cockpit-empty">No next steps match this view.</p>'}
+      </section>`;
     const count = element("decision-count");
     count.textContent = String(report.questions.length);
     count.hidden = report.questions.length === 0;
@@ -1165,8 +1231,25 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   element("workstream-view").addEventListener("click", (event) => {
-    const trigger = (event.target as Element).closest<HTMLElement>("[data-work-id], [data-show-archive]");
+    const trigger = (event.target as Element).closest<HTMLElement>("[data-work-id], [data-show-archive], [data-next-issue]");
     if (!trigger || !retained?.report) return;
+    if (trigger.dataset.nextIssue) {
+      const report = retained.report;
+      const ticket = report.queue?.find(({ number }) => String(number) === trigger.dataset.nextIssue);
+      if (!ticket) return;
+      const session = ticket.sessionId && report.sessions.find(({ id }) => id === ticket.sessionId);
+      const related = report.questions.filter(({ sessionId }) => sessionId !== null && sessionId === ticket.sessionId);
+      const issue = referenceRepository && link("Open issue #" + ticket.number,
+        referenceUrl(referenceRepository, "issue", ticket.number), { kind: "issue", number: ticket.number });
+      element("cockpit-detail-type").textContent = "Next step";
+      element("cockpit-detail-title").textContent = cardLabel(ticket.title);
+      element("cockpit-detail-body").innerHTML = `<p class="detail-note">${forgeText(ticket.next ?? "No next step recorded")}</p>
+        ${session ? `<p>Assigned to ${sessionName(session)}</p>` : ""}${issue ? `<p>${issue}</p>` : ""}
+        ${related.map((question) => `<p><a href="#decisions/${text(question.id)}">${text(cardLabel(question.title))}</a></p>`).join("")}
+        ${!related.length && ownerHolds([ticket]).length ? '<p class="native-guidance">The ledger records a hold. Open the issue to review it.</p>' : ""}`;
+      if (!detail.open) detail.showModal();
+      return;
+    }
     if (trigger.hasAttribute("data-show-archive")) {
       preferences = { ...preferences, archive: "archived", hideFinished: false };
       saveFilters();

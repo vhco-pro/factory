@@ -51,5 +51,5 @@ if (import.meta.main) {
     if (!seed.ok) throw new Error("Could not seed browser fixture: " + await seed.text());
   }
   Bun.serve({ hostname: origin.hostname, port: Number(origin.port), fetch: factoryHandler({ assetRoot: process.cwd(), origin,
-    repository: report.referenceRepository, privateApi: api, privateScope: "/api/v1/test/mac" }) });
+    repository: report.referenceRepository, privateApi: api, privateScope: "/api/v1/test/mac", rehearsalOrigin: url }) });
 }

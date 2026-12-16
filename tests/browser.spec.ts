@@ -86,6 +86,35 @@ test("the owner sees the exact reply before delivery and the enrolled CLI can ac
   await expect(page.getByText("Accepted by Codex", { exact: true })).toBeVisible();
 });
 
+test("the overview opens a reported next step and links its queue hold to GitHub", async ({ page }) => {
+  await page.goto("/#overview-view");
+  const nextSteps = page.getByRole("region", { name: "Next steps" });
+  await nextSteps.getByRole("button", { name: /Manual sign-off/ }).click();
+  const detail = page.getByRole("dialog", { name: "Manual sign-off" });
+  await expect(detail.getByText("Reviewed draft awaits acceptance")).toBeVisible();
+  await expect(detail.getByRole("link", { name: /issue #42/i })).toHaveAttribute("href", "https://github.com/example/work/issues/42");
+  await expect(detail.getByRole("button", { name: /send reply/i })).toHaveCount(0);
+});
+
+test("the sample receiver acknowledges a chosen reply without changing the workstream", async ({ page }) => {
+  await page.goto("/#decisions");
+  const before = await (await page.request.get("/api/v1/test/mac/view")).json();
+  const buttons = page.getByRole("region", { name: "Try a reply" });
+  await buttons.getByRole("button", { name: "Choose wait for another update" }).click();
+  const confirmation = page.getByRole("dialog", { name: "Confirm decision reply" });
+  await expect(confirmation.getByText("Factory test receiver", { exact: true })).toBeVisible();
+  await expect(confirmation.getByText("rehearsal: wait", { exact: true })).toBeVisible();
+  await confirmation.getByRole("button", { name: "Confirm test reply" }).click();
+  await expect(buttons.getByRole("status")).toContainText("Test receiver accepted rehearsal: wait.");
+  const wrongOrigin = await page.request.post("/api/v1/rehearsal", { headers: {
+    origin: "https://foreign.example", "x-factory-rehearsal-choice": "wait",
+  } });
+  expect(wrongOrigin.status()).toBe(403);
+  const after = await (await page.request.get("/api/v1/test/mac/view")).json();
+  expect(after.revision).toBe(before.revision);
+  expect(after.report.questions).toEqual(before.report.questions);
+});
+
 test("owner and viewer see every allowed choice and a separate queue hold", async ({ browser, page }) => {
   await page.goto("/#overview-view");
   await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible();

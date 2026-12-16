@@ -723,6 +723,17 @@ h3 { font-size: 1.0625rem; font-weight: 680; line-height: 1.34; text-wrap: prett
 .owner-holds ul { list-style: none; padding: 0; margin: 0; }
 .owner-holds li { display: grid; gap: .15rem; padding: .35rem 0; }
 .owner-holds li span, .history-evidence { color: var(--muted); }
+.next-steps { margin-top: .9rem; }
+.next-step-list { list-style: none; padding: 0; margin: 0; }
+.next-step-list li { display: flex; align-items: flex-start; gap: .75rem; border-top: 1px solid var(--line); }
+.next-step-list .work-item-open { flex: 1; min-width: 0; padding-block: .6rem; }
+.next-step-list .work-item-open:hover strong { color: var(--accent); }
+.next-step-hold { flex: none; padding-top: .7rem; font-size: .79rem; color: var(--attention); }
+.owner-holds .next-step-list li { display: flex; padding: 0; }
+.owner-holds .next-step-list .next-step-hold { color: var(--attention); }
+.reply-rehearsal { margin-top: .9rem; }
+.reply-rehearsal > p { color: var(--muted); }
+.reply-rehearsal [data-rehearsal-result]:empty { display: none; }
 .hub-questions[data-report-state="stale"]::before {
   display: block;
   color: var(--attention);

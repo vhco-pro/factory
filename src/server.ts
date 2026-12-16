@@ -7,6 +7,7 @@ import type { PrivateView } from "./view";
 import { privateWorkspace, streamConfig } from "./private-api";
 import { reportStore } from "./store";
 import { dispatchJournal } from "./dispatch";
+import { rehearseReply, rehearsalChoices } from "./rehearsal";
 
 type ServerConfig = {
   origin: URL;
@@ -19,6 +20,7 @@ type ServerConfig = {
   password?: string;
   intervalMs?: number;
   clock?: () => number;
+  rehearsalOrigin?: string;
 };
 
 const scope = "/api/v1/local/mac";
@@ -70,8 +72,17 @@ export function factoryHandler(config: ServerConfig) {
     const origin = request.headers.get("origin");
     const site = request.headers.get("sec-fetch-site");
     const navigation = requestUrl.pathname === "/" && request.method === "GET" && request.headers.get("sec-fetch-mode") === "navigate";
-    if (requestUrl.host !== config.origin.host || (origin && origin !== config.origin.origin) ||
+    const rehearsal = config.rehearsalOrigin && requestUrl.pathname === "/api/v1/rehearsal";
+    if (requestUrl.host !== config.origin.host || (origin && origin !== (rehearsal ? config.rehearsalOrigin : config.origin.origin)) ||
         (!navigation && site !== null && site !== "same-origin" && site !== "none")) return response("Forbidden", "text/plain", 403);
+    if (rehearsal) {
+      if (origin !== config.rehearsalOrigin) return response("Forbidden", "text/plain", 403);
+      if (request.method !== "POST") return response("Method not allowed", "text/plain", 405);
+      const choice = request.headers.get("x-factory-rehearsal-choice");
+      if (!choice || request.body) return Response.json({ error: "invalid_choice" }, { status: 422, headers });
+      const receipt = rehearseReply(choice);
+      return Response.json(receipt ?? { error: "invalid_choice" }, { status: receipt ? 200 : 422, headers });
+    }
     if (config.privateApi && requestUrl.pathname.startsWith("/api/")) return config.privateApi(request);
     const serviceId = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/;
     const selectedWorkspace = requestUrl.searchParams.get("workspace");
@@ -111,7 +122,8 @@ export function factoryHandler(config: ServerConfig) {
       case "/dashboard.css": return response(Bun.file(join(config.assetRoot, "src/public/dashboard.css")), "text/css; charset=utf-8");
       case "/dashboard.js": return response(Bun.file(join(config.assetRoot, "dist/dashboard.js")), "text/javascript; charset=utf-8");
       case "/dashboard-config.js": return response(`window.workstreamHub = ${JSON.stringify({ scope: selectedScope ?? scope, repository,
-        ledger: config.ledgerUrl, preview: !config.privateApi })};`, "text/javascript; charset=utf-8");
+        ledger: config.ledgerUrl, preview: !config.privateApi, rehearsal: config.rehearsalOrigin && rehearsalChoices })};`,
+        "text/javascript; charset=utf-8");
       case scope + "/view": {
         if (!retained) await update();
         else void update();
@@ -155,6 +167,10 @@ if (import.meta.main) {
   const repository = env.FACTORY_REPOSITORY;
   if (repository && !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error("Expected a GitHub repository URL");
   const streams = configFile ? streamConfig(await Bun.file(configFile).json()) : undefined;
+  const rehearsalOrigin = env.FACTORY_REHEARSAL_ORIGIN;
+  if (rehearsalOrigin && (!ledger || URL.parse(rehearsalOrigin)?.origin !== rehearsalOrigin || !rehearsalOrigin.startsWith("https://"))) {
+    throw new Error("A reply rehearsal requires an explicit HTTPS browser origin and the public ledger");
+  }
   const storePath = env.FACTORY_STORE;
   if (storePath) process.umask(0o077);
   const journalPath = env.FACTORY_DISPATCH_JOURNAL;
@@ -181,7 +197,7 @@ if (import.meta.main) {
   const privateApi = streams && storePath && privateWorkspace(reportStore(storePath), { streams, origin: origin.origin, journal }) || undefined;
   const first = streams?.[0];
   const server = Bun.serve({ hostname: env.FACTORY_BIND ?? "127.0.0.1", port,
-    fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password, repository, privateApi,
+    fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password, repository, privateApi, rehearsalOrigin,
       privateScope: first && `/api/v1/${first.workspace}/${first.workstream}` }) });
   console.log(`Factory listening on ${server.hostname}:${server.port}`);
 }
