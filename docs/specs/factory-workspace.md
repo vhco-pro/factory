@@ -1,7 +1,8 @@
 ---
-status: planned
-status_description: "The owner accepted the reviewed Factory workspace scope."
+status: in-progress
+status_description: "Implementation and Fedora staging are underway."
 issue: null
+branch: feature/factory-workspace
 goal: "An owner follows a live workstream and answers its open decisions through a private, independently hosted dashboard."
 covers:
   - AGENTS.md
