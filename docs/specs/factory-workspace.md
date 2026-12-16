@@ -148,6 +148,7 @@ None. The Fedora target, public source repository and private deployment are the
 | 2026-12-16 | R-2 | implementation | `7af6a709bb56b1258e5ccd3c020c52d1c568ea5b` | gpt-6.2-sol | procedural | 5 not met, 1 not verified |
 | 2026-12-16 | R-3 | implementation | `79c609b299f72a764562e7e130a35fd4dfe65a9c` | gpt-6.2-sol | procedural | 5 not met, 1 not verified |
 | 2026-12-16 | R-4 | implementation | `27a581d820a11666e325f7876abbaf751aeec6aa` | gpt-6.2-sol | procedural | 5 not met, 1 not verified |
+| 2026-12-16 | R-5 | implementation | `7da0bb640f53a009ede35c86ee2dc8e164c4b682` | gpt-6.2-sol | procedural | 4 not met, 1 untested, 1 not verified |
 
 ### R-1
 
@@ -319,6 +320,39 @@ EVIDENCE: `git ls-tree` showed one check workflow and a local image build script
 CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history and prevent duplicate dispatch.
 VERDICT: not verified
 EVIDENCE: The loopback server returned HTTP 401 to an unauthenticated private read and HTTP 403 to a foreign origin. The Fedora rehearsal requires the target image digest, independently allowed tailnet clients and offline console access. Those were unavailable for the stable-hostname sign-in, failed cutover and offline restore checks.
+
+### R-5
+
+CRITERION: AC-01 Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
+VERDICT: not met
+EVIDENCE: `bun run check` passed 16 Bun tests and 10 Playwright journeys. A separate loopback fixture in desktop Chromium and phone Firefox restored finished work independently of archived work and found a decision and queue hold attached to a hidden parent. In both browsers, opening Decisions from the sidebar preserved Hide finished but reset Archive from All to Current and erased the search. Firefox ran with its content sandbox disabled for these synthetic fixtures.
+
+CRITERION: AC-02 An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
+VERDICT: not met
+EVIDENCE: The existing browser suite showed the choices and verified handoff labels. In a separate loopback fixture, Factory accepted an enrolled Codex pairing without the optional label. Both browsers displayed the exact reply and enabled Send reply, but the destination read `Codex · codex · Device One`. The confirmation omitted both the enrolled chat label and its thread ID. I canceled without sending.
+
+CRITERION: AC-03 A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
+VERDICT: untested
+EVIDENCE: `bun run check` exercised a synthetic waiting client, one-time claim and acknowledgement, and rejection of an older journal against the retained marker. The Playwright test polls and acknowledges the Factory API directly. The Bun test supplies an in-process transport to the waiting client. Both can pass if neither native provider delivers a reply or if a question closes after claim. The target has no executable check that establishes native acceptance or refusal in either provider.
+
+CRITERION: AC-04 Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+VERDICT: not met
+EVIDENCE: The built app showed distinct run, delivery and archive rows. In a two-workstream fixture, Chromium and Firefox showed a single-workstream note once and retained the delivery evidence when a shared note was withheld. The same owner had access to both workstreams, but the Runs facet offered only the currently open workstream. Switching workstreams still withheld the shared note. The owner had no way to select both workstreams and see the shared note.
+
+CRITERION: AC-05 The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
+VERDICT: not met
+EVIDENCE: The locally compiled server accepted successive reports with HTTP 201, closed the decision, rejected a delayed snapshot with 409 and an unknown protocol with 422, and reopened the stale SQLite report with the original delivery ID and evidence URL. With Factory stopped, incumbent `hub prepare --fixture-seed` succeeded and the matched installation test reopened the `662582e1` and `a6886b6f` stores with their original report and receipt bytes. `sh scripts/build-adapter.sh` produced a checksum-valid archive, but it also packaged identical adapter bytes from the target checkout while recording `27a581d8` as the source revision. `.github/workflows/release.yml:31-44` runs its checks before building the artifacts, then checks archive hashes and uploads the files. It does not execute or promote the staged artifacts. Podman was unavailable for the local OCI build.
+
+CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history and prevent duplicate dispatch.
+VERDICT: not verified
+EVIDENCE: The loopback server returned HTTP 401 to an unauthenticated read and HTTP 403 to a foreign origin. The prescribed Fedora rehearsal needs the exact staged image, an independent tailnet client and offline console access. Those were unavailable, so I could not observe stable-hostname sign-in, failed cutover or offline restore.
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: `covers` in `docs/specs/factory-workspace.md:7-18`
+EVIDENCE: The target omits `.containerignore` and `docs/decision-adapter.md` from `covers`. The image build uses the former for its build context, and `scripts/build-adapter.sh:21` includes the latter in the shipped archive. Either file can change a deliverable without making the feature review stale.
+PROPOSAL: Add both files to `covers` so changes to the image inputs and packaged adapter instructions trigger the feature's freshness checks.
 
 ## Sources
 
