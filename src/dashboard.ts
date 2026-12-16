@@ -2,6 +2,7 @@ import type { HubReport } from "./ledger";
 import { bareLinks, markdownLinks, referenceAt, referenceUrl, repositoryLink } from "./forge";
 import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
 import type { AttentionScope, DashboardView, DeliveryOffer, FactoryReport, HistoryReport, PrivateView } from "./view";
+import { acceptanceChoices, acceptanceDraft, draftChoice, type DraftChoice } from "./decision-draft";
 import { defaultFilters, facets, matchesFilters, readFilters, toggleValue, type Facet, type FilterRow } from "./filters";
 import { historyTimeline, ownerHolds } from "./history";
 
@@ -531,6 +532,7 @@ function privateDashboard(config: BrowserConfig) {
   let currentView: View = "overview";
   let zoom = 100;
   const filterKey = "factory.filters:" + config.scope;
+  const draftSelections = new Map<string, DraftChoice>();
   const filterBar = element("factory-filters");
   const facetControls = element("filter-facets");
   const chips = element("filter-chips");
@@ -773,6 +775,12 @@ function privateDashboard(config: BrowserConfig) {
     const list = element("workstream-question-list");
     const names = new Map(unfiltered.sessions.map(({ id, name }) => [id, name]));
     list.innerHTML = report.questions.length ? report.questions.map((question) => {
+      const draft = acceptanceDraft(question, config.repository);
+      let saved: DraftChoice | undefined;
+      if (draft) {
+        try { saved = draftChoice(localStorage.getItem(filterKey + ":decision:" + draft.key))?.id; } catch { /* Storage is optional. */ }
+      }
+      const selection = draft && (draftSelections.get(draft.key) ?? saved);
       const perChoice = question.options.some(({ replyChannel }) => replyChannel !== undefined && replyChannel !== question.channel);
       const foreignTarget = [...forgeMentions(question.target ?? "")].some(({ groups }) => {
         const address = groups?.href ?? groups?.url;
@@ -785,19 +793,19 @@ function privateDashboard(config: BrowserConfig) {
         <div>
           <p class="question-session">${forgeText((question.sessionId && names.get(question.sessionId)) || "No session assigned")}</p>
           <h3>${forgeText(question.title)}</h3>
-          <p>${forgeText(question.reason)} ${evidence(question.source)}</p>
+          <p>${question.reason === question.title ? "" : forgeText(question.reason)} ${evidence(question.source)}</p>
         </div>
         <div class="hub-chat-action">
           <a class="ask-chat-link" data-native-chat hidden>Open chat</a>
           <p class="native-guidance" id="native-guidance-${text(question.id)}" data-native-guidance hidden>Check the active conversation in the Claude terminal before replying.</p>
         </div>
       </div>
-      <dl class="question-facts">
+      ${draft ? "" : `<dl class="question-facts">
         <div><dt>Target</dt><dd>${forgeText(question.target ?? "Not recorded", "target")}</dd></div>
         <div><dt>Revision</dt><dd>${foreignTarget
           ? text(question.targetRevision ?? "Not recorded") : forgeText(question.targetRevision ?? "Not recorded", "revision")}</dd></div>
         <div><dt>Answer channel</dt><dd>${text(perChoice ? "Per choice" : question.channel ?? "Not recorded")}</dd></div>
-      </dl>
+      </dl>`}
       ${question.recommendation
         ? `<p><strong>Recommendation</strong> ${forgeText(question.recommendation)}</p>` : ""}
       ${question.options.length ? `<ul class="ask-options">${question.options.map((option) => `
@@ -815,7 +823,17 @@ function privateDashboard(config: BrowserConfig) {
             <span class="native-guidance" id="choice-guidance-${text(question.id)}-${text(option.id)}" data-choice-guidance hidden>Check the active conversation in the Claude terminal before replying.</span>
           </div>
           <div class="choice-delivery" data-delivery-options></div>
-        </li>`).join("")}</ul>` : ""}
+        </li>`).join("")}</ul>` : draft ? `<fieldset class="acceptance-draft" data-acceptance-draft>
+        <legend>Acceptance choices for <code>${text(draft.revision)}</code></legend>
+        <p>Prepare a decision draft in this browser. The issue shows the proposal and its review.</p>
+        ${acceptanceChoices.map(({ id, label, detail }) => `<label class="draft-choice">
+          <input type="radio" name="draft-${text(question.id)}" value="${id}"${selection === id ? " checked" : ""}>
+          <span><strong>${label}</strong><small>${detail}</small></span>
+        </label>`).join("")}
+        <div class="draft-actions"><button type="button" class="cockpit-button" data-save-acceptance${selection ? "" : " disabled"}>Save decision draft</button>
+          ${link("Open issue", draft.address, referenceAt(config.repository, draft.address))}
+        </div><p data-draft-result role="status">${saved ? `Draft saved: ${text(draftChoice(saved)!.label)}` : ""}</p>
+      </fieldset>` : '<p class="native-guidance">The source has yet to publish reply choices.</p>'}
       <p data-delivery-status class="native-guidance" role="status" hidden></p>
       <p class="native-guidance" data-native-fallback>Find the original question in native chat.</p>
     </article>`;
@@ -870,6 +888,23 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   questions.addEventListener("click", (event) => {
+    const saveDraft = event.target instanceof Element && event.target.closest("[data-save-acceptance]");
+    if (saveDraft) {
+      const fields = saveDraft.closest("[data-acceptance-draft]");
+      const id = fields?.closest<HTMLElement>("[data-hub-question]")?.dataset.hubQuestion;
+      const question = retained?.report?.questions.find((entry) => entry.id === id);
+      const draft = question && acceptanceDraft(question, config.repository);
+      const choice = draftChoice(fields?.querySelector<HTMLInputElement>("input:checked")?.value ?? null);
+      const result = fields?.querySelector("[data-draft-result]");
+      if (!draft || !choice || !result) return;
+      try {
+        localStorage.setItem(filterKey + ":decision:" + draft.key, choice.id);
+        result.textContent = "Draft saved: " + choice.label;
+      } catch {
+        result.textContent = "This browser could not save the draft.";
+      }
+      return;
+    }
     const rehearsal = event.target instanceof Element && event.target.closest<HTMLElement>("[data-rehearsal-choice]");
     if (rehearsal && !confirmDialog.open) {
       pendingSample = config.rehearsal?.find(({ id }) => id === rehearsal.dataset.rehearsalChoice);
@@ -887,6 +922,19 @@ function privateDashboard(config: BrowserConfig) {
     pendingOffer = offer;
     const provider = offer.provider === "claude" ? "Claude" : "Codex";
     openConfirmation(`${provider} · ${offer.label} · ${offer.device}`, offer.reply, "Send reply", offer.session);
+  });
+
+  questions.addEventListener("change", (event) => {
+    if (!(event.target instanceof HTMLInputElement)) return;
+    const fields = event.target.closest("[data-acceptance-draft]");
+    const question = retained?.report?.questions.find(({ id }) =>
+      id === fields?.closest<HTMLElement>("[data-hub-question]")?.dataset.hubQuestion);
+    const draft = question && acceptanceDraft(question, config.repository);
+    const choice = draftChoice(event.target.value);
+    if (!fields || !draft || !choice) return;
+    draftSelections.set(draft.key, choice.id);
+    fields.querySelector<HTMLButtonElement>("[data-save-acceptance]")!.disabled = false;
+    fields.querySelector("[data-draft-result]")!.textContent = "";
   });
 
   function openConfirmation(destination: string, reply: string, action: string, session?: string) {
@@ -976,7 +1024,7 @@ function privateDashboard(config: BrowserConfig) {
         link.removeAttribute("href");
         link.setAttribute("aria-disabled", "true");
         link.tabIndex = -1;
-        fallback.hidden = false;
+        fallback.hidden = Boolean(card.querySelector("[data-acceptance-draft]"));
         guidance.hidden = true;
       }
       let anyChoice = false;

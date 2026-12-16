@@ -109,6 +109,33 @@ test("the inbox lists authorized sibling decisions before the selected workstrea
   await expect(page.getByRole("link", { name: "Verify the Fedora result?", exact: true })).toBeVisible();
 });
 
+test("an acceptance hold shows choices and keeps its draft bound to the reviewed revision", async ({ page, browserName }) => {
+  const workstream = browserName === "firefox" ? "acceptance-phone" : "acceptance-desktop";
+  const scope = "/api/v1/triage/" + workstream;
+  const writes: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST") writes.push(request.url()); });
+  await page.goto("/?workspace=triage&workstream=" + workstream + "#decisions");
+  const choices = page.getByRole("group", { name: "Acceptance choices for 90e3aa78" });
+  await expect(choices.getByRole("radio")).toHaveCount(3);
+  const save = choices.getByRole("button", { name: "Save decision draft" });
+  await expect(save).toBeDisabled();
+  await choices.getByRole("radio", { name: /Request changes/ }).check();
+  await save.click();
+  await expect(choices.getByRole("status")).toHaveText("Draft saved: Request changes");
+  expect(writes).toEqual([]);
+  await page.reload();
+  await expect(choices.getByRole("radio", { name: /Request changes/ })).toBeChecked();
+  await expect(choices.getByRole("link", { name: /Open issue/ })).toHaveAttribute("href", "https://github.com/example/work/issues/318");
+  const { report } = await (await page.request.get(scope + "/view")).json();
+  expect((await page.request.post(scope + "/reports", { headers: { authorization: `Bearer ${publisher}` },
+    data: { protocol: 1, epoch: "fixture", sequence: 2, report: { ...report, questions: report.questions.map((question: FactoryReport["questions"][number]) =>
+      ({ ...question, title: question.title.replace("90e3aa78", "b0e69713"), reason: question.reason.replace("90e3aa78", "b0e69713") })) } } })).status()).toBe(201);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const revised = page.getByRole("group", { name: "Acceptance choices for b0e69713" });
+  await expect(revised.getByRole("button", { name: "Save decision draft" })).toBeDisabled();
+  await expect(revised.getByRole("radio", { name: /Request changes/ })).not.toBeChecked();
+});
+
 test("Runs reveals a shared observation only while both authorized workstreams are selected", async ({ page }) => {
   await page.clock.install();
   await page.goto("/#runs");

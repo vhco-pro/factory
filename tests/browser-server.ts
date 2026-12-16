@@ -42,6 +42,7 @@ if (import.meta.main) {
   const streams = [{ workspace: "test", workstream: "mac", epoch: "fixture", publisher, owner, viewer, pairings: [...pairings] },
     { workspace: "test", workstream: "fedora", epoch: "fixture", publisher, owner },
     { workspace: "test", workstream: "empty", epoch: "fixture", publisher, owner },
+    ...["acceptance-desktop", "acceptance-phone"].map((workstream) => ({ workspace: "triage", workstream, epoch: "fixture", publisher, owner })),
     ...Object.values(deliveryScopes).map((workstream) => ({
       workspace: "rehearsal", workstream, epoch: "fixture", publisher, owner, viewer, pairings: [...pairings],
       delivery: [{ id: "fixture-device", device: "Test device", account: "fixture", session: fixtureThread, nativeQuestion: "pending-ship",
@@ -50,7 +51,10 @@ if (import.meta.main) {
   const api = privateWorkspace(store, { origin: url, streams, journal: dispatchJournal(":memory:", true) });
   for (const { workspace, workstream } of streams) {
     if (workstream === "empty") continue;
-    const source = workstream === "fedora" ? { ...legacyReport, referenceRepository: "https://github.com/example/fedora",
+    const source = workspace === "triage" ? { ...legacyReport, sessions: [], queue: [],
+      questions: [{ id: "question-1", sessionId: null, title: "Scratch placement awaits acceptance at local `90e3aa78`.",
+        reason: "Reviewed scope awaits acceptance at local `90e3aa78`.", source: "https://github.com/example/work/issues/318", options: [] }],
+    } : workstream === "fedora" ? { ...legacyReport, referenceRepository: "https://github.com/example/fedora",
       sessions: [{ ...session, id: "archive-fedora", name: "Fedora archive", state: "done", archived: true,
         reference: { kind: "issue", number: 212, state: "closed" } }],
       questions: [{ id: "fedora-check", sessionId: null, title: "Verify the Fedora result?", reason: "Review the Fedora output",

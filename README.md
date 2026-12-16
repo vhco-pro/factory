@@ -10,6 +10,8 @@ Use the Bun version in `package.json`. Run `bun run check` to test and build, th
 
 Overview lists the reported **Next steps** and identifies owner holds. Open a row to see its evidence and any structured decision. To offer **Try a reply**, set `FACTORY_REHEARSAL_ORIGIN` to the exact HTTPS browser origin. The sample receiver uses an isolated dispatch journal. It acknowledges the selected sample reply and leaves live reports, GitHub and native conversations untouched.
 
+On **Decisions**, a same-repository acceptance hold with an explicit revision offers **Accept this revision**, **Request changes**, and **Defer** as browser-local drafts. The draft belongs to that issue, revision and proposal text. The linked issue supplies its evidence. Live delivery uses the producer's recorded reply choices and an enrolled waiting chat.
+
 Run `bun install --frozen-lockfile` and `bunx playwright install --only-shell chromium firefox` for a new development checkout. The browser check uses the pinned Playwright version and starts its own disposable local Factory server. Existing installations of the matching browser versions can run `bun run check` directly.
 
 Factory imports the original dashboard assets and GitHub report adapter from the exact [`prototype/workstream-page` snapshot](https://github.com/vhco-pro/factory/tree/662582e169af8626ac07803c72b9851fbccc48e5). The original branch and Git history are preserved under their original names. See [the provenance manifest](docs/provenance.md) for the file mapping.
