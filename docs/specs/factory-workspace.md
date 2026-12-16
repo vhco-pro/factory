@@ -225,6 +225,7 @@ None. The Fedora target, public source repository and private deployment are the
 | 2026-12-16 | R-8 | spec | `3d8d424d48e39bd1771537ecae6adc359fa5df76` | gpt-6.2-sol | procedural | 12 should-fix findings |
 | 2026-12-16 | R-8 | spec | `a9bdd3edf7c7dd9fbe5aebb9b234bbe8d7acebab` | n/a | n/a | accepted by owner |
 | 2026-12-16 | R-9 | implementation | `e1bbb9a1a32eb8cd210e206effa83471bd0721c0` | gpt-6.2-sol | procedural | 1 met, 4 not met, 2 not verified, 2 untested |
+| 2026-12-16 | R-10 | implementation | `bf5b5db3fec2dce5a813a441f3905764cf84b50f` | gpt-6.2-sol | procedural | 1 met, 4 not met, 2 not verified, 2 untested |
 
 ### R-1
 
@@ -612,6 +613,44 @@ EVIDENCE: The target's inspector and keyboard journeys passed. In a separate cyc
 CRITERION: AC-09 Initial Canvas neighborhoods and expansions stay within the mounting budgets. An unchanged node keeps its position across selection and ordinary refresh. Labels and direction remain readable for the representative path, high fan-out and cycle fixtures. In production builds at the stated budgets, selecting a shown node or toggling Graph/List updates the inspector within 100 ms p95 on the desktop reference and 200 ms p95 on the narrow reference. A same-origin expansion of data already received paints within 300 ms p95 on both.
 VERDICT: not met
 EVIDENCE: In the target bundle on both browsers, focusing prerequisite 92 moved the still-mounted #318 node from SVG position `(355, 58)` to `(705, 58)`. The cycle fixture also placed both dependency labels at identical coordinates and drew both arrows along the same line. The full production p95 checks were not run.
+
+### R-10
+
+CRITERION: AC-01 Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
+VERDICT: not met
+EVIDENCE: On `bf5b5db3`, the checked-in filter and inbox journeys passed in desktop Chromium and phone Firefox. In a separate check against the built app, I selected Archive All, showed finished work and searched for `example/work#41`. Canvas found Archived worker. Board, List and Runs returned no matching row in either browser. Firefox required launch overrides for the local fixture after its process sandbox failed to initialize.
+
+CRITERION: AC-02 An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
+VERDICT: untested
+EVIDENCE: On `bf5b5db3`, the browser confirmation journey showed the exact fixture reply, device and Codex session before confirmation. The browser and store tests passed their viewer, stale report and sibling membership checks. The suite does not exercise a malformed legacy decision with an otherwise eligible send binding. The Claude connection check uses a fixture URL and does not exercise switching the active conversation.
+
+CRITERION: AC-03 A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
+VERDICT: untested
+EVIDENCE: On `bf5b5db3`, `bun test tests/dispatch.test.ts` passed the fixture gate, closed report question, replay and journal restart checks. The closure check removes a question from the Factory report. The Codex rehearsal also simulates closure through report publication, so it cannot establish refusal after a native question closes independently. I observed no staged native delivery for either provider and found no adequate check for that independent closure or for restoring a previously unconfirmed reply alongside its old report.
+
+CRITERION: AC-04 Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+VERDICT: met
+EVIDENCE: On `bf5b5db3`, the history and store tests passed, including chronology, corrected notes and withheld excerpts in the API. Chromium and Firefox showed distinct run, delivery and archived session rows with source links. The browser suite showed one shared note with both workstreams selected and preserved the Mac source when Fedora was filtered out. A separate Chromium check selected Fedora alone and observed the Fedora source link with the shared note absent.
+
+CRITERION: AC-05 The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
+VERDICT: not verified
+EVIDENCE: From a clean scratch checkout of `bf5b5db3`, `scripts/build-adapter.sh` produced an archive whose SHA-256 and embedded revision I verified. The store and browser checks exercised successive publications, rejection of older reports, staleness and retained history. `scripts/build-candidate.sh` stopped because Podman was unavailable. I did not observe the staged OCI smoke check, a comparison with the original retained dataset, or the incumbent workflow and matched Mac stores with Factory stopped.
+
+CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history, enforce current access and prevent duplicate dispatch.
+VERDICT: not verified
+EVIDENCE: On `bf5b5db3`, the local membership and journal restart checks passed. The review had no staged Fedora image, independent tailnet client or offline recovery materials with which to execute the Test Plan's service restart, stable hostname, failed cutover and console restore checks.
+
+CRITERION: AC-07 Before choosing a reply, an owner can read a verified applicable prior decision and its exact evidence from a question or hold. Current, superseded, conflicting, unresolved and stale records are distinguishable. Workstream access protects records, excerpts, links, metadata and indirect discovery. Reading or changing evidence grants no reply authority.
+VERDICT: not met
+EVIDENCE: On `bf5b5db3`, both browser projects passed the 503 test that injects a Current badge. I repeated the outage using the fixture's real related ruling, without replacing the API data. Both browsers retained the source and reported a stale snapshot, but the ruling still read `Related context · applicability unverified` with no last-checked marker. `src/dashboard.ts:1519` updates only badges marked `data-current-ruling`, leaving the retained related observation indistinguishable from its fresh state.
+
+CRITERION: AC-08 Desktop and narrow Canvas users can find a work item, identify its blockers, follow a labelled dependency and read its source with a synchronized selection in Graph, List and inspector. Keyboard-only operation reaches the same evidence and controls as pointer operation. Only authorized, evidenced nodes and relationships appear.
+VERDICT: not met
+EVIDENCE: On `bf5b5db3`, the checked-in dependency and beyond-cap keyboard journeys passed. In both browsers, with Cycle partner selected, activating the neighboring Scratch placement membership edge displayed `Scratch placement · Belongs to Scratch placement` and linked to issue #319, the selected Cycle partner's source. The same edge had no action in List. On narrow Firefox, closing Details opened from a List row by keyboard returned focus to the separate Details button while the opener row remained present.
+
+CRITERION: AC-09 Initial Canvas neighborhoods and expansions stay within the mounting budgets. An unchanged node keeps its position across selection and ordinary refresh. Labels and direction remain readable for the representative path, high fan-out and cycle fixtures. In production builds at the stated budgets, selecting a shown node or toggling Graph/List updates the inspector within 100 ms p95 on the desktop reference and 200 ms p95 on the narrow reference. A same-origin expansion of data already received paints within 300 ms p95 on both.
+VERDICT: not met
+EVIDENCE: On `bf5b5db3`, the built high fan-out fixture mounted 30 nodes and 30 edges initially and 80 nodes and 80 edges after expansion. At the initial cap, Fit made the relationship labels roughly 2.4 CSS pixels high in Chromium and 4.9 in Firefox. At 80 nodes, Chromium Fit reduced them to about 1.1 CSS pixels and the labels were unreadable. The checked-in selection coordinate checks passed. I did not measure the full 160-edge case or the required latency distributions.
 
 ## Sources
 
