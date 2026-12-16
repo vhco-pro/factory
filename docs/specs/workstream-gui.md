@@ -157,22 +157,44 @@ Later increments require their own reviewed scope and proof before implementatio
 
 ### Canvas evaluation
 
-The workstream dashboard is fully open source. Canvas and Queue are two views
-of the same workstream report and permission boundary. Compare them before
-adding Canvas to the shipped dashboard. Keep Queue available during the trial.
-The canvas uses the dashboard's theme and groups sessions by their recorded
-workstation. A zoomed-out view shows which workstations have active or waiting
-sessions. A closer view opens the same status, blockers and next steps the
-queue shows.
+The local trial adds a workstream sidebar and four views of the same report.
+The sidebar identifies the selected workstream and shows its source and
+freshness. Switching views preserves the workstream and gives each view the
+same item identities, details and evidence links. Use the dashboard's Midnight
+theme throughout. On a narrow screen, keep the same navigation and details
+available without scrolling the entire page sideways.
 
-Include a capability only when it fills a gap in the native tools or offers a
-concrete benefit that is missing there. The canvas can help an owner find a
-blocked session across workstations and harnesses, then bring them to the
-existing queue item. Reuse an existing native link or CLI handoff only when the
-adapter verifies the target and the ordinary authorization checks pass.
-Conversations, commands, agent execution and approvals remain with the native
-host. Use only reported relationships. Device grouping describes where work
-runs and carries no authority to open or control a session.
+| View | What the owner can do |
+| --- | --- |
+| Overview | Start with open questions and their choices. Mark a recommended choice only when the report records one. Scan current progress, blockers, next steps and recent deliveries. |
+| Board | Scan unassigned tickets, active work, waiting work, owner decisions and finished work in lanes. Show unclassified sessions in an Unknown lane. |
+| List | Search and filter work by status and open a row for session details and source links. Hide archived sessions by default and show them under the Archived filter. |
+| Canvas | Pan and zoom on the dashboard's square grid. Connect sessions only when the report supplies matching IDs. Show blockers without matching IDs as reported evidence and label relationships in the accompanying list. |
+| Decisions, Runs and Devices | Read open questions and decision history, browse deliveries and archived sessions, and see hosts reported for current sessions. Settings shows the source and available native actions. |
+
+Selecting an item shows its recorded status, blocker or next step, linked issue,
+pull request or commit, and any available session identity. Evidence links carry
+the exact repository and target. A forge status icon has a text label grounded
+in the recorded state. The browser may display an unknown state when the source
+provides no status. Use the same details for pointer and keyboard selection.
+Board and Canvas are read-only views. The owner can follow source links and use
+the existing authorized native handoffs where the installed hub provides them.
+
+The live preview reads the actual Mac workstream issue through the existing
+Markdown adapter. Run `bun tools/workstream-preview.ts` from the repository root
+and open `http://127.0.0.1:4317/`. It shows the ledger source, observation time and read state.
+If the refresh fails, distinguish retained data from an unavailable preview.
+Run the viewer locally with a read-only source and use the same report across
+all four views. A successful preview read carries no publication, pairing,
+reply or scheduling authority. [Mac workstream ledger](https://github.com/michielvha/vh-adlc/issues/179)
+
+The dashboard stays open source and the same views are available without a
+paid tier. The installed hub retains trusted local HTTPS and its existing
+checks for owner-verified Claude and exact Codex handoffs. Conversations,
+commands, agent execution and approvals stay with the native host. Enrolled
+workstations, hosted authentication, automatic publication and mutations such
+as sending a reply or moving queue state each require their own authorized
+production scope.
 
 Session Cockpit covers the current conversation and its child runs, including
 its cache, context and idle policies. Keep that session-level work with
@@ -181,12 +203,12 @@ to tell two similar sessions apart across devices. A direct Cockpit link
 belongs in a follow-up only if the host supports exact session binding and it
 saves the owner a step. [Session Cockpit spec](https://github.com/michielvha/vh-adlc/blob/5353e882d724c2e7181b493b21e5cb1cfcb10d17/docs/specs/session-cockpit.md#scope)
 
-Compare both views on the same recorded inputs. Ask the owner to find a blocker
+Compare List and Canvas on the same recorded inputs. Ask the owner to find a blocker
 on another workstation, identify the exact session when two devices report the
 same name, and find the owner question for a specified workstream item. Record
 time to the correct item, navigation steps and wrong selections. Verify that
-keyboard and phone users can reach the same details in the existing queue,
-and that both views report the same archive, stale and unknown states.
+keyboard and phone users can reach the same details and that the views report
+the same archive, stale and unknown states.
 Advance Canvas only after an observed improvement on cross-device triage or
 a comparable workflow, with equal identification accuracy and the existing
 permission checks. The browser trial uses fixture data with two sessions of the
@@ -2420,7 +2442,7 @@ None.
 - D-06: Add automatic disposal of completed report bundles and abandoned staging, with proof that only the approved selection can be removed. From: owner cut on 2026-11-30. Verdict: pending.
 - D-07: Support pairing and unpairing across dashboard CLI and hub versions with the same stale-confirmation guarantees. From: owner cut on 2026-12-01. Verdict: pending.
 - D-08: On an authorized disposable Mac, verify physical sleep with a still-current report and separately across report expiry. Record wake refresh, exact eligible links, retained stale questions, continuous elapsed time and old-route refusal. From: drift re-review R-68. Verdict: pending.
-- D-09: Compare the open-source [Canvas and Queue views](#canvas-evaluation) for workstream triage and navigation to existing tools before promoting Canvas. From: owner direction on 2026-12-12. Verdict: pending.
+- D-09: Compare the open-source [Canvas and List views](#canvas-evaluation) for workstream triage and navigation to existing tools before promoting Canvas. From: owner direction on 2026-12-12. Verdict: pending.
 
 ## Review Log
 

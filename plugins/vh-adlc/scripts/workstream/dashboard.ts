@@ -443,7 +443,7 @@ for (const button of filters) {
 }
 type PrivateView = ReturnType<HubStore["view"]>;
 type BrowserState = PrivateView["state"] | "unavailable";
-type BrowserConfig = { scope: string; repository?: string };
+type BrowserConfig = { scope: string; repository?: string; ledger?: string; preview?: boolean };
 const forgeMention = new RegExp([
   String.raw`(?<![\w./-])(?<qualifiedRepository>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?<qualifiedNumber>[1-9]\d*)\b`,
   String.raw`(?<![\w/#-])(?:(?<kind>PR|pull request|issue)(?:\s+#?\s*|\s*#\s*)|#)(?<number>[1-9]\d*)\b`,
@@ -492,12 +492,83 @@ function privateDashboard(config: BrowserConfig) {
   const questions = element("workstream-questions");
   const sessions = element("sessions-title").closest("section")!;
   const titleBar = sessions.querySelector(".panel-title")!;
+  const overview = element("cockpit-overview");
+  const summary = element("progress-title").closest("section")!;
+  const decisions = element("unlinked-decisions");
+  const nav = element("cockpit-nav");
+  const views = ["overview", "board", "list", "canvas", "decisions", "runs", "devices", "settings"] as const;
+  type View = (typeof views)[number];
+  const viewLabels: Record<View, string> = {
+    overview: "Overview", board: "Board", list: "List", canvas: "Canvas",
+    decisions: "Decisions", runs: "Runs", devices: "Devices", settings: "Settings",
+  };
+  const dedicatedViews = Object.fromEntries(
+    (["board", "canvas", "runs", "devices", "settings"] as const).map((view) => [view, element("cockpit-" + view)]),
+  );
+  const sidebar = element("cockpit-sidebar");
+  const breadcrumb = element("cockpit-breadcrumb");
+  const sourceLink = element("cockpit-source-link") as HTMLAnchorElement;
+  const sourceUrl = config.ledger && repositoryLink(config.repository, config.ledger);
+  const detail = element("cockpit-detail") as HTMLDialogElement;
+  element("cockpit-detail-close").addEventListener("click", () => detail.close());
+  let currentView: View = "overview";
+  let query = "";
+  let zoom = 100;
+  const search = document.createElement("input");
+  search.type = "search";
+  search.placeholder = "Find work…";
+  search.setAttribute("aria-label", "Find work");
+  search.className = "cockpit-search";
+  titleBar.append(search);
+  document.body.classList.add("cockpit");
+  sidebar.hidden = false;
+  breadcrumb.hidden = false;
+  if (config.preview) element("cockpit-source-mode").textContent = "Live preview · read only";
+  if (sourceUrl) {
+    sourceLink.href = sourceUrl.href;
+    sourceLink.hidden = false;
+  }
   titleBar.after(questions);
   questions.classList.remove("panel", "progress-summary");
   questions.classList.add("hub-questions");
   element("unlinked-title").textContent = "Decision history";
   element("sessions-title").textContent = "Workstream queue";
   filters[0]?.parentElement?.setAttribute("aria-label", "Filter workstream queue");
+
+  function applyView(focus = false) {
+    const [fragment, questionId] = window.location.hash.slice(1).split("/");
+    currentView = views.find((view) => fragment === view) ?? "overview";
+    for (const link of nav.querySelectorAll<HTMLAnchorElement>("[data-view]")) {
+      if (link.dataset.view === currentView) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    breadcrumb.textContent = "Workstream / " + viewLabels[currentView];
+    document.body.dataset.cockpitView = currentView;
+    overview.hidden = summary.hidden = currentView !== "overview";
+    sessions.hidden = !["overview", "list", "decisions"].includes(currentView);
+    decisions.hidden = currentView !== "decisions" && (currentView !== "overview" || filter !== "all");
+    const onlyDecisions = currentView === "decisions";
+    titleBar.toggleAttribute("hidden", onlyDecisions);
+    questions.hidden = !onlyDecisions && !(currentView === "list" && filter === "attention") &&
+      !(currentView === "overview" && (filter === "all" || filter === "attention"));
+    sessionsList.hidden = onlyDecisions || filter === "attention";
+    if (onlyDecisions) element("sessions-empty").hidden = true;
+    for (const [view, node] of Object.entries(dedicatedViews)) node.hidden = currentView !== view;
+    if (focus) {
+      breadcrumb.tabIndex = -1;
+      breadcrumb.focus({ preventScroll: true });
+      window.scrollTo({ top: 0 });
+      if (currentView === "decisions" && questionId) {
+        const card = [...questions.querySelectorAll<HTMLElement>("[data-hub-question]")]
+          .find((card) => card.dataset.hubQuestion === questionId);
+        const heading = card?.querySelector("h3");
+        if (heading) {
+          heading.tabIndex = -1;
+          heading.focus();
+        }
+      }
+    }
+  }
 
   function link(label: string, href: string, reference?: Pick<ForgeReference, "kind" | "number">) {
     const known = reference && references.get(reference.number);
@@ -591,13 +662,13 @@ function privateDashboard(config: BrowserConfig) {
   function metrics(report: HubReport) {
     const sessions = report.sessions.filter((session) => !isArchived(session));
     const rows = [
-      { css: "", symbol: "list-todo", label: "Sessions", count: sessions.length },
-      { css: "active", symbol: "circle-play", label: "In progress", count: sessions.filter(({ state }) => state === "active").length },
-      { css: "blocked", symbol: "circle-minus", label: "Blocked", count: sessions.filter(({ state }) => state === "blocked").length },
-      { css: "attention", symbol: "message-circle-question-mark", label: "Needs you", count: report.questions.length },
+      { css: "", symbol: "list-todo", label: "Sessions", count: sessions.length, href: "#list" },
+      { css: "active", symbol: "circle-play", label: "In progress", count: sessions.filter(({ state }) => state === "active").length, href: "#board" },
+      { css: "blocked", symbol: "circle-minus", label: "Blocked", count: sessions.filter(({ state }) => state === "blocked").length, href: "#board" },
+      { css: "attention", symbol: "message-circle-question-mark", label: "Needs you", count: report.questions.length, href: "#decisions" },
     ];
-    element("overview").innerHTML = rows.map(({ css, symbol, label, count }) =>
-      `<div class="metric ${css}"><dt><span class="metric-icon">${icon(symbol, true)}</span>${label}</dt><dd>${count}</dd></div>`,
+    element("overview").innerHTML = rows.map(({ css, symbol, label, count, href }) =>
+      `<div class="metric ${css}"><dt><a href="${href}"><span class="metric-icon">${icon(symbol, true)}</span>${label}</a></dt><dd>${count}</dd></div>`,
     ).join("");
   }
 
@@ -695,13 +766,16 @@ function privateDashboard(config: BrowserConfig) {
     const expanded = new Set(keepRowState
       ? [...sessionsList.querySelectorAll<HTMLDetailsElement>("details[open]")].map((row) => row.dataset.session) : []);
     const focused = keepRowState ? document.activeElement?.closest<HTMLDetailsElement>("details[data-session]")?.dataset.session : undefined;
-    const queued = filter === "all" || filter === "queued" ? report.queue?.filter(({ sessionId }) => sessionId === null) ?? [] : [];
+    const matches = (...fields: (string | undefined)[]) => fields.some((field) => field?.toLowerCase().includes(query));
+    const queued = filter === "all" || filter === "queued" ? report.queue?.filter(({ number, title, next, sessionId }) =>
+      sessionId === null && matches("#" + number, title, next)) ?? [] : [];
     const visible = filter === "attention" || filter === "queued" ? [] : report.sessions.filter((session) =>
-      filter === "archived" ? isArchived(session) : !isArchived(session) && (filter === "all" || filter === session.state));
+      (filter === "archived" ? isArchived(session) : !isArchived(session) && (filter === "all" || filter === session.state)) &&
+      matches(session.name, session.activity, session.next, session.harness, session.host, session.reference && "#" + session.reference.number));
     sessionsList.hidden = filter === "attention";
     const empty = element("sessions-empty");
     empty.hidden = filter === "attention" || Boolean(visible.length || queued.length);
-    empty.textContent = filter === "queued" ? "No tickets without a worker." :
+    empty.textContent = query ? "No work matches this search." : filter === "queued" ? "No tickets without a worker." :
       filter === "archived" ? "No archived sessions." :
       report.sessions.length ? "No sessions match this filter." : "No sessions have been reported.";
     const ticketRows = queued.map(({ number, title, next }) => {
@@ -716,14 +790,266 @@ function privateDashboard(config: BrowserConfig) {
       <span class="session-activity">${forgeText(session.activity)}</span></span>
       <span class="status ${isArchived(session) ? "done" : session.state}">${isArchived(session) ? "Archived" :
         session.state === "attention" ? "Waiting" : sessionStates[session.state]}</span></summary>
-      <div class="session-detail"><dl class="facts">
-      <div class="fact"><dt>Waiting on</dt><dd>${session.blockers.map((item) => `<span>${forgeText(blockerLabel(item))}</span>`).join("") || "None reported"}</dd></div>
-      <div class="fact"><dt>Next step</dt><dd>${forgeText(session.next)}</dd></div>
-      <div class="fact"><dt>From you</dt><dd>${forgeText(session.owner)}</dd></div></dl>${renderSessionMeta(session)}</div>
+      <div class="session-detail">${sessionDetails(session)}</div>
     </details></li>`).join("") + ticketRows.join("");
     if (focused) [...sessionsList.querySelectorAll<HTMLDetailsElement>("details")].find((row) => row.dataset.session === focused)
       ?.querySelector("summary")?.focus({ preventScroll: true });
   }
+
+  function sessionDetails(session: Session) {
+    return `<dl class="facts">
+      <div class="fact"><dt>Waiting on</dt><dd>${session.blockers.map((item) => `<span>${forgeText(blockerLabel(item))}</span>`).join("") || "None reported"}</dd></div>
+      <div class="fact"><dt>Next step</dt><dd>${forgeText(session.next)}</dd></div>
+      <div class="fact"><dt>From you</dt><dd>${forgeText(session.owner)}</dd></div></dl>${renderSessionMeta(session)}`;
+  }
+
+  const lanes = [
+    { key: "queued", label: "Queued", tone: "unknown" },
+    { key: "active", label: "In progress", tone: "active" },
+    { key: "waiting", label: "Waiting", tone: "blocked" },
+    { key: "decisions", label: "Needs you", tone: "attention" },
+    { key: "done", label: "Finished", tone: "done" },
+    { key: "unknown", label: "Unknown", tone: "unknown" },
+  ] as const;
+  type Lane = (typeof lanes)[number]["key"];
+  const unreported = (value: string) => /^(?:unknown|(?:host |harness )?not recorded)$/i.test(value);
+  type WorkItem = {
+    kind: "session" | "ticket" | "question";
+    id: string;
+    title: string;
+    note: string;
+    meta: string;
+    lane: Lane;
+    reference?: Pick<ForgeReference, "kind" | "number">;
+  };
+  let items: WorkItem[] = [];
+
+  function workItems(report: HubReport): WorkItem[] {
+    return [
+      ...report.sessions.filter((session) => !isArchived(session)).map((session): WorkItem => ({
+        kind: "session", id: session.id, title: session.name, note: session.activity,
+        meta: [session.harness, session.host].filter((value) => !unreported(value)).join(" · ") || "Reported session",
+        lane: session.state === "attention" || session.state === "blocked" || session.state === "failed" ? "waiting" : session.state,
+        reference: session.reference,
+      })),
+      ...(report.queue ?? []).filter(({ sessionId }) => sessionId === null).map((ticket): WorkItem => ({
+        kind: "ticket", id: String(ticket.number), title: ticket.title, note: ticket.next ?? "No next step recorded",
+        meta: "No worker assigned", lane: "queued", reference: { kind: "issue", number: ticket.number },
+      })),
+      ...report.questions.map((question): WorkItem => ({
+        kind: "question", id: question.id, title: question.title, note: question.reason,
+        meta: question.channel ?? "Owner decision", lane: "decisions",
+      })),
+    ];
+  }
+
+  function viewHeader(id: string, title: string, copy: string) {
+    return `<header class="cockpit-view-header"><div><h2 id="${id}-title">${title}</h2><p>${copy}</p></div></header>`;
+  }
+
+  function cardLabel(value: string) {
+    let result = "";
+    let start = 0;
+    for (const { index, end, label } of markdownLinks(value)) {
+      result += value.slice(start, index) + label;
+      start = end;
+    }
+    return result + value.slice(start);
+  }
+
+  function itemButton(item: WorkItem) {
+    return `<button type="button" class="work-item-open" data-work-kind="${item.kind}" data-work-id="${text(item.id)}">
+      <strong>${text(cardLabel(item.title))}</strong><span>${text(cardLabel(item.note))}</span></button>`;
+  }
+
+  function itemReference(item: WorkItem) {
+    const ref = item.reference;
+    if (ref && referenceRepository) return link("#" + ref.number, referenceUrl(referenceRepository, ref.kind, ref.number), ref);
+    for (const { href } of markdownLinks(item.title)) {
+      const target = repositoryLink(config.repository, href);
+      if (target) return link("Source", target.href, referenceAt(config.repository, target.href));
+    }
+    return "";
+  }
+
+  function renderOverview(report: HubReport) {
+    const active = items.filter(({ lane }) => lane === "active");
+    const list = (rows: WorkItem[], empty: string) => rows.length ? `<ul class="overview-items">${rows.map((item) =>
+      `<li>${itemButton(item)}${itemReference(item)}</li>`).join("")}</ul>` : `<p class="cockpit-empty">${empty}</p>`;
+    overview.innerHTML = `<div class="overview-columns">
+      <section class="panel overview-card inbox"><div class="overview-heading"><h2>${icon("message-circle-question-mark", true)} Decision inbox</h2><a href="#decisions">Decision history ${icon("arrow", true)}</a></div>
+      ${list(items.filter(({ lane }) => lane === "decisions").slice(0, 3), "You’re caught up. No unanswered questions in this report.")}</section>
+      <section class="panel overview-card"><div class="overview-heading"><h2>${icon("circle-play", true)} In motion</h2><a href="#board">Open board ${icon("arrow", true)}</a></div>
+      ${list(active.slice(0, 3), "No sessions marked in progress.")}</section></div>`;
+    const count = element("decision-count");
+    count.textContent = String(report.questions.length);
+    count.hidden = report.questions.length === 0;
+  }
+
+  function renderBoard() {
+    const columns = lanes.filter(({ key }) => key !== "unknown" || items.some(({ lane }) => lane === key));
+    element("cockpit-board").innerHTML = viewHeader("board", "Work board", "Track reported work from the queue through delivery.") +
+      `<div class="board-lanes" tabindex="0" role="region" aria-label="Board lanes">${columns.map(({ key, label, tone }) => {
+        const cards = items.filter(({ lane }) => lane === key);
+        return `<section class="board-lane tone-${tone}" aria-labelledby="lane-${key}"><h3 id="lane-${key}"><span></span>${label}<small>${cards.length}</small></h3>
+          ${cards.length ? `<ul>${cards.map((item) => `<li>${itemButton(item)}<footer>${itemReference(item)}<span>${text(item.meta)}</span></footer></li>`).join("")}</ul>` :
+          '<p class="board-empty">No items</p>'}</section>`;
+      }).join("")}</div>`;
+  }
+
+  function renderCanvas(report: HubReport) {
+    const pane = element("cockpit-canvas");
+    const columns = lanes.filter(({ key }) => items.some(({ lane }) => lane === key));
+    const activeIds = new Set(items.filter(({ kind }) => kind === "session").map(({ id }) => id));
+    const hasExternal = report.sessions.some(({ id, blockers }) =>
+      activeIds.has(id) && blockers.some(({ id }) => !activeIds.has(id)));
+    const waitingColumn = columns.findIndex(({ key }) => key === "waiting");
+    const blockerColumn = waitingColumn < 0 ? columns.length : waitingColumn + 1;
+    type Position = { x: number; y: number };
+    const positions = new Map<string, Position>();
+    const point = (kind: WorkItem["kind"], id: string) => kind + ":" + id;
+    const points = columns.flatMap(({ key, label, tone }, column) => {
+      const x = 26 + (column + Number(hasExternal && column >= blockerColumn)) * 296;
+      return [
+        `<text class="canvas-label" x="${x}" y="30">${label}</text>`,
+        ...items.filter(({ lane }) => lane === key).map((item, row) => {
+          const y = 52 + row * 111;
+          positions.set(point(item.kind, item.id), { x, y });
+          return `<foreignObject x="${x}" y="${y}" width="246" height="90">
+            <div class="canvas-card tone-${tone}">${itemButton(item)}</div></foreignObject>`;
+        }),
+      ];
+    });
+    const relationships: string[] = [];
+    const lines: string[] = [];
+    const external: { text: string; y: number }[] = [];
+    const externalX = 26 + blockerColumn * 296;
+    function connect(a: Position, b: Position, label: string) {
+      const right = b.x > a.x;
+      const start = a.x + (right || a.x === b.x ? 246 : 0);
+      const end = b.x + (right ? 0 : 246);
+      const bend = a.x === b.x ? start + 24 : (start + end) / 2;
+      lines.push(`<path d="M${start} ${a.y + 44} C${bend} ${a.y + 44},${bend} ${b.y + 44},${end} ${b.y + 44}" marker-end="url(#canvas-arrow)"/>`);
+      relationships.push(`<li>${label}</li>`);
+    }
+    const sessionItems = new Map(items.filter(({ kind }) => kind === "session").map((item) => [item.id, item]));
+    for (const session of report.sessions) {
+      const item = sessionItems.get(session.id);
+      if (!item) continue;
+      const start = positions.get(point("session", session.id))!;
+      for (const blocker of session.blockers) {
+        const dependency = sessionItems.get(blocker.id);
+        if (dependency === item) continue;
+        const label = blocker.label;
+        const target = dependency ? positions.get(point("session", dependency.id))! : { x: externalX, y: 52 + external.length * 111 };
+        if (!dependency) external.push({ text: label, y: target.y });
+        connect(start, target, `${text(cardLabel(item.title))} ${dependency ? "is waiting on " : "reports "}${forgeText(dependency?.title ?? label)}`);
+      }
+    }
+    for (const question of report.questions) {
+      const start = positions.get(point("question", question.id));
+      const session = question.sessionId && sessionItems.get(question.sessionId);
+      if (start && session) connect(start, positions.get(point("session", session.id))!,
+        `${text(cardLabel(question.title))} is attached to ${text(cardLabel(session.title))}`);
+    }
+    if (external.length) {
+      points.push(`<text class="canvas-label" x="${externalX}" y="30">Reported blockers</text>`);
+      points.push(...external.map(({ y, text: label }) => `<foreignObject x="${externalX}" y="${y}" width="246" height="90">
+        <div class="canvas-card canvas-blocker tone-blocked">${forgeText(label)}</div></foreignObject>`));
+    }
+    const width = Math.max(328, (columns.length + Number(external.length > 0)) * 296 + 16);
+    const height = 116 + Math.max(1, ...[...positions.values()].map(({ y }) => y), ...external.map(({ y }) => y));
+    pane.innerHTML = viewHeader("canvas", "Work map", "Explore reported work and its recorded connections.") +
+      `<div class="panel canvas-panel"><div class="canvas-toolbar"><span>${items.length} items · ${lines.length} recorded links</span>
+        <div role="group" aria-label="Canvas zoom"><button class="cockpit-button" type="button" data-zoom="out" aria-label="Zoom out">−</button>
+        <output id="canvas-zoom" aria-live="polite">${zoom}%</output>
+        <button class="cockpit-button" type="button" data-zoom="in" aria-label="Zoom in">+</button>
+        <button class="cockpit-button canvas-fit" type="button" data-zoom="fit">Fit</button></div></div>
+        <div class="canvas-window" tabindex="0" role="region" aria-label="Scrollable work map">
+          ${items.length ? `<svg class="canvas-map" aria-label="Work items grouped by status" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+          <defs><marker id="canvas-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z"/></marker></defs>
+          <g class="canvas-connections" aria-hidden="true">${lines.join("")}</g>${points.join("")}</svg>` :
+          '<p class="cockpit-empty">No work to map in this report.</p>'}
+        </div></div>
+      ${relationships.length ? `<details class="canvas-evidence"><summary>Recorded connections</summary><ul>${relationships.join("")}</ul></details>` : ""}`;
+    const viewport = pane.querySelector<HTMLElement>(".canvas-window")!;
+    const map = pane.querySelector(".canvas-map");
+    if (!map) return;
+    const controls = pane.querySelectorAll<HTMLButtonElement>("[data-zoom]");
+    function scale() {
+      map!.setAttribute("width", String(Math.round(width * zoom / 100)));
+      map!.setAttribute("height", String(Math.round(height * zoom / 100)));
+      element("canvas-zoom").textContent = zoom + "%";
+    }
+    for (const control of controls) control.addEventListener("click", () => {
+      if (control.dataset.zoom === "fit") {
+        zoom = Math.min(100, Math.max(25, Math.floor(viewport.clientWidth / width * 100)));
+        viewport.scrollTo(0, 0);
+      } else {
+        zoom = Math.min(175, Math.max(25, zoom + (control.dataset.zoom === "in" ? 15 : -15)));
+      }
+      scale();
+    });
+    let drag: { x: number; y: number; left: number; top: number } | undefined;
+    viewport.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "mouse" || event.button !== 0 || (event.target as Element).closest("button, a")) return;
+      drag = { x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
+      viewport.setPointerCapture(event.pointerId);
+    });
+    viewport.addEventListener("pointermove", (event) => {
+      if (drag) viewport.scrollTo(drag.left + drag.x - event.clientX, drag.top + drag.y - event.clientY);
+    });
+    viewport.addEventListener("lostpointercapture", () => { drag = undefined; });
+    scale();
+  }
+
+  function renderOtherViews(report: HubReport) {
+    element("cockpit-runs").innerHTML = viewHeader("runs", "Run history", "Delivered outcomes and archived sessions reported by the workstream.") +
+      `<section class="panel cockpit-content"><h3>Deliveries <span>${report.deliveries.length}</span></h3>${history(report.deliveries)}</section>
+      <a class="cockpit-button archive-link" href="#list" data-show-archive>Browse archived sessions</a>`;
+    const devices = new Map<string, Session[]>();
+    for (const session of report.sessions.filter((session) => !isArchived(session))) {
+      if (unreported(session.host)) continue;
+      const records = devices.get(session.host) ?? [];
+      records.push(session);
+      devices.set(session.host, records);
+    }
+    element("cockpit-devices").innerHTML = viewHeader("devices", "Devices", "Hosts named by the ledger. Connection health is not reported.") +
+      `<section class="panel cockpit-content">${devices.size ? `<ul class="device-list">${[...devices].map(([host, records]) =>
+        `<li><strong>${icon("device", true)} ${text(host)}</strong><span>${records.length} reported sessions</span>
+        <span>${text([...new Set(records.map(({ harness }) => harness).filter((value) => !unreported(value)))].join(" · "))}</span></li>`).join("")}</ul>` :
+        '<p class="cockpit-empty">No hosts are reported for current sessions.</p>'}</section>`;
+    element("cockpit-settings").innerHTML = viewHeader("settings", "Settings", "Inspect the active data source and client access.") +
+      `<section class="panel cockpit-content"><dl class="facts">
+      <div class="fact"><dt>Source</dt><dd>${sourceUrl ? link("GitHub workstream ledger", sourceUrl.href) : "Private Mac hub"}</dd></div>
+      <div class="fact"><dt>Native actions</dt><dd>${config.preview ? "Unavailable in this read-only preview" : "Verified dashboard pairings"}</dd></div>
+      <div class="fact"><dt>Report schema</dt><dd>Version ${report.schemaVersion}</dd></div>
+      </dl></section>`;
+  }
+
+  element("workstream-view").addEventListener("click", (event) => {
+    const trigger = (event.target as Element).closest<HTMLElement>("[data-work-id], [data-show-archive]");
+    if (!trigger || !retained?.report) return;
+    if (trigger.hasAttribute("data-show-archive")) {
+      if (archiveFilter) archiveFilter.click();
+      return;
+    }
+    const item = items.find(({ id, kind }) => id === trigger.dataset.workId && kind === trigger.dataset.workKind);
+    if (!item) return;
+    if (item.kind === "question") {
+      window.location.hash = "decisions/" + item.id;
+      return;
+    }
+    const session = item.kind === "session" && retained.report.sessions.find(({ id }) => id === item.id);
+    element("cockpit-detail-type").textContent = lanes.find(({ key }) => key === item.lane)!.label;
+    element("cockpit-detail-title").innerHTML = session ? sessionName(session) : text(item.title);
+    const pending = session ? retained.report.questions.filter(({ sessionId }) => sessionId === session.id) : [];
+    element("cockpit-detail-body").innerHTML = `<p class="detail-note">${forgeText(item.note)}</p>` +
+      (session ? sessionDetails(session) : `<p>No worker assigned. ${itemReference(item)}</p>`) +
+      (pending.length ? `<ul class="detail-questions">${pending.map((question) =>
+        `<li><a href="#decisions/${text(question.id)}">${text(cardLabel(question.title))}</a></li>`).join("")}</ul>` : "");
+    if (!detail.open) detail.showModal();
+  });
 
   function renderReport(report: HubReport) {
     const focused = document.activeElement;
@@ -739,10 +1065,11 @@ function privateDashboard(config: BrowserConfig) {
     const blocked = report.sessions.find((session) => !isArchived(session) && session.state === "blocked");
     const lead = blocked ?? active[0];
     element("workstream-title").textContent = report.source;
+    element("cockpit-workspace").textContent = report.source;
     const observed = element("snapshot-date");
     observed.hidden = false;
-    observed.innerHTML = `Observed <time datetime="${text(report.observedAt)}">${text(report.observedAt)}</time>`;
-    element("workstream-description").textContent = "Reported by the orchestrator";
+    observed.innerHTML = `Reported <time datetime="${text(report.observedAt)}">${text(dateTime.format(new Date(report.observedAt)))}</time>`;
+    element("workstream-description").textContent = config.preview ? "GitHub ledger preview" : "Reported by the orchestrator";
     element("progress-copy").innerHTML = forgeText(lead?.activity ?? "No active work is reported.");
     element("progress-active").innerHTML = active.map(sessionName).join(" · ") || "No active sessions.";
     element("progress-blockers").innerHTML = forgeText(blocked?.blockers.map(blockerLabel).join(" · ") || "No reported blockers.");
@@ -758,17 +1085,26 @@ function privateDashboard(config: BrowserConfig) {
     metrics(report);
     renderQuestions(report);
     renderQueue(report, false);
-    if (focused && !focused.isConnected && document.activeElement === document.body) focusQueueHeading();
+    items = workItems(report);
+    renderOverview(report);
+    renderBoard();
+    renderCanvas(report);
+    renderOtherViews(report);
+    applyView();
+    if (focused && !focused.isConnected && document.activeElement === document.body) {
+      if (currentView === "overview" || currentView === "list") focusQueueHeading();
+      else nav.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+    }
   }
 
   function renderStatus() {
     const node = element("read-status");
-    const labels = { empty: "Empty", unavailable: "Unavailable", fresh: "Fresh", stale: "Stale" };
+    const labels = { empty: "Empty", unavailable: "Unavailable", fresh: config.preview ? "Source reachable" : "Fresh", stale: "Stale" };
     const messages = {
       empty: "This workstream has no published report.",
       unavailable: "The dashboard could not load a report.",
       fresh: "",
-      stale: "Showing the last report. Native chat links are disabled.",
+      stale: config.preview ? "Showing the last successful GitHub read." : "Showing the last report. Native chat links are disabled.",
     };
     node.innerHTML = `<strong class="report-state ${state}">${labels[state]}</strong>`
       + (messages[state] ? `<span>${messages[state]}</span>` : "")
@@ -839,11 +1175,19 @@ function privateDashboard(config: BrowserConfig) {
     for (const choice of filters) choice.setAttribute("aria-pressed", String(choice === button));
     element("unlinked-decisions").hidden = filter !== "all";
     if (retained?.report) {
-      // Changing the filter keeps question text and pairing controls in place.
-      questions.hidden = filter !== "all" && filter !== "attention";
       renderQueue(retained.report);
+      applyView();
     }
   });
+  search.addEventListener("input", () => {
+    query = search.value.trim().toLowerCase();
+    if (retained?.report) renderQueue(retained.report);
+  });
+  window.addEventListener("hashchange", () => {
+    if (detail.open) detail.close();
+    applyView(true);
+  });
+  applyView();
   window.addEventListener("focus", resume);
   window.addEventListener("pageshow", resume);
   document.addEventListener("visibilitychange", () => {

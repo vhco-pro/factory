@@ -74,6 +74,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
   -->
   <svg class="icon-library" aria-hidden="true" width="0" height="0">
+    <symbol id="icon-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="icon-board" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16"/></symbol>
+    <symbol id="icon-canvas" viewBox="0 0 24 24"><path d="M8 7h8m-9 2 4 7m6-7-4 7"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/></symbol>
+    <symbol id="icon-device" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 20h20"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
+    <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="icon-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 2.5 6.2M3 6v6h6m3-4v4l3 2"/></symbol>
     <symbol id="icon-list-todo" viewBox="0 0 24 24">
       <path d="M13 5h8" />
       <path d="M13 12h8" />
@@ -133,9 +140,25 @@ SOFTWARE.
       <span class="preview-tag" id="preview-source">Mac dashboard</span>
     </div>
   </header>
+  <aside class="cockpit-sidebar" id="cockpit-sidebar" hidden>
+    <div class="cockpit-brand"><span class="mark" aria-hidden="true">vh</span><div><strong>vh-adlc</strong><span>Workstream cockpit</span></div></div>
+    <div class="workspace-label"><span class="workspace-mark" aria-hidden="true"></span><span id="cockpit-workspace">Workstream</span></div>
+    <nav id="cockpit-nav" aria-label="Workstream views">
+      <a href="#overview-view" data-view="overview"><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-overview"/></svg>Overview</a>
+      <a href="#board" data-view="board"><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-board"/></svg>Board</a>
+      <a href="#list" data-view="list"><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-list-todo"/></svg>List</a>
+      <a href="#canvas" data-view="canvas"><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-canvas"/></svg>Canvas</a>
+      <a href="#decisions" data-view="decisions"><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-message-circle-question-mark"/></svg>Decisions <span id="decision-count" hidden></span></a>
+      <a href="#runs" data-view="runs"><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-history"/></svg>Runs</a>
+      <a href="#devices" data-view="devices"><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-device"/></svg>Devices</a>
+      <a href="#settings" data-view="settings"><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-settings"/></svg>Settings</a>
+    </nav>
+    <footer class="cockpit-source"><span id="cockpit-source-mode">Private Mac hub</span><a id="cockpit-source-link" target="_blank" rel="noreferrer" hidden>Open GitHub ledger ↗</a></footer>
+  </aside>
   <main class="shell" id="main">
     <div class="hero">
       <div>
+        <p id="cockpit-breadcrumb" class="cockpit-breadcrumb" hidden>Workstream / Overview</p>
         <h1 id="workstream-title">Workstream</h1>
         <p class="subtitle" id="workstream-description"></p>
         <dl class="overview" id="overview" aria-label="Workstream summary"></dl>
@@ -145,6 +168,7 @@ SOFTWARE.
     </div>
     <p class="read-status" id="read-status" role="status">Reading workstream…</p>
     <div id="workstream-view" hidden>
+      <div id="cockpit-overview" hidden></div>
       <section class="panel progress-summary" aria-labelledby="progress-title">
         <h2 id="progress-title">Queue summary</h2>
         <p class="progress-copy" id="progress-copy"></p>
@@ -180,8 +204,18 @@ SOFTWARE.
         <p id="history-coverage" class="history-coverage" hidden></p>
         <div id="unlinked-outcomes"></div>
       </section>
+      <section id="cockpit-board" aria-labelledby="board-title" hidden></section>
+      <section id="cockpit-canvas" aria-labelledby="canvas-title" hidden></section>
+      <section id="cockpit-runs" aria-labelledby="runs-title" hidden></section>
+      <section id="cockpit-devices" aria-labelledby="devices-title" hidden></section>
+      <section id="cockpit-settings" aria-labelledby="settings-title" hidden></section>
     </div>
   </main>
+  <dialog id="cockpit-detail" class="cockpit-detail" aria-labelledby="cockpit-detail-title">
+    <div class="cockpit-detail-bar"><span id="cockpit-detail-type"></span><button id="cockpit-detail-close" type="button" class="cockpit-button" aria-label="Close work item">×</button></div>
+    <h2 id="cockpit-detail-title"></h2>
+    <div id="cockpit-detail-body"></div>
+  </dialog>
   <dialog id="reply-dialog" aria-labelledby="reply-title">
     <h2 id="reply-title">Send reply</h2>
     <p class="reply-destination">To <a id="reply-chat" target="_blank" rel="noreferrer" aria-describedby="reply-chat-guidance"><bdi id="reply-chat-label"></bdi> · <bdi id="reply-chat-url" dir="ltr"></bdi></a></p>
