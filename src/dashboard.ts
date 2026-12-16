@@ -11,6 +11,8 @@ import type { DecisionEvidence } from "./context";
 const escapeCharacters: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const text = (value: string | number) => String(value).replace(/[&<>"']/g, (character) => escapeCharacters[character]);
 const idLabel = (id: string) => /^\d+$/.test(id) ? "#" + id : id;
+const forgeSearchKeys = (repository: string | undefined, number?: number) => !number ? [] :
+  [`#${number}`, ...(repository ? [`${repository.replace(/^https:\/\/github\.com\//u, "")}#${number}`] : [])];
 
 const referenceIcons = {
   issue: {
@@ -793,9 +795,8 @@ function privateDashboard(config: BrowserConfig) {
       const { source } = decision;
       const stale = decision.stale || state !== "fresh" || Date.parse(source.expiresAt) <= Date.now();
       const label = stale && decision.state === "current" ? labels.unverified : labels[decision.state];
-      const current = decision.state === "current" ? ' data-current-ruling=""' : "";
       const why = decision.state === "related" ? "Recorded for a related choice" : "Matches the recorded subject and decision scope";
-      return `<div class="decision-evidence-row"><p class="decision-evidence-state"${current}>${label}${stale ? " · Last checked evidence" : ""}</p>
+      return `<div class="decision-evidence-row"><p class="decision-evidence-state" data-ruling-stale-label="${text(decision.state === "current" ? labels.unverified : labels[decision.state])}">${label}${stale ? " · Last checked evidence" : ""}</p>
         <strong>${text(decision.title)}</strong><p>${text(why)}</p><p>${text(source.excerpt)}</p>
         <p class="muted">${text(decision.key)} · ${text(decision.revision)} · Checked ${text(dateTime.format(new Date(source.checkedAt)))}</p>
         <p>${link("Evidence source", source.url)}${decision.replacement ? ` · ${link("Replacement decision", decision.replacement)}` : ""}</p></div>`;
@@ -1270,22 +1271,22 @@ function privateDashboard(config: BrowserConfig) {
       const observedAt = source.receivedAt ?? source.observedAt;
       const evidenceKey = (address?: string) => {
         const reference = address && referenceAt(repository ?? config.repository, address);
-        return reference ? "#" + reference.number : undefined;
+        return reference ? forgeSearchKeys(repository ?? config.repository, reference.number) : [];
       };
       return [
         ...(source.recordedRuns ?? []).map((run) => ({ id: scope + "/run:" + run.id, kind: "run", title: run.title,
           status: run.state, time: run.time, evidence: run.evidence, note: run.detail,
           observation: source.observations?.[run.id], device: run.device, archived: false,
-          finished: run.state === "done" || run.state === "cancelled", scope, observedAt, search: [run.title, run.evidence, evidenceKey(run.evidence)] })),
+          finished: run.state === "done" || run.state === "cancelled", scope, observedAt, search: [run.title, run.evidence, ...evidenceKey(run.evidence), ...evidenceKey(run.workItem)] })),
         ...source.deliveries.map((delivery) => ({ id: scope + "/delivery:" + delivery.id, kind: "delivery", title: delivery.title,
           status: "delivered", time: delivery.recordedPrecision === "day" ? delivery.recordedAt.slice(0, 10) : delivery.recordedAt,
           evidence: delivery.source, note: delivery.detail, observation: source.observations?.[delivery.id],
-          device: undefined, archived: false, finished: true, scope, observedAt, search: [delivery.title, delivery.source, evidenceKey(delivery.source)] })),
+          device: undefined, archived: false, finished: true, scope, observedAt, search: [delivery.title, delivery.source, ...evidenceKey(delivery.source)] })),
         ...source.sessions.filter(isArchived).map((session) => ({ id: scope + "/session:" + session.id, kind: "session",
           title: session.name, status: session.state, time: session.checkedAt ?? undefined, evidence: session.reference && repository
             ? referenceUrl(repository, session.reference.kind, session.reference.number) : undefined, note: session.activity,
           observation: undefined, device: session.host, archived: true, finished: session.state === "done", scope, observedAt,
-          search: [session.name, session.activity, session.next, session.harness, session.host, session.reference && "#" + session.reference.number] })),
+          search: [session.name, session.activity, session.next, session.harness, session.host, ...forgeSearchKeys(repository, session.reference?.number)] })),
       ];
     });
     const device = (name?: string) => name && !unreported(name) ? name : "No device";
@@ -1293,7 +1294,7 @@ function privateDashboard(config: BrowserConfig) {
     values.kinds = [...new Set(candidates.map(({ kind }) => kind))].sort();
     values.devices = [...new Set(candidates.map((row) => device(row.device)))].sort();
     const rows = candidates.filter((row) => matchesFilters({ kind: row.kind, status: row.status, workstream: row.scope,
-      search: row.search.filter((value): value is string => value !== undefined),
+      search: row.search.flatMap((value) => typeof value === "string" ? [value] : []),
       device: device(row.device), archived: row.archived, finished: row.finished }, preferences, "runs"));
     const timeline = historyTimeline(rows, new Set(selected), candidates);
     const date = (value: string | undefined) => !value ? "Date not recorded" :
@@ -1397,16 +1398,15 @@ function privateDashboard(config: BrowserConfig) {
     });
     const sessionById = new Map(report.sessions.map((session) => [session.id, session]));
     const sessions = report.sessions.map((session) => ({ value: session, row: field("session", session.state,
-      [session.name, session.activity, session.next, session.harness, session.host, session.reference && "#" + session.reference.number],
+      [session.name, session.activity, session.next, session.harness, session.host, ...forgeSearchKeys(report.referenceRepository, session.reference?.number)],
       { device: session.host, archived: isArchived(session), finished: session.state === "done" }) }));
     const tickets = (report.queue ?? []).map((ticket) => ({ value: ticket, row: field("ticket", "queued",
-      ["#" + ticket.number, ticket.title, ticket.next], { device: ticket.sessionId ? sessionById.get(ticket.sessionId)?.host : undefined }) }));
+      [ticket.title, ticket.next, ...forgeSearchKeys(report.referenceRepository, ticket.number)], { device: ticket.sessionId ? sessionById.get(ticket.sessionId)?.host : undefined }) }));
     const questions = report.questions.map((question) => ({ value: question, row: field("question", "open",
       [question.title, question.reason, question.source, question.target ?? undefined,
         ...[question.source, question.target].flatMap((address) => {
           const ref = address && referenceAt(report.referenceRepository, address);
-          if (!ref || !report.referenceRepository) return [];
-          return [`#${ref.number}`, `${report.referenceRepository.replace(/^https:\/\/github\.com\//u, "")}#${ref.number}`];
+          return ref ? forgeSearchKeys(report.referenceRepository, ref.number) : [];
         })], { device: question.sessionId ? sessionById.get(question.sessionId)?.host : undefined }) }));
     const deliveries = report.deliveries.map((delivery) => ({ value: delivery, row: field("delivery", "delivered",
       [delivery.title, delivery.source], { finished: true }) }));
@@ -1518,7 +1518,9 @@ function privateDashboard(config: BrowserConfig) {
       + (lastReadAt ? `<span>Last read <time datetime="${text(lastReadAt)}">${text(dateTime.format(new Date(lastReadAt)))}</time></span>` : "");
     element("workstream-questions").setAttribute("data-report-state", state);
     if (state !== "fresh") {
-      for (const badge of document.querySelectorAll("[data-current-ruling]")) badge.textContent = "Applicability unverified · Last checked evidence";
+      for (const badge of document.querySelectorAll<HTMLElement>("[data-ruling-stale-label]")) {
+        badge.textContent = `${badge.dataset.rulingStaleLabel} · Last checked evidence`;
+      }
     }
     element("workstream-view").hidden = !retained?.report;
     updateAttention();

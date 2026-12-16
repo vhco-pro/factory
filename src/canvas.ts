@@ -40,7 +40,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   let height = 480;
   let expanded = new Set<string>();
   let slots = new Map<string, { side: number; row: number }>();
-  let returnTo: HTMLElement | null = null;
+  let returnTo: (() => HTMLElement | null) | undefined;
   let back: { id: string; filters: Filters }[] = [];
   let drag: { pointer: number; x: number; y: number; left: number; top: number } | undefined;
   const narrow = matchMedia(mobileWidth);
@@ -53,7 +53,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     <div class="explorer-frame"><div class="explorer-body"><div class="explorer-scale" role="group" aria-label="Canvas zoom">
     <button class="cockpit-button" data-canvas-action="out" aria-label="Zoom out">−</button><output data-canvas-zoom>100%</output>
     <button class="cockpit-button" data-canvas-action="in" aria-label="Zoom in">+</button><button class="cockpit-button" data-canvas-action="fit">Fit</button>
-    <button class="cockpit-button" data-canvas-action="reset">Reset view</button></div>
+    <button class="cockpit-button" data-canvas-action="reset">Reset view</button><small data-canvas-overview hidden>Overview scale. Read labels in List or Details.</small></div>
     <div class="explorer-viewport" tabindex="0" role="region" aria-label="Workstream graph"><div data-canvas-graph></div></div><div class="explorer-list" data-canvas-list hidden></div></div>
     <aside class="explorer-inspector" aria-label="Canvas inspector"></aside></div>
     <p class="sr-only" data-canvas-status role="status"></p>
@@ -100,14 +100,14 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     const active = graph?.edges.find(({ id }) => id === selectedEdge);
     let evidence = "";
     if (active) {
-      const peer = nodes.get(active.from === selected ? active.to : active.from)!;
+      const peer = nodes.get(active.to === selected ? active.from : active.to)!;
       const sources = active.source ? [active.source, ...active.otherSources ?? []] : [];
       const neighboring = active.from !== selected && active.to !== selected;
       const from = nodes.get(active.from)!;
       evidence = `<section class="explorer-evidence"><h4>${neighboring ? `${title(from)} · ` : ""}${relation(active, neighboring ? active.from : selected)} ${title(peer)}</h4>
         ${active.state ? `<p>${edgeState[active.state]}</p>` : ""}
         ${sources.map((source, index) => `<p>${escape(source.excerpt)}</p><p>${link(index === 0 ? "Dependency source" : "Other recorded source", source.url)}</p>`).join("")}
-        ${!sources.length && focused.source ? `<p>${link("Work item source", focused.source)}</p>` : ""}
+        ${!sources.length && from.source ? `<p>${link("Work item source", from.source)}</p>` : ""}
         ${button(peer, rowMatches(peer) ? `Focus ${name(peer)}` : `Clear blocking filters and focus ${name(peer)}`, rowMatches(peer) ? "node" : "reveal")}
         ${rowMatches(peer) ? button(peer, `Show ${name(peer)} in graph`, "expand") : ""}</section>`;
     }
@@ -147,6 +147,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     const svg = paneGraph.querySelector("svg");
     svg?.setAttribute("width", String(Math.round(width * zoom / 100)));
     svg?.setAttribute("height", String(Math.round(height * zoom / 100)));
+    svg?.classList.toggle("explorer-overview-map", zoom < 66);
+    one("[data-canvas-overview]").hidden = zoom >= 66;
     one("[data-canvas-zoom]").textContent = `${zoom}%`;
   }
 
@@ -183,7 +185,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         <g class="explorer-edges" aria-hidden="true">${lines.join("")}</g>${neighborhood.nodes.map((node) => {
           const point = coordinates.get(node.id)!;
           return `<foreignObject x="${point.x}" y="${point.y}" width="${box}" height="76"><button class="explorer-node" data-canvas-id="${escape(node.id)}" data-canvas-action="node" tabindex="${node.id === selected ? "0" : "-1"}"
-            aria-pressed="${node.id === selected}" type="button" title="${title(node)}"><span>${escape(nodeState[node.status] ?? node.status)}</span><strong>${title(node)}</strong></button></foreignObject>`;
+            aria-pressed="${node.id === selected}" aria-label="${escape(nodeState[node.status] ?? node.status)} ${title(node)}" type="button" title="${title(node)}"><span>${escape(nodeState[node.status] ?? node.status)}</span><strong>${title(node)}</strong></button></foreignObject>`;
         }).join("")}</svg>`;
       scale();
     }
@@ -227,7 +229,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     }
     if (listMode) {
       const page = canvasNeighborhood(graph, selected, visible, expanded);
-      const neighboring = page.edges.filter((edge) => edge.from !== selected && edge.to !== selected && edge.kind !== "belongs-to");
+      const neighboring = page.edges.filter((edge) => edge.from !== selected && edge.to !== selected);
       paneList.innerHTML = `<h3>Shown work items</h3><ul>${page.nodes.map((node) => `<li>${button(node)}<small>${escape(nodeState[node.status] ?? node.status)}</small></li>`).join("")}</ul>
         ${neighboring.length ? `<h3>Relationships between neighbors</h3><ul>${neighboring.map((edge) =>
           `<li><button class="cockpit-button" data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" aria-pressed="${selectedEdge === edge.id}">${title(nodes.get(edge.from)!)} · ${relation(edge, edge.from)} ${title(nodes.get(edge.to)!)}</button></li>`).join("")}</ul>` : ""}`;
@@ -277,7 +279,11 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
 
   function openDetails(opener: HTMLElement) {
     if (!narrow.matches || dialog.open || !nodes.has(selected)) return;
-    returnTo = opener;
+    const zone = opener.closest<HTMLElement>("[data-canvas-list], [data-canvas-results], [data-canvas-graph]");
+    const id = opener.dataset.canvasId;
+    returnTo = () => opener.isConnected && !opener.closest("[hidden]") ? opener :
+      (id && zone && !zone.closest("[hidden]") ? zone.querySelector<HTMLElement>(`[data-canvas-id="${CSS.escape(id)}"]`) : null) ??
+      one('[data-canvas-action="details"]');
     dialog.showModal();
     draw();
   }
@@ -288,8 +294,12 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     const { canvasAction: action, canvasId: id } = trigger.dataset;
     const node = id && nodes.get(id);
     if (action === "node" && node) {
+      const zone = trigger.closest<HTMLElement>("[data-canvas-list], [data-canvas-results], [data-canvas-graph]");
       focus(node.id);
-      if (narrow.matches && !dialog.open) openDetails(one('[data-canvas-action="details"]'));
+      if (narrow.matches && !dialog.open) {
+        const opener = trigger.isConnected ? trigger : zone?.querySelector<HTMLElement>(`[data-canvas-action="node"][data-canvas-id="${CSS.escape(node.id)}"]`);
+        openDetails(opener ?? one('[data-canvas-action="details"]'));
+      }
     } else if (action === "reveal" && node) {
       const clearing = blockingFilters(node);
       const previous = { id: selected, filters };
@@ -337,8 +347,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   });
 
   dialog.addEventListener("close", () => {
-    if (returnTo?.isConnected && !pane.hidden) returnTo.focus();
-    returnTo = null;
+    if (!pane.hidden) returnTo?.()?.focus();
+    returnTo = undefined;
   });
   narrow.addEventListener("change", () => { if (!narrow.matches && dialog.open) dialog.close(); });
   viewport.addEventListener("keydown", (event) => {

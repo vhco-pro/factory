@@ -166,6 +166,8 @@ body.cockpit {
 .explorer-edges text { fill: var(--text); font-size: 12px; paint-order: stroke; stroke: #131d2b; stroke-width: 3px; }
 .explorer-edges g[data-incident="false"] { opacity: .48; }
 .explorer-edges g.explorer-highlight path { stroke: var(--focus); stroke-width: 4; }
+.explorer-overview-map .explorer-edges text, .explorer-overview-map .explorer-node span, .explorer-overview-map .explorer-node strong { visibility: hidden; }
+.explorer-overview-map .explorer-edges path { vector-effect: non-scaling-stroke; }
 #explorer-arrow path { fill: #8caee1; }
 .explorer-inspector, .explorer-list, .explorer-search-results, .explorer-drawer { background: var(--surface); padding: .8rem; overflow-wrap: anywhere; }
 .explorer-inspector { border-left: 1px solid var(--line); overflow: auto; max-height: 69vh; }

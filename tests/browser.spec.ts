@@ -62,6 +62,13 @@ test("work filters persist between Board, List, Canvas and Runs and recover from
   await page.getByRole("link", { name: "Browse archived sessions" }).click();
   await expect(page.getByLabel("Archive", { exact: true })).toHaveValue("archived");
   await expect(finished).toBeChecked();
+  await finished.uncheck();
+  await page.getByRole("searchbox", { name: "Search" }).fill("example/work#41");
+  await expect(page.locator('#sessions details[data-session="archive"] > summary')).toContainText("Archived worker");
+  await page.getByRole("link", { name: "Board", exact: true }).click();
+  await expect(board.getByRole("button", { name: /Archived worker/ })).toBeVisible();
+  await page.getByRole("link", { name: "Runs", exact: true }).click();
+  await expect(page.locator("#cockpit-runs").getByText("Archived worker", { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -127,7 +134,13 @@ test("the Canvas follows a dependency and the inbox shows related evidence befor
   if (browserName === "firefox") await inspector.getByRole("button", { name: "Close details" }).click();
   await pane.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "List", exact: true }).click();
   await expect(pane.locator("[data-canvas-list]").getByRole("button", { name: "Cleanup integration base", exact: true })).toHaveAttribute("aria-pressed", "true");
-  if (browserName === "firefox") await pane.getByRole("button", { name: "Details", exact: true }).click();
+  if (browserName === "firefox") {
+    const opener = pane.locator("[data-canvas-list]").getByRole("button", { name: "Cleanup integration base", exact: true });
+    await opener.press("Enter");
+    await inspector.getByRole("button", { name: "Close details" }).press("Enter");
+    await expect(opener).toBeFocused();
+    await opener.press("Enter");
+  }
   await inspector.getByRole("button", { name: "Back to Scratch placement" }).click();
   await inspector.getByRole("link", { name: "Open decision" }).click();
   const question = page.locator("[data-hub-question='question-1']");
@@ -158,6 +171,12 @@ test("the Canvas inspector reaches dependencies beyond the graph cap with the ke
   await details.getByRole("button", { name: "Back to Scratch placement" }).press("Enter");
   await expect(details.getByRole("heading", { name: "Scratch placement", exact: true })).toBeVisible();
   expect(await pane.locator(".explorer-node").count()).toBeLessThanOrEqual(30);
+  if (!narrow) {
+    await pane.getByRole("button", { name: "Fit", exact: true }).click();
+    await expect(pane.getByText("Overview scale. Read labels in List or Details.")).toBeVisible();
+    await expect(pane.locator(".explorer-edges text").first()).toHaveCSS("visibility", "hidden");
+    await expect(details.getByRole("button", { name: /Depends on .*Cycle partner/ })).toBeVisible();
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => document.documentElement.clientWidth));
 });
 
@@ -169,7 +188,10 @@ test("linked issues are searchable across views and neighboring cycle edges reta
   await page.getByRole("searchbox", { name: "Search" }).clear();
   await page.goto(`/?workspace=triage&workstream=${scope}#canvas`);
   const canvas = page.locator("#cockpit-canvas");
-  if (browserName === "firefox") await canvas.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "Graph", exact: true }).click();
+  if (browserName === "firefox") {
+    await canvas.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "Graph", exact: true }).click();
+    await canvas.getByRole("button", { name: "Zoom in", exact: true }).click({ clickCount: 2 });
+  }
   const pair = canvas.locator('.explorer-edges g[data-canvas-id^="depends-on:ticket:"]');
   await expect(pair).toHaveCount(2);
   const labels = await pair.locator("text").evaluateAll((texts) => texts.map((label) => `${label.getAttribute("x")},${label.getAttribute("y")}`));
@@ -182,15 +204,23 @@ test("linked issues are searchable across views and neighboring cycle edges reta
 test("an unavailable refresh keeps the prior evidence and clears its current badge", async ({ page, browserName }) => {
   const scope = browserName === "firefox" ? "acceptance-phone" : "acceptance-desktop";
   let outage = false;
+  let useCurrent = false;
   await page.route(`**/api/v1/triage/${scope}/view`, async (route) => {
     if (outage) { await route.fulfill({ status: 503, body: "Fixture source outage" }); return; }
     const response = await route.fetch();
     const view = await response.json();
-    view.context.questions["question-1"].rows[0].state = "current";
+    if (useCurrent) view.context.questions["question-1"].rows[0].state = "current";
     await route.fulfill({ response, json: view });
   });
   await page.goto(`/?workspace=triage&workstream=${scope}#decisions`);
   const evidence = page.locator('[data-hub-question="question-1"] .decision-evidence');
+  await expect(evidence.getByText("Related context · applicability unverified", { exact: true })).toBeVisible();
+  outage = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(evidence.getByText("Related context · applicability unverified · Last checked evidence", { exact: true })).toBeVisible();
+  outage = false;
+  useCurrent = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(evidence.getByText("Current", { exact: true })).toBeVisible();
   outage = true;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
