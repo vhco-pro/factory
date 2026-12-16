@@ -1,0 +1,15 @@
+import { githubSource } from "./github";
+import { prepareMarkdownReport } from "./markdown-ledger";
+import { previewHistoryReader } from "./public-history";
+
+export function publicLedger(target: string, fetchPublic: typeof fetch = fetch) {
+  const source = githubSource(target, { markdown: true, fetchIssue: fetchPublic });
+  const history = previewHistoryReader(source.ledgerUrl, fetchPublic);
+  return async () => {
+    const ledger = await source.readLedger();
+    if (typeof ledger === "string") throw new Error("Expected issue metadata");
+    const archive = await history(ledger.body);
+    return prepareMarkdownReport(ledger.body, { workspaceId: "local", workstreamId: "mac", source: ledger.title,
+      observedAt: ledger.updatedAt, ledgerUrl: source.ledgerUrl }, undefined, archive);
+  };
+}

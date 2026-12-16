@@ -116,7 +116,8 @@ Initial setup needs the current artifact digest, the approved package and a loca
 
 ## Tasks
 
-- [ ] T1 `src/`, `tests/report.test.ts`, `package.json` - Import the exact allow-listed browser and report files, prove their provenance, and serve a rebuilt public ledger plus deterministic local reports from a clean Factory checkout. (AC-05)
+- [x] T1 `src/`, `tests/report.test.ts`, `package.json` - Import the exact allow-listed browser and report files, prove their provenance, and serve a rebuilt public ledger plus deterministic local reports from a clean Factory checkout. (AC-05)
+      Evidence: `bun run check` passed. A standalone report and the live preview matched the retained IDs, evidence links, dates and coverage byte for byte. The standalone reader has no authenticated live GitHub observations and used recorded states for 25 session references that differed from the current preview.
 - [ ] T2 `src/dashboard.ts`, `src/filters.ts`, `tests/filters.test.ts` - Verify filter combinations, empty selections, restored preferences and archive handling, then apply the shared controls to each work view. (AC-01)
 - [ ] T3 `src/dashboard.ts`, `src/history.ts`, `tests/history.test.ts` - Verify distinct run rows, grouped evidence and scoped notes, then render the compact history and the decision and hold inbox. (AC-02, AC-04)
 - [ ] T4 `src/server.ts`, `src/store.ts`, `tests/store.test.ts` - Use the built API to verify authorized membership, ordered reports, freshness, scoped links and refusal of stale confirmations. (AC-02, AC-05, AC-06)

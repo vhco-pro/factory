@@ -1,0 +1,1205 @@
+import type { HubReport } from "./ledger";
+import { bareLinks, markdownLinks, referenceAt, referenceUrl, repositoryLink } from "./forge";
+import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
+import type { DashboardView, PrivateView } from "./view";
+
+const escapeCharacters: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const text = (value: string | number) => String(value).replace(/[&<>"']/g, (character) => escapeCharacters[character]);
+const idLabel = (id: string) => /^\d+$/.test(id) ? "#" + id : id;
+
+const referenceIcons = {
+  issue: {
+    open: { icon: "issue-open", color: "open", label: "Open issue" },
+    closed: { icon: "issue-closed", color: "merged", label: "Closed issue" },
+    unknown: { icon: "issue-open", color: "neutral", label: "Issue status not recorded" },
+  },
+  "pull-request": {
+    open: { icon: "pr-open", color: "open", label: "Open pull request" },
+    merged: { icon: "pr-merged", color: "merged", label: "Merged pull request" },
+    closed: { icon: "pr-closed", color: "closed", label: "Closed pull request" },
+    draft: { icon: "pr-draft", color: "neutral", label: "Draft pull request" },
+    unknown: { icon: "pr-open", color: "neutral", label: "Pull request status not recorded" },
+  },
+};
+
+function icon(symbol: string, outline = false) {
+  return `<svg class="inline-icon${outline ? " outline" : ""}" aria-hidden="true"><use href="#icon-${symbol}"></use></svg>`;
+}
+
+function referenceIcon(reference: ForgeReference) {
+  const state = reference.kind === "issue"
+    ? referenceIcons.issue[reference.state]
+    : referenceIcons["pull-request"][reference.state];
+  return `<span class="reference-icon ${state.color}" role="img" aria-label="${state.label}" title="${state.label}">${icon(state.icon)}</span>`;
+}
+
+function renderReference(session: Session) {
+  const reference = session.reference;
+  if (!reference) return view?.format === "github-markdown" ? "" : `<span class="issue">${text(idLabel(session.id))}</span>`;
+  return `<span class="issue issue-reference">${referenceIcon(reference)}#${text(reference.number)}</span>`;
+}
+
+function renderSessionMeta(session: Session) {
+  const claude = session.harness === "Claude Code";
+  const date = session.checkedAt ? new Date(session.checkedAt) : null;
+  const checked = date ? "Last checked " + dateTime.format(date) : "Last check unknown";
+  const visibleCheck = date ? `<span aria-hidden="true">${text(shortTime.format(date) + " · " + shortDate.format(date))}</span>` : "";
+  return `
+    <div class="session-meta">
+      <span class="session-host"><span role="img" aria-label="${text(session.harness)}" title="${text(session.harness)}">${icon(claude ? "claude" : "terminal", !claude)}</span>${text(session.host)}</span>
+      <span class="last-check" tabindex="0" role="img" aria-label="${text(checked)}" data-tooltip="${text(checked)}">${icon("clock", true)}${visibleCheck}</span>
+    </div>`;
+}
+
+const filters = Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-filter]"));
+const sessionsList = element("sessions");
+const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const shortDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+const ledgerDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
+const shortTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+let currentFilter: "all" | SessionState = "all";
+let view: DashboardView | undefined;
+
+function element(id: string) {
+  const found = document.getElementById(id);
+  if (!found) throw new Error("Missing dashboard element " + id);
+  return found;
+}
+
+function openQuestions(snapshot: Snapshot) {
+  return snapshot.asks?.filter(({ status }) => status === undefined || status === "open") ?? [];
+}
+
+function blockerLabel({ id, label }: Session["blockers"][number]) {
+  return idLabel(id) + " " + label;
+}
+
+function renderSessions() {
+  const stream = view?.snapshot;
+  if (!stream) return;
+  const asks = stream.asks ?? [];
+  const pending = new Set(openQuestions(stream).map(({ sessionId }) => sessionId));
+  const expanded = new Map(Array.from(sessionsList.querySelectorAll<HTMLDetailsElement>("details[data-session]"))
+    .map((row) => [row.dataset.session, row.open]));
+  const focusedRow = document.activeElement?.closest<HTMLDetailsElement>("details[data-session]")?.dataset.session;
+  const visible = stream.sessions.filter(({ id, state }) =>
+    currentFilter === "attention" ? pending.has(id) : currentFilter === "all" || state === currentFilter,
+  ).sort((a, b) => Number(pending.has(b.id)) - Number(pending.has(a.id)));
+  const decisions = stream.outcomes?.filter(({ kind }) => kind === "decision") ?? [];
+  const empty = element("sessions-empty");
+  empty.hidden = visible.length > 0;
+  empty.textContent = currentFilter === "attention"
+    ? (stream.asks ? "No sessions need your reply." : "Pending questions are unavailable for this snapshot.")
+    : stream.sessions.length ? "No sessions match this filter." : "No sessions have been recorded.";
+  sessionsList.innerHTML = visible.map((session) => {
+    const blockers = session.blockers.map((blocker) => "<span>" + text(blockerLabel(blocker)) + "</span>").join("");
+    const open = expanded.get(session.id) ?? (
+      session.id === openQuestions(stream)[0]?.sessionId || (visible.length === 1 && currentFilter !== "all")
+    );
+    const linked = decisions.filter(({ sessionId }) => sessionId === session.id);
+    const sessionAsks = asks.filter(({ sessionId }) => sessionId === session.id);
+    const question = sessionAsks.find(({ status }) => status === undefined || status === "open");
+    const state = pending.has(session.id) ? "attention" : session.state;
+    const stateLabel = state === "attention" && !question ? "Waiting" : sessionStates[state];
+    const count = linked.length === 1 ? "1 decision" : linked.length + " decisions";
+    return `
+      <li>
+        <details class="session" data-session="${text(session.id)}" ${open ? "open" : ""}>
+          <summary>
+            <span>
+              <span class="session-name">${renderReference(session)}<strong>${text(session.name)}</strong></span>
+              <span class="session-activity">${text(session.activity)}</span>
+              ${question ? `<span class="session-decision-preview session-ask-preview">${text(question.title)}</span>` : ""}
+              ${linked.length ? `<span class="session-decision-preview"><strong>${count}</strong> · ${text(linked[0].title)}</span>` : ""}
+            </span>
+            <span class="status ${state}">${stateLabel}</span>
+          </summary>
+          <div class="session-detail">
+            ${renderAsks(sessionAsks)}
+            <dl class="facts">
+              <div class="fact"><dt>Waiting on</dt><dd>${blockers || (question ? "Your reply" : session.state === "unknown" ? "Unknown" : "Nothing")}</dd></div>
+              <div class="fact"><dt>Next step</dt><dd>${text(session.next)}</dd></div>
+              <div class="fact"><dt>From you</dt><dd>${text(session.owner)}</dd></div>
+            </dl>
+            ${renderSessionMeta(session)}
+            ${renderDecisions(count, linked)}
+          </div>
+        </details>
+      </li>`;
+  }).join("");
+  if (focusedRow) {
+    Array.from(sessionsList.querySelectorAll<HTMLDetailsElement>("details[data-session]"))
+      .find((row) => row.dataset.session === focusedRow)?.querySelector("summary")?.focus({ preventScroll: true });
+  }
+}
+
+function renderAsks(asks: Question[], title = "Owner questions") {
+  if (!asks.length) return "";
+  const cards = asks.map((ask) => {
+    const status = ask.status ?? "open";
+    const stateLabel = status === "answered"
+      ? ask.delivery === "confirmed" ? "Answer delivered" : "Answered · delivery unconfirmed"
+      : status === "withdrawn" ? "Withdrawn" : "Superseded";
+    if (status !== "open") {
+      return `<article class="ask"><h4>${text(ask.title)}</h4><p>${stateLabel}</p><p>${text(ask.target)}</p></article>`;
+    }
+    const chat = view?.replyTo;
+    const approval = view?.replyApprovals?.[ask.id];
+    const destination = ask.channel === chat?.label ? chat : view?.chatLinks?.find(({ label }) => ask.channel === label);
+    const guidanceId = "legacy-native-guidance-" + ask.id;
+    const openChat = destination?.url && view?.state === "current" ? `<a class="ask-chat-link" href="${text(destination.url)}" target="_blank" rel="noreferrer"
+      aria-label="Open chat: ${text(destination.label)}" aria-describedby="${text(guidanceId)}"><span>Open chat</span><bdi class="ask-chat-name">${text(destination.label)}</bdi></a>` : "";
+    const source = ask.source?.startsWith("https://")
+      ? `<a href="${text(ask.source)}" target="_blank" rel="noreferrer">Read the source</a>` : "";
+    return `
+    <article class="ask">
+      <div class="ask-heading">
+        <div>
+          <h4>${text(ask.title)}</h4>
+          <p>${text(ask.reason)} ${source}</p>
+        </div>
+        ${openChat}
+      </div>
+      ${!openChat && ask.channel ? `<p class="no-exact-reply">Reply in ${text(ask.channel)}</p>` : ""}
+      ${!ask.channel && (chat || view?.chatLinks?.length)
+        ? '<p class="no-exact-reply">Find the decision in native chat.</p>' : ""}
+      ${openChat ? `<p class="native-guidance" id="${text(guidanceId)}">Check the active conversation in Claude before replying.</p>` : ""}
+      ${approval?.blocked ? '<p class="no-exact-reply">' + text(approval.blocked) + '</p>' : ""}
+      ${approval?.unsafeCodePoints?.length
+        ? '<p class="no-exact-reply">Review the original text for ' + text(approval.unsafeCodePoints.join(", ")) + '.</p>' : ""}
+      ${ask.recommendation ? `<p><strong>Ledger recommendation</strong> ${text(ask.recommendation)}</p>` : ""}
+      ${ask.options.length ? `<ul class="ask-options">${ask.options.map((option, index) => `
+        <li class="choice-row${option.recommended ? " recommended-option" : ""}">
+          <div class="choice-summary">
+            <div class="choice-heading">
+              <strong>${text(option.label)}</strong>
+              ${option.recommended ? '<span class="recommendation-label">Recommended</span>' : ""}
+            </div>
+            ${option.detail ? `<p>${text(option.detail)}</p>` : ""}
+            ${option.authorization ? `<p class="option-authority">Allows ${text(option.authorization)}</p>` : ""}
+          </div>
+          <div class="choice-action">${option.reply ? `
+            <div class="reply">
+              ${option.replyChannel ? `<span class="choice-channel">Reply in ${text(option.replyChannel)}</span>`
+                : !ask.channel ? '<span class="choice-channel">Answer channel not recorded</span>' : ""}
+              ${approval?.unsafeOptions?.includes(index) ? '<span>See the original reply in the ledger.</span>' : `<code>${text(option.reply)}</code>`}
+              ${approval?.tokens?.[index] ? `<button type="button" class="copy send-reply" data-ask="${text(ask.id)}" data-option="${index}"
+                aria-label="Send reply for ${text(option.label)}" ${view?.state !== "current" ? "disabled" : ""}>Send reply</button>`
+                : approval?.unsafeOptions?.includes(index) || destination || (chat && ask.channel) ? ""
+                  : `<button type="button" class="copy" aria-label="Copy reply for ${text(option.label)}">Copy reply</button>`}
+            </div>
+            <div class="copy-note" role="status"></div>` : destination ? "" : '<span class="no-exact-reply">No exact reply recorded</span>'}
+          </div>
+        </li>`).join("")}</ul>` : "<p>See the ledger for reply wording.</p>"}
+    </article>`;
+  });
+  return `<section class="asks">${title ? `<h3>${title}</h3>` : ""}${cards.join("")}</section>`;
+}
+
+async function copyReply(event: MouseEvent) {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest("button.copy:not(.send-reply)");
+  const code = button?.closest(".reply")?.querySelector("code");
+  const note = button?.closest("li")?.querySelector(".copy-note");
+  if (!code || !note) return;
+  try {
+    await navigator.clipboard.writeText(code.textContent ?? "");
+    note.textContent = "Reply copied.";
+  } catch {
+    const selection = window.getSelection();
+    if (!selection) {
+      note.textContent = "Select and copy the reply above.";
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    note.textContent = "Reply selected. Press Command-C to copy.";
+  }
+}
+
+function setFilter(value: "all" | SessionState) {
+  currentFilter = value;
+  for (const button of filters) button.setAttribute("aria-pressed", String(button.dataset.filter === value));
+  renderSessions();
+}
+
+function renderOutcomes(entries: Outcome[] | undefined, limit: number, historyLabel: string) {
+  if (!entries?.length) {
+    return '<p class="outcome-empty">' +
+      (entries ? "None recorded." : "Unavailable for this snapshot.") + "</p>";
+  }
+  const items = entries.map(({ title, detail, source, recordedAt }) => `
+    <li>
+      <strong>${text(title)}</strong>
+      <p>${text(detail)}</p>
+      <div class="outcome-meta">
+        <time datetime="${text(recordedAt)}">${text((view?.format === "github-markdown" ? ledgerDate : dateTime).format(new Date(recordedAt)))}</time>
+        ${source?.startsWith("https://") ? `<a href="${text(source)}" aria-label="Source for ${text(title)}" target="_blank" rel="noreferrer">Source</a>` : ""}
+      </div>
+    </li>`);
+  const latest = '<ul class="outcome-list">' + items.slice(0, limit).join("") + "</ul>";
+  if (items.length <= limit) return latest;
+  return latest + `
+    <details class="more-outcomes">
+      <summary>${historyLabel}</summary>
+      <ul class="outcome-list">${items.slice(limit).join("")}</ul>
+    </details>`;
+}
+
+function renderDecisions(title: string, entries: Outcome[]) {
+  if (!entries.length) return "";
+  return `<section class="decision-list">
+    <h3>${title}</h3>
+    ${renderOutcomes(entries, 3, "Earlier decisions")}
+  </section>`;
+}
+
+function renderProgress(stream: Snapshot) {
+  const active = stream.sessions.filter(({ state }) => state === "active");
+  const ask = openQuestions(stream)[0];
+  const attention = stream.sessions.find(({ id }) => id === ask?.sessionId);
+  const blocked = stream.sessions.find(({ state }) => state === "blocked");
+  const lead = attention ?? blocked ?? active[0];
+  element("progress-copy").textContent =
+    stream.progress ?? (view?.format === "github-markdown"
+      ? lead ? lead.name + ". " + lead.activity : "The ledger lists no active sessions."
+      : lead?.activity ?? "No active work is reported in this snapshot.");
+  const built = stream.outcomes?.filter(({ kind }) => kind === "built");
+  element("built-outcomes").innerHTML = renderOutcomes(built, 1, "Earlier deliveries");
+  element("progress-active").textContent = active.length > 1
+    ? active[0].name + " and " + (active.length - 1) + " more"
+    : active[0]?.name ?? "No active sessions.";
+  element("progress-blockers").textContent =
+    blocked?.blockers.map(blockerLabel).join(" · ") || blocked?.activity || ask?.title || "No reported blockers.";
+  element("progress-next").textContent = lead?.next ?? "No next step is recorded.";
+}
+
+function renderWorkstream(stream: Snapshot) {
+  element("workstream-title").textContent = stream.workstream.title;
+  element("workstream-description").textContent = stream.workstream.description;
+  const github = view?.format === "github-markdown";
+  element("preview-source").textContent = github
+    ? "Live GitHub ledger" : (view?.demo ? "Sample data" : "Mac dashboard") + " · Revision " + stream.revision;
+  element("delivery-label").textContent = github ? "Latest recorded delivery" : "Latest delivery";
+  const published = element("snapshot-date");
+  published.hidden = false;
+  published.innerHTML = `${github ? "Ledger updated" : "Published"} <time datetime="${text(stream.publishedAt)}">${text(dateTime.format(new Date(stream.publishedAt)))}</time>`;
+
+  const open = openQuestions(stream);
+  const count = github ? open.length : new Set(open.map(({ sessionId }) => sessionId)).size;
+  const metrics = [
+    { css: "", symbol: "list-todo", label: "Sessions", count: stream.sessions.length },
+    { css: "active", symbol: "circle-play", label: "In progress", count: stream.sessions.filter(({ state }) => state === "active").length },
+    { css: "blocked", symbol: "circle-minus", label: "Blocked", count: stream.sessions.filter(({ state }) => state === "blocked").length },
+    { css: "attention", symbol: "message-circle-question-mark", label: "Needs you", count: stream.asks ? count : "&mdash;" },
+  ];
+  element("overview").innerHTML = metrics.map(({ css, symbol, label, count }) =>
+    `<div class="metric ${css}"><dt><span class="metric-icon">${icon(symbol, true)}</span>${label}</dt><dd>${count}</dd></div>`,
+  ).join("");
+  const workstreamQuestions = stream.asks?.filter(({ sessionId }) => sessionId === null) ?? [];
+  element("workstream-questions").hidden = !workstreamQuestions.length;
+  element("workstream-question-list").innerHTML = renderAsks(workstreamQuestions, "");
+  const unlinked = stream.outcomes?.filter(({ kind, sessionId }) => kind === "decision" && !sessionId) ?? [];
+  const history = element("unlinked-decisions");
+  history.hidden = !unlinked.length;
+  element("unlinked-outcomes").innerHTML = renderOutcomes(unlinked, 3, "Earlier records");
+  renderProgress(stream);
+  renderSessions();
+}
+
+async function refresh() {
+  const status = element("read-status");
+  try {
+    const result = await fetch("/api/snapshot", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    if (!result.ok) throw new Error("Unavailable");
+    // This same-origin endpoint serializes a server-validated DashboardView.
+    const next = await result.json() as DashboardView;
+    const changed = view?.snapshot?.revision !== next.snapshot?.revision
+      || view?.format !== next.format || view?.state !== next.state
+      || JSON.stringify(view?.replyApprovals) !== JSON.stringify(next.replyApprovals);
+    view = next;
+    if (next.state !== "current") retirePendingReply();
+    const link = document.querySelector<HTMLAnchorElement>("#ledger-link");
+    if (link && next.ledgerUrl?.startsWith("https://github.com/")) {
+      link.href = next.ledgerUrl;
+      link.hidden = false;
+    }
+    const message = {
+      current: "",
+      stale: "Could not read the latest snapshot. Showing the last successful read.",
+      legacy: "This ledger has no published workstream snapshot yet.",
+      unavailable: "The workstream snapshot is unavailable.",
+    }[next.state];
+    const read = next.lastReadAt
+      ? (next.ledgerUrl ? "GitHub checked " : "Last read ") + dateTime.format(new Date(next.lastReadAt)) + "." : "";
+    const old = next.state === "current" && next.snapshot && Date.now() - Date.parse(next.snapshot.publishedAt) > 30 * 60_000;
+    const age = next.format === "github-markdown" ? "No ledger edit in the last 30 minutes." : "No new snapshot in the last 30 minutes.";
+    const statusText = [message, old ? age : "", read].filter(Boolean).join(" ");
+    if (status.textContent !== statusText) status.textContent = statusText;
+    element("workstream-view").hidden = !next.snapshot;
+    if (changed && next.snapshot) renderWorkstream(next.snapshot);
+  } catch {
+    const snapshot = view?.snapshot;
+    const warning = snapshot
+      ? "Dashboard connection lost. Showing the last successful read."
+      : "The workstream snapshot is unavailable.";
+    if (status.textContent !== warning) status.textContent = warning;
+    retirePendingReply();
+    if (snapshot && view?.state === "current") {
+      view = { ...view, state: "stale" };
+      renderWorkstream(snapshot);
+    }
+  } finally {
+    window.setTimeout(refresh, 15_000);
+  }
+}
+
+const dialog = document.querySelector<HTMLDialogElement>("#reply-dialog");
+const confirmButton = document.querySelector<HTMLButtonElement>("#confirm-reply");
+const cancelButton = document.querySelector<HTMLButtonElement>("#cancel-reply");
+const destination = document.querySelector<HTMLAnchorElement>("#reply-chat");
+const resultText = element("reply-result");
+let toSend: { askId: string; revision: number; option: number; approvalToken: string } | undefined;
+let sending = false;
+
+function retirePendingReply() {
+  if (!toSend || sending) return;
+  toSend = undefined;
+  if (dialog?.open) dialog.close();
+}
+
+function prepareReply(event: MouseEvent) {
+  if (!(event.target instanceof Element) || !dialog || !confirmButton || !cancelButton || !destination || sending) return;
+  const button = event.target.closest<HTMLButtonElement>("button.send-reply");
+  const stream = view?.snapshot;
+  const chat = view?.replyTo;
+  if (!button || !stream || !chat || view?.state !== "current") return;
+  const ask = openQuestions(stream).find(({ id }) => id === button.dataset.ask);
+  const option = Number(button.dataset.option);
+  const choice = ask?.options[option];
+  const approvalToken = ask && view.replyApprovals?.[ask.id]?.tokens?.[option];
+  if (!ask || !choice?.reply || !approvalToken) return;
+  toSend = { askId: ask.id, revision: stream.revision, option, approvalToken };
+  element("reply-chat-label").textContent = chat.label;
+  element("reply-chat-url").textContent = chat.url;
+  destination.href = chat.url;
+  element("reply-question").textContent = ask.title;
+  element("reply-choice").textContent = choice.label;
+  const authorization = element("reply-authorization");
+  authorization.hidden = choice.authorization === undefined;
+  element("reply-authorization-text").textContent = choice.authorization ?? "";
+  element("reply-text").textContent = choice.reply;
+  resultText.textContent = "";
+  confirmButton.hidden = false;
+  confirmButton.disabled = false;
+  cancelButton.textContent = "Cancel";
+  dialog.showModal();
+  cancelButton.focus();
+}
+
+async function sendReply() {
+  if (!toSend || sending || view?.state !== "current" || !confirmButton || !cancelButton) return;
+  sending = true;
+  confirmButton.disabled = true;
+  cancelButton.disabled = true;
+  resultText.textContent = "Checking the latest ledger and sending…";
+  try {
+    const response = await fetch("/api/replies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(toSend),
+      signal: AbortSignal.timeout(30_000),
+    });
+    resultText.textContent = response.status === 202
+      ? "Reply queued in the orchestrator chat."
+      : await response.text();
+  } catch {
+    resultText.textContent = "Delivery could not be confirmed. Check the chat before replying again.";
+  } finally {
+    sending = false;
+    toSend = undefined;
+    confirmButton.hidden = true;
+    cancelButton.disabled = false;
+    cancelButton.textContent = "Close";
+    cancelButton.focus();
+  }
+}
+
+cancelButton?.addEventListener("click", () => { if (!sending) dialog?.close(); });
+confirmButton?.addEventListener("click", () => { void sendReply(); });
+dialog?.addEventListener("cancel", (event) => { if (sending) event.preventDefault(); });
+
+for (const list of [sessionsList, element("workstream-question-list")]) {
+  list.addEventListener("click", (event) => { prepareReply(event); void copyReply(event); });
+}
+for (const button of filters) {
+  button.addEventListener("click", () => {
+    const filter = button.dataset.filter;
+    if (!hubConfig && (filter === "all" || isSessionState(filter))) setFilter(filter);
+  });
+}
+type BrowserState = PrivateView["state"] | "unavailable";
+type BrowserConfig = { scope: string; repository?: string; ledger?: string; preview?: boolean };
+const forgeMention = new RegExp([
+  String.raw`(?<![\w./-])(?<qualifiedRepository>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?<qualifiedNumber>[1-9]\d*)\b`,
+  String.raw`(?<![\w/#-])(?:(?<kind>PR|pull request|issue)(?:\s+#?\s*|\s*#\s*)|#)(?<number>[1-9]\d*)\b`,
+  String.raw`\b(?<directive>merge|accept|close)\s+(?:(?<directiveKind>PR|pull request|issue)(?:\s+#?\s*|\s*#\s*)|#?)(?<directiveNumber>[1-9]\d*)(?<directiveSeparator>\s+at\s+)(?<directiveQuote>\x60?)(?<directiveRevision>[0-9a-f]{7,40})\b\k<directiveQuote>`,
+  String.raw`(?<!\x60)\x60(?<codeRevision>[0-9a-f]{7,40})\x60(?!\x60)`,
+  String.raw`\b(?:(?<commit>commit|revision|sha)\s+)?(?<sha>[0-9a-f]{7,40})\b`,
+].join("|"), "gi");
+
+function* forgeMentions(value: string) {
+  const matches = [
+    ...[...markdownLinks(value)].map(({ index, end, label, href }) =>
+      ({ index, full: value.slice(index, end), groups: { label, href } as Record<string, string> })),
+    ...[...bareLinks(value)].map(({ index, end, href }) =>
+      ({ index, full: value.slice(index, end), groups: { url: href } as Record<string, string> })),
+    ...[...value.matchAll(forgeMention)].map((match) => ({ index: match.index, full: match[0], groups: match.groups! })),
+  ].sort((left, right) => left.index - right.index);
+  let end = 0;
+  for (const match of matches) {
+    if (match.index < end) continue;
+    end = match.index + match.full.length;
+    yield match;
+  }
+}
+
+function privateDashboard(config: BrowserConfig) {
+  const configuredRepository = config.repository && URL.parse(config.repository);
+  const forgeOrigin = configuredRepository ? configuredRepository.origin : "https://github.com";
+  const repositoryName = configuredRepository ? configuredRepository.pathname.slice(1).toLowerCase() : undefined;
+  const deliveryTime = new Intl.DateTimeFormat(undefined, {
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", timeZoneName: "short",
+  });
+  let retained: PrivateView | undefined;
+  let state: BrowserState = "unavailable";
+  let lastReadAt = "";
+  let sequence = 0;
+  let refreshTimer: number | undefined;
+  let staleTimer: number | undefined;
+  let freshness: { remainingMs: number; elapsedStart: number; wallStart: number } | undefined;
+  let linksConfirmed = false;
+  let filter: "all" | "archived" | "queued" | SessionState = "all";
+  let references = new Map<number, ForgeReference>();
+  let referenceRepository: string | undefined;
+  const queuedFilter = filters.find((button) => button.dataset.filter === "queued");
+  const archiveFilter = filters.find((button) => button.dataset.filter === "archived");
+  if (archiveFilter) archiveFilter.hidden = false;
+  const questions = element("workstream-questions");
+  const sessions = element("sessions-title").closest("section")!;
+  const titleBar = sessions.querySelector(".panel-title")!;
+  const overview = element("cockpit-overview");
+  const summary = element("progress-title").closest("section")!;
+  const decisions = element("unlinked-decisions");
+  const nav = element("cockpit-nav");
+  const views = ["overview", "board", "list", "canvas", "decisions", "runs", "devices", "settings"] as const;
+  type View = (typeof views)[number];
+  const viewLabels: Record<View, string> = {
+    overview: "Overview", board: "Board", list: "List", canvas: "Canvas",
+    decisions: "Decisions", runs: "Runs", devices: "Devices", settings: "Settings",
+  };
+  const dedicatedViews = Object.fromEntries(
+    (["board", "canvas", "runs", "devices", "settings"] as const).map((view) => [view, element("cockpit-" + view)]),
+  );
+  const sidebar = element("cockpit-sidebar");
+  const breadcrumb = element("cockpit-breadcrumb");
+  const sourceLink = element("cockpit-source-link") as HTMLAnchorElement;
+  const sourceUrl = config.ledger && repositoryLink(config.repository, config.ledger);
+  const detail = element("cockpit-detail") as HTMLDialogElement;
+  element("cockpit-detail-close").addEventListener("click", () => detail.close());
+  let currentView: View = "overview";
+  let query = "";
+  let zoom = 100;
+  const search = document.createElement("input");
+  search.type = "search";
+  search.placeholder = "Find work…";
+  search.setAttribute("aria-label", "Find work");
+  search.className = "cockpit-search";
+  titleBar.append(search);
+  document.body.classList.add("cockpit");
+  sidebar.hidden = false;
+  breadcrumb.hidden = false;
+  if (config.preview) element("cockpit-source-mode").textContent = "Live preview · read only";
+  if (sourceUrl) {
+    sourceLink.href = sourceUrl.href;
+    sourceLink.hidden = false;
+  }
+  titleBar.after(questions);
+  questions.classList.remove("panel", "progress-summary");
+  questions.classList.add("hub-questions");
+  element("unlinked-title").textContent = "Decision history";
+  element("sessions-title").textContent = "Workstream queue";
+  filters[0]?.parentElement?.setAttribute("aria-label", "Filter workstream queue");
+
+  function applyView(focus = false) {
+    const [fragment, questionId] = window.location.hash.slice(1).split("/");
+    currentView = views.find((view) => fragment === view) ?? "overview";
+    for (const link of nav.querySelectorAll<HTMLAnchorElement>("[data-view]")) {
+      if (link.dataset.view === currentView) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    breadcrumb.textContent = "Workstream / " + viewLabels[currentView];
+    document.body.dataset.cockpitView = currentView;
+    overview.hidden = summary.hidden = currentView !== "overview";
+    sessions.hidden = !["overview", "list", "decisions"].includes(currentView);
+    decisions.hidden = currentView !== "decisions" && (currentView !== "overview" || filter !== "all");
+    const onlyDecisions = currentView === "decisions";
+    titleBar.toggleAttribute("hidden", onlyDecisions);
+    questions.hidden = !onlyDecisions && !(currentView === "list" && filter === "attention") &&
+      !(currentView === "overview" && (filter === "all" || filter === "attention"));
+    sessionsList.hidden = onlyDecisions || filter === "attention";
+    if (onlyDecisions) element("sessions-empty").hidden = true;
+    for (const [view, node] of Object.entries(dedicatedViews)) node.hidden = currentView !== view;
+    if (focus) {
+      breadcrumb.tabIndex = -1;
+      breadcrumb.focus({ preventScroll: true });
+      window.scrollTo({ top: 0 });
+      if (currentView === "decisions" && questionId) {
+        const card = [...questions.querySelectorAll<HTMLElement>("[data-hub-question]")]
+          .find((card) => card.dataset.hubQuestion === questionId);
+        const heading = card?.querySelector("h3");
+        if (heading) {
+          heading.tabIndex = -1;
+          heading.focus();
+        }
+      }
+    }
+  }
+
+  function link(label: string, href: string, reference?: Pick<ForgeReference, "kind" | "number">) {
+    const known = reference && references.get(reference.number);
+    const status = reference && (known?.kind === reference.kind ? known : { ...reference, state: "unknown" as const });
+    return `<a class="forge-link" href="${text(href)}" target="_blank" rel="noreferrer">${status ? referenceIcon(status) : ""}${text(label)}</a>`;
+  }
+
+  function forgeText(value: string, context?: "revision" | "target") {
+    const repository = referenceRepository;
+    let markup = "";
+    let start = 0;
+    for (const { index, full, groups } of forgeMentions(value)) {
+      const { label, href, url, kind, number, directive, directiveKind, directiveNumber,
+        directiveSeparator, directiveQuote, directiveRevision, codeRevision, commit, sha,
+        qualifiedRepository, qualifiedNumber } = groups;
+      const id = Number(number ?? directiveNumber ?? qualifiedNumber);
+      markup += text(value.slice(start, index));
+      start = index + full.length;
+      if (href || url) {
+        const address = href || url;
+        const target = repositoryLink(config.repository, address);
+        const labelText = label?.replace(/^\x60([0-9a-f]{7,40})\x60$/i, "$1");
+        if (target) {
+          markup += link(labelText ?? address, target.href, referenceAt(config.repository, target.href));
+        } else {
+          const foreign = context === "target" && href && URL.parse(address);
+          const sameForge = foreign && foreign.origin === forgeOrigin;
+          const foreignRepository = sameForge && !foreign.username && !foreign.password &&
+            /^\/([^/]+\/[^/]+)\/(?:pull|issues|commit)\/[^/]+\/?$/.exec(foreign.pathname)?.[1];
+          markup += text(label && foreignRepository && !label.toLowerCase().includes(foreignRepository.toLowerCase())
+            ? `${label} (${foreignRepository})` : label ?? full);
+        }
+      } else if (repository && Number.isSafeInteger(id) &&
+          (!qualifiedRepository || qualifiedRepository.toLowerCase() === repositoryName)) {
+        const known = references.get(id);
+        const qualifiedKind = kind ?? directiveKind;
+        const targetKind = known?.kind ?? (qualifiedKind ? (qualifiedKind.toLowerCase() === "issue" ? "issue" : "pull-request") :
+          directive?.toLowerCase() === "merge" ? "pull-request" : undefined);
+        const targetText = directiveRevision
+          ? full.slice(0, -(directiveSeparator.length + directiveRevision.length + directiveQuote.length * 2)) : full;
+        markup += targetKind ? link(targetText, referenceUrl(repository, targetKind, id), { kind: targetKind, number: id }) : text(targetText);
+        if (directiveRevision) {
+          markup += text(directiveSeparator) + link(directiveRevision, repository + "/commit/" + directiveRevision);
+        }
+      } else if (repository && codeRevision) {
+        markup += link(codeRevision, repository + "/commit/" + codeRevision);
+      } else if (repository && sha && (context === "revision" || commit || (/[0-9]/.test(sha) && /[a-f]/i.test(sha)))) {
+        markup += link(full, repository + "/commit/" + sha);
+      } else {
+        markup += text(full);
+      }
+    }
+    return markup + text(value.slice(start));
+  }
+
+  function sessionName(session: Session) {
+    const name = forgeText(session.name);
+    if (!session.reference || !referenceRepository) return name;
+    const { kind, number } = session.reference;
+    const href = referenceUrl(referenceRepository, kind, number);
+    return new RegExp(`#${number}\\b`).test(session.name) || name.includes(`href="${href}"`) || name.includes(`href="${href}#`)
+      ? name : link("#" + number, href, { kind, number }) + " " + name;
+  }
+
+  function isArchived(session: Session) {
+    return session.archived ?? archivedActivity(session.activity);
+  }
+
+  function evidence(url?: string) {
+    const target = url && repositoryLink(config.repository, url);
+    return target ? link("Source", target.href, referenceAt(config.repository, target.href)) : "";
+  }
+
+  function history(items: HubReport["decisions"], primary = false) {
+    if (!items.length) return '<p class="outcome-empty">None recorded.</p>';
+    const html = items.map(({ title, recordedAt, recordedPrecision, detail, source }) => {
+      const byDay = recordedPrecision === "day";
+      const datetime = byDay ? recordedAt.slice(0, 10) : recordedAt;
+      const label = (byDay ? ledgerDate : deliveryTime).format(new Date(recordedAt));
+      return `<li>
+        <strong>${forgeText(title)}</strong>${detail ? `<p>${forgeText(detail)}</p>` : ""}
+        <div class="outcome-meta"><time datetime="${text(datetime)}">${text(label)}</time>${evidence(source)}</div>
+      </li>`;
+    });
+    const list = (items: string[]) => `<ul class="outcome-list">${items.join("")}</ul>`;
+    return primary && html.length > 1
+      ? list(html.slice(0, 1)) + '<details class="more-outcomes"><summary>Earlier deliveries</summary>' + list(html.slice(1)) + "</details>"
+      : list(html);
+  }
+
+  function metrics(report: HubReport) {
+    const sessions = report.sessions.filter((session) => !isArchived(session));
+    const rows = [
+      { css: "", symbol: "list-todo", label: "Sessions", count: sessions.length, href: "#list" },
+      { css: "active", symbol: "circle-play", label: "In progress", count: sessions.filter(({ state }) => state === "active").length, href: "#board" },
+      { css: "blocked", symbol: "circle-minus", label: "Blocked", count: sessions.filter(({ state }) => state === "blocked").length, href: "#board" },
+      { css: "attention", symbol: "message-circle-question-mark", label: "Needs you", count: report.questions.length, href: "#decisions" },
+    ];
+    element("overview").innerHTML = rows.map(({ css, symbol, label, count, href }) =>
+      `<div class="metric ${css}"><dt><a href="${href}"><span class="metric-icon">${icon(symbol, true)}</span>${label}</a></dt><dd>${count}</dd></div>`,
+    ).join("");
+  }
+
+  function focusQueueHeading() {
+    const heading = element("sessions-title");
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+
+  function renderQuestions(report: HubReport) {
+    questions.hidden = filter !== "all" && filter !== "attention";
+    const list = element("workstream-question-list");
+    const names = new Map(report.sessions.map(({ id, name }) => [id, name]));
+    list.innerHTML = report.questions.length ? report.questions.map((question) => {
+      const perChoice = question.options.some(({ replyChannel }) => replyChannel !== undefined && replyChannel !== question.channel);
+      const foreignTarget = [...forgeMentions(question.target ?? "")].some(({ groups }) => {
+        const address = groups?.href ?? groups?.url;
+        const qualified = groups?.qualifiedRepository;
+        return (address !== undefined && !repositoryLink(config.repository, address)) ||
+          (qualified !== undefined && qualified.toLowerCase() !== repositoryName);
+      });
+      return `<article class="ask hub-question" data-hub-question="${text(question.id)}">
+      <div class="ask-heading">
+        <div>
+          <p class="question-session">${forgeText((question.sessionId && names.get(question.sessionId)) || "No session assigned")}</p>
+          <h3>${forgeText(question.title)}</h3>
+          <p>${forgeText(question.reason)} ${evidence(question.source)}</p>
+        </div>
+        <div class="hub-chat-action">
+          <a class="ask-chat-link" data-native-chat hidden>Open chat</a>
+          <p class="native-guidance" id="native-guidance-${text(question.id)}" data-native-guidance hidden>Check the active conversation in the Claude terminal before replying.</p>
+        </div>
+      </div>
+      <dl class="question-facts">
+        <div><dt>Target</dt><dd>${forgeText(question.target ?? "Not recorded", "target")}</dd></div>
+        <div><dt>Revision</dt><dd>${foreignTarget
+          ? text(question.targetRevision ?? "Not recorded") : forgeText(question.targetRevision ?? "Not recorded", "revision")}</dd></div>
+        <div><dt>Answer channel</dt><dd>${text(perChoice ? "Per choice" : question.channel ?? "Not recorded")}</dd></div>
+      </dl>
+      ${question.recommendation
+        ? `<p><strong>Recommendation</strong> ${forgeText(question.recommendation)}</p>` : ""}
+      ${question.options.length ? `<ul class="ask-options">${question.options.map((option) => `
+        <li class="choice-row${option.recommended ? " recommended-option" : ""}">
+          <div class="choice-summary"><div class="choice-heading"><strong>${forgeText(option.label)}</strong>
+            ${option.recommended ? '<span class="recommendation-label">Recommended</span>' : ""}</div>
+            ${option.detail ? `<p>${forgeText(option.detail)}</p>` : ""}
+            ${option.authorization ? `<p class="option-authority">Allows ${forgeText(option.authorization)}</p>` : ""}</div>
+          ${option.reply ? `<div class="choice-action reply">
+            ${perChoice ? `<span class="choice-channel">${option.replyChannel || question.channel
+              ? "Reply in " + text(option.replyChannel ?? question.channel ?? "") : "Answer channel not recorded"}</span>` : ""}
+            <code>${text(option.reply)}</code></div>` : ""}
+        </li>`).join("")}</ul>` : ""}
+      <p class="native-guidance" data-native-fallback>Find the original question in native chat.</p>
+    </article>`;
+    }).join("") : '<p class="empty">No unanswered questions.</p>';
+    updateLinks();
+  }
+
+  function updateLinks() {
+    const active = state === "fresh" && linksConfirmed;
+    const pairings = new Map(retained?.pairings.map((pairing) => [pairing.questionId, pairing]));
+    for (const card of questions.querySelectorAll<HTMLElement>("[data-hub-question]")) {
+      const link = card.querySelector<HTMLAnchorElement>("[data-native-chat]")!;
+      const guidance = card.querySelector<HTMLElement>("[data-native-guidance]")!;
+      const fallback = card.querySelector<HTMLElement>("[data-native-fallback]")!;
+      const questionId = card.dataset.hubQuestion!;
+      const pairing = pairings.get(questionId);
+      const isClaude = pairing?.provider === "claude";
+      if (document.activeElement === link && (!pairing || state !== "fresh")) focusQueueHeading();
+      link.hidden = !pairing;
+      link.textContent = isClaude ? "Open Claude connection" : "Open chat";
+      if (active && retained?.grantId && pairing) {
+        const { storeId, grantId, revision } = retained;
+        const { pairingId } = pairing;
+        const selectors = new URLSearchParams({ storeId, grantId, revision: String(revision), questionId, pairingId });
+        link.href = config.scope + "/open?" + selectors;
+        link.removeAttribute("aria-disabled");
+        link.removeAttribute("tabindex");
+        fallback.hidden = true;
+        guidance.hidden = !isClaude;
+        if (isClaude) link.setAttribute("aria-describedby", guidance.id);
+        else link.removeAttribute("aria-describedby");
+      } else {
+        link.removeAttribute("aria-describedby");
+        link.removeAttribute("href");
+        link.setAttribute("aria-disabled", "true");
+        link.tabIndex = -1;
+        fallback.hidden = false;
+        guidance.hidden = true;
+      }
+    }
+  }
+
+  function renderQueue(report: HubReport, keepRowState = true) {
+    const expanded = new Set(keepRowState
+      ? [...sessionsList.querySelectorAll<HTMLDetailsElement>("details[open]")].map((row) => row.dataset.session) : []);
+    const focused = keepRowState ? document.activeElement?.closest<HTMLDetailsElement>("details[data-session]")?.dataset.session : undefined;
+    const matches = (...fields: (string | undefined)[]) => fields.some((field) => field?.toLowerCase().includes(query));
+    const queued = filter === "all" || filter === "queued" ? report.queue?.filter(({ number, title, next, sessionId }) =>
+      sessionId === null && matches("#" + number, title, next)) ?? [] : [];
+    const visible = filter === "attention" || filter === "queued" ? [] : report.sessions.filter((session) =>
+      (filter === "archived" ? isArchived(session) : !isArchived(session) && (filter === "all" || filter === session.state)) &&
+      matches(session.name, session.activity, session.next, session.harness, session.host, session.reference && "#" + session.reference.number));
+    sessionsList.hidden = filter === "attention";
+    const empty = element("sessions-empty");
+    empty.hidden = filter === "attention" || Boolean(visible.length || queued.length);
+    empty.textContent = query ? "No work matches this search." : filter === "queued" ? "No tickets without a worker." :
+      filter === "archived" ? "No archived sessions." :
+      report.sessions.length ? "No sessions match this filter." : "No sessions have been reported.";
+    const ticketRows = queued.map(({ number, title, next }) => {
+      const label = new RegExp(`#${number}\\b`).test(title) ? title : `#${number} ${title}`;
+      const name = referenceRepository ? link(label, referenceUrl(referenceRepository, "issue", number), { kind: "issue", number }) : text(label);
+      return `<li class="queued-ticket"><span><strong>${name}</strong>
+        <span class="session-activity">No worker assigned${next ? " · " + forgeText(next) : ""}</span></span>
+        <span class="status unknown">Queued</span></li>`;
+    });
+    sessionsList.innerHTML = visible.map((session) => `<li><details class="session" data-session="${text(session.id)}" ${expanded.has(session.id) ? "open" : ""}>
+      <summary><span><span class="session-name"><strong>${sessionName(session)}</strong></span>
+      <span class="session-activity">${forgeText(session.activity)}</span></span>
+      <span class="status ${isArchived(session) ? "done" : session.state}">${isArchived(session) ? "Archived" :
+        session.state === "attention" ? "Waiting" : sessionStates[session.state]}</span></summary>
+      <div class="session-detail">${sessionDetails(session)}</div>
+    </details></li>`).join("") + ticketRows.join("");
+    if (focused) [...sessionsList.querySelectorAll<HTMLDetailsElement>("details")].find((row) => row.dataset.session === focused)
+      ?.querySelector("summary")?.focus({ preventScroll: true });
+  }
+
+  function sessionDetails(session: Session) {
+    return `<dl class="facts">
+      <div class="fact"><dt>Waiting on</dt><dd>${session.blockers.map((item) => `<span>${forgeText(blockerLabel(item))}</span>`).join("") || "None reported"}</dd></div>
+      <div class="fact"><dt>Next step</dt><dd>${forgeText(session.next)}</dd></div>
+      <div class="fact"><dt>From you</dt><dd>${forgeText(session.owner)}</dd></div></dl>${renderSessionMeta(session)}`;
+  }
+
+  const lanes = [
+    { key: "queued", label: "Queued", tone: "unknown" },
+    { key: "active", label: "In progress", tone: "active" },
+    { key: "waiting", label: "Waiting", tone: "blocked" },
+    { key: "decisions", label: "Needs you", tone: "attention" },
+    { key: "done", label: "Finished", tone: "done" },
+    { key: "unknown", label: "Unknown", tone: "unknown" },
+  ] as const;
+  type Lane = (typeof lanes)[number]["key"];
+  const unreported = (value: string) => /^(?:unknown|(?:host |harness )?not recorded)$/i.test(value);
+  type WorkItem = {
+    kind: "session" | "ticket" | "question";
+    id: string;
+    title: string;
+    note: string;
+    meta: string;
+    lane: Lane;
+    reference?: Pick<ForgeReference, "kind" | "number">;
+  };
+  let items: WorkItem[] = [];
+
+  function workItems(report: HubReport): WorkItem[] {
+    return [
+      ...report.sessions.filter((session) => !isArchived(session)).map((session): WorkItem => ({
+        kind: "session", id: session.id, title: session.name, note: session.activity,
+        meta: [session.harness, session.host].filter((value) => !unreported(value)).join(" · ") || "Reported session",
+        lane: session.state === "attention" || session.state === "blocked" || session.state === "failed" ? "waiting" : session.state,
+        reference: session.reference,
+      })),
+      ...(report.queue ?? []).filter(({ sessionId }) => sessionId === null).map((ticket): WorkItem => ({
+        kind: "ticket", id: String(ticket.number), title: ticket.title, note: ticket.next ?? "No next step recorded",
+        meta: "No worker assigned", lane: "queued", reference: { kind: "issue", number: ticket.number },
+      })),
+      ...report.questions.map((question): WorkItem => ({
+        kind: "question", id: question.id, title: question.title, note: question.reason,
+        meta: question.channel ?? "Owner decision", lane: "decisions",
+      })),
+    ];
+  }
+
+  function viewHeader(id: string, title: string, copy: string) {
+    return `<header class="cockpit-view-header"><div><h2 id="${id}-title">${title}</h2><p>${copy}</p></div></header>`;
+  }
+
+  function cardLabel(value: string) {
+    let result = "";
+    let start = 0;
+    for (const { index, end, label } of markdownLinks(value)) {
+      result += value.slice(start, index) + label;
+      start = end;
+    }
+    return result + value.slice(start);
+  }
+
+  function itemButton(item: WorkItem) {
+    return `<button type="button" class="work-item-open" data-work-kind="${item.kind}" data-work-id="${text(item.id)}">
+      <strong>${text(cardLabel(item.title))}</strong><span>${text(cardLabel(item.note))}</span></button>`;
+  }
+
+  function itemReference(item: WorkItem) {
+    const ref = item.reference;
+    if (ref && referenceRepository) return link("#" + ref.number, referenceUrl(referenceRepository, ref.kind, ref.number), ref);
+    for (const { href } of markdownLinks(item.title)) {
+      const target = repositoryLink(config.repository, href);
+      if (target) return link("Source", target.href, referenceAt(config.repository, target.href));
+    }
+    return "";
+  }
+
+  function renderOverview(report: HubReport) {
+    const active = items.filter(({ lane }) => lane === "active");
+    const list = (rows: WorkItem[], empty: string) => rows.length ? `<ul class="overview-items">${rows.map((item) =>
+      `<li>${itemButton(item)}${itemReference(item)}</li>`).join("")}</ul>` : `<p class="cockpit-empty">${empty}</p>`;
+    overview.innerHTML = `<div class="overview-columns">
+      <section class="panel overview-card inbox"><div class="overview-heading"><h2>${icon("message-circle-question-mark", true)} Decision inbox</h2><a href="#decisions">Decision history ${icon("arrow", true)}</a></div>
+      ${list(items.filter(({ lane }) => lane === "decisions").slice(0, 3), "You’re caught up. No unanswered questions in this report.")}</section>
+      <section class="panel overview-card"><div class="overview-heading"><h2>${icon("circle-play", true)} In motion</h2><a href="#board">Open board ${icon("arrow", true)}</a></div>
+      ${list(active.slice(0, 3), "No sessions marked in progress.")}</section></div>`;
+    const count = element("decision-count");
+    count.textContent = String(report.questions.length);
+    count.hidden = report.questions.length === 0;
+  }
+
+  function renderBoard() {
+    const columns = lanes.filter(({ key }) => key !== "unknown" || items.some(({ lane }) => lane === key));
+    element("cockpit-board").innerHTML = viewHeader("board", "Work board", "Track reported work from the queue through delivery.") +
+      `<div class="board-lanes" tabindex="0" role="region" aria-label="Board lanes">${columns.map(({ key, label, tone }) => {
+        const cards = items.filter(({ lane }) => lane === key);
+        return `<section class="board-lane tone-${tone}" aria-labelledby="lane-${key}"><h3 id="lane-${key}"><span></span>${label}<small>${cards.length}</small></h3>
+          ${cards.length ? `<ul>${cards.map((item) => `<li>${itemButton(item)}<footer>${itemReference(item)}<span>${text(item.meta)}</span></footer></li>`).join("")}</ul>` :
+          '<p class="board-empty">No items</p>'}</section>`;
+      }).join("")}</div>`;
+  }
+
+  function renderCanvas(report: HubReport) {
+    const pane = element("cockpit-canvas");
+    const columns = lanes.filter(({ key }) => items.some(({ lane }) => lane === key));
+    const activeIds = new Set(items.filter(({ kind }) => kind === "session").map(({ id }) => id));
+    const hasExternal = report.sessions.some(({ id, blockers }) =>
+      activeIds.has(id) && blockers.some(({ id }) => !activeIds.has(id)));
+    const waitingColumn = columns.findIndex(({ key }) => key === "waiting");
+    const blockerColumn = waitingColumn < 0 ? columns.length : waitingColumn + 1;
+    type Position = { x: number; y: number };
+    const positions = new Map<string, Position>();
+    const point = (kind: WorkItem["kind"], id: string) => kind + ":" + id;
+    const points = columns.flatMap(({ key, label, tone }, column) => {
+      const x = 26 + (column + Number(hasExternal && column >= blockerColumn)) * 296;
+      return [
+        `<text class="canvas-label" x="${x}" y="30">${label}</text>`,
+        ...items.filter(({ lane }) => lane === key).map((item, row) => {
+          const y = 52 + row * 111;
+          positions.set(point(item.kind, item.id), { x, y });
+          return `<foreignObject x="${x}" y="${y}" width="246" height="90">
+            <div class="canvas-card tone-${tone}">${itemButton(item)}</div></foreignObject>`;
+        }),
+      ];
+    });
+    const relationships: string[] = [];
+    const lines: string[] = [];
+    const external: { text: string; y: number }[] = [];
+    const externalX = 26 + blockerColumn * 296;
+    function connect(a: Position, b: Position, label: string) {
+      const right = b.x > a.x;
+      const start = a.x + (right || a.x === b.x ? 246 : 0);
+      const end = b.x + (right ? 0 : 246);
+      const bend = a.x === b.x ? start + 24 : (start + end) / 2;
+      lines.push(`<path d="M${start} ${a.y + 44} C${bend} ${a.y + 44},${bend} ${b.y + 44},${end} ${b.y + 44}" marker-end="url(#canvas-arrow)"/>`);
+      relationships.push(`<li>${label}</li>`);
+    }
+    const sessionItems = new Map(items.filter(({ kind }) => kind === "session").map((item) => [item.id, item]));
+    for (const session of report.sessions) {
+      const item = sessionItems.get(session.id);
+      if (!item) continue;
+      const start = positions.get(point("session", session.id))!;
+      for (const blocker of session.blockers) {
+        const dependency = sessionItems.get(blocker.id);
+        if (dependency === item) continue;
+        const label = blocker.label;
+        const target = dependency ? positions.get(point("session", dependency.id))! : { x: externalX, y: 52 + external.length * 111 };
+        if (!dependency) external.push({ text: label, y: target.y });
+        connect(start, target, `${text(cardLabel(item.title))} ${dependency ? "is waiting on " : "reports "}${forgeText(dependency?.title ?? label)}`);
+      }
+    }
+    for (const question of report.questions) {
+      const start = positions.get(point("question", question.id));
+      const session = question.sessionId && sessionItems.get(question.sessionId);
+      if (start && session) connect(start, positions.get(point("session", session.id))!,
+        `${text(cardLabel(question.title))} is attached to ${text(cardLabel(session.title))}`);
+    }
+    if (external.length) {
+      points.push(`<text class="canvas-label" x="${externalX}" y="30">Reported blockers</text>`);
+      points.push(...external.map(({ y, text: label }) => `<foreignObject x="${externalX}" y="${y}" width="246" height="90">
+        <div class="canvas-card canvas-blocker tone-blocked">${forgeText(label)}</div></foreignObject>`));
+    }
+    const width = Math.max(328, (columns.length + Number(external.length > 0)) * 296 + 16);
+    const height = 116 + Math.max(1, ...[...positions.values()].map(({ y }) => y), ...external.map(({ y }) => y));
+    pane.innerHTML = viewHeader("canvas", "Work map", "Explore reported work and its recorded connections.") +
+      `<div class="panel canvas-panel"><div class="canvas-toolbar"><span>${items.length} items · ${lines.length} recorded links</span>
+        <div role="group" aria-label="Canvas zoom"><button class="cockpit-button" type="button" data-zoom="out" aria-label="Zoom out">−</button>
+        <output id="canvas-zoom" aria-live="polite">${zoom}%</output>
+        <button class="cockpit-button" type="button" data-zoom="in" aria-label="Zoom in">+</button>
+        <button class="cockpit-button canvas-fit" type="button" data-zoom="fit">Fit</button></div></div>
+        <div class="canvas-window" tabindex="0" role="region" aria-label="Scrollable work map">
+          ${items.length ? `<svg class="canvas-map" aria-label="Work items grouped by status" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+          <defs><marker id="canvas-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z"/></marker></defs>
+          <g class="canvas-connections" aria-hidden="true">${lines.join("")}</g>${points.join("")}</svg>` :
+          '<p class="cockpit-empty">No work to map in this report.</p>'}
+        </div></div>
+      ${relationships.length ? `<details class="canvas-evidence"><summary>Recorded connections</summary><ul>${relationships.join("")}</ul></details>` : ""}`;
+    const viewport = pane.querySelector<HTMLElement>(".canvas-window")!;
+    const map = pane.querySelector(".canvas-map");
+    if (!map) return;
+    const controls = pane.querySelectorAll<HTMLButtonElement>("[data-zoom]");
+    function scale() {
+      map!.setAttribute("width", String(Math.round(width * zoom / 100)));
+      map!.setAttribute("height", String(Math.round(height * zoom / 100)));
+      element("canvas-zoom").textContent = zoom + "%";
+    }
+    for (const control of controls) control.addEventListener("click", () => {
+      if (control.dataset.zoom === "fit") {
+        zoom = Math.min(100, Math.max(25, Math.floor(viewport.clientWidth / width * 100)));
+        viewport.scrollTo(0, 0);
+      } else {
+        zoom = Math.min(175, Math.max(25, zoom + (control.dataset.zoom === "in" ? 15 : -15)));
+      }
+      scale();
+    });
+    let drag: { x: number; y: number; left: number; top: number } | undefined;
+    viewport.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "mouse" || event.button !== 0 || (event.target as Element).closest("button, a")) return;
+      drag = { x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
+      viewport.setPointerCapture(event.pointerId);
+    });
+    viewport.addEventListener("pointermove", (event) => {
+      if (drag) viewport.scrollTo(drag.left + drag.x - event.clientX, drag.top + drag.y - event.clientY);
+    });
+    viewport.addEventListener("lostpointercapture", () => { drag = undefined; });
+    scale();
+  }
+
+  function renderOtherViews(report: HubReport) {
+    element("cockpit-runs").innerHTML = viewHeader("runs", "Run history", "Delivered outcomes and archived sessions reported by the workstream.") +
+      `<section class="panel cockpit-content"><h3>Deliveries <span>${report.deliveries.length}</span></h3>${history(report.deliveries)}</section>
+      <a class="cockpit-button archive-link" href="#list" data-show-archive>Browse archived sessions</a>`;
+    const devices = new Map<string, Session[]>();
+    for (const session of report.sessions.filter((session) => !isArchived(session))) {
+      if (unreported(session.host)) continue;
+      const records = devices.get(session.host) ?? [];
+      records.push(session);
+      devices.set(session.host, records);
+    }
+    element("cockpit-devices").innerHTML = viewHeader("devices", "Devices", "Hosts named by the ledger. Connection health is not reported.") +
+      `<section class="panel cockpit-content">${devices.size ? `<ul class="device-list">${[...devices].map(([host, records]) =>
+        `<li><strong>${icon("device", true)} ${text(host)}</strong><span>${records.length} reported sessions</span>
+        <span>${text([...new Set(records.map(({ harness }) => harness).filter((value) => !unreported(value)))].join(" · "))}</span></li>`).join("")}</ul>` :
+        '<p class="cockpit-empty">No hosts are reported for current sessions.</p>'}</section>`;
+    element("cockpit-settings").innerHTML = viewHeader("settings", "Settings", "Inspect the active data source and client access.") +
+      `<section class="panel cockpit-content"><dl class="facts">
+      <div class="fact"><dt>Source</dt><dd>${sourceUrl ? link("GitHub workstream ledger", sourceUrl.href) : "Private Mac hub"}</dd></div>
+      <div class="fact"><dt>Native actions</dt><dd>${config.preview ? "Unavailable in this read-only preview" : "Verified dashboard pairings"}</dd></div>
+      <div class="fact"><dt>Report schema</dt><dd>Version ${report.schemaVersion}</dd></div>
+      </dl></section>`;
+  }
+
+  element("workstream-view").addEventListener("click", (event) => {
+    const trigger = (event.target as Element).closest<HTMLElement>("[data-work-id], [data-show-archive]");
+    if (!trigger || !retained?.report) return;
+    if (trigger.hasAttribute("data-show-archive")) {
+      if (archiveFilter) archiveFilter.click();
+      return;
+    }
+    const item = items.find(({ id, kind }) => id === trigger.dataset.workId && kind === trigger.dataset.workKind);
+    if (!item) return;
+    if (item.kind === "question") {
+      window.location.hash = "decisions/" + item.id;
+      return;
+    }
+    const session = item.kind === "session" && retained.report.sessions.find(({ id }) => id === item.id);
+    element("cockpit-detail-type").textContent = lanes.find(({ key }) => key === item.lane)!.label;
+    element("cockpit-detail-title").innerHTML = session ? sessionName(session) : text(item.title);
+    const pending = session ? retained.report.questions.filter(({ sessionId }) => sessionId === session.id) : [];
+    element("cockpit-detail-body").innerHTML = `<p class="detail-note">${forgeText(item.note)}</p>` +
+      (session ? sessionDetails(session) : `<p>No worker assigned. ${itemReference(item)}</p>`) +
+      (pending.length ? `<ul class="detail-questions">${pending.map((question) =>
+        `<li><a href="#decisions/${text(question.id)}">${text(cardLabel(question.title))}</a></li>`).join("")}</ul>` : "");
+    if (!detail.open) detail.showModal();
+  });
+
+  function renderReport(report: HubReport) {
+    const focused = document.activeElement;
+    referenceRepository = report.referenceRepository === config.repository ? report.referenceRepository : undefined;
+    references = new Map(referenceRepository ? report.references?.map((reference) => [reference.number, reference]) : undefined);
+    if (queuedFilter && report.queue !== undefined) queuedFilter.hidden = false;
+    if (referenceRepository) {
+      for (const { reference } of report.sessions) {
+        if (reference && !references.has(reference.number)) references.set(reference.number, reference);
+      }
+    }
+    const active = report.sessions.filter((session) => !isArchived(session) && session.state === "active");
+    const blocked = report.sessions.find((session) => !isArchived(session) && session.state === "blocked");
+    const lead = blocked ?? active[0];
+    element("workstream-title").textContent = report.source;
+    element("cockpit-workspace").textContent = report.source;
+    const observed = element("snapshot-date");
+    observed.hidden = false;
+    observed.innerHTML = `Reported <time datetime="${text(report.observedAt)}">${text(dateTime.format(new Date(report.observedAt)))}</time>`;
+    element("workstream-description").textContent = config.preview ? "GitHub ledger preview" : "Reported by the orchestrator";
+    element("progress-copy").innerHTML = forgeText(lead?.activity ?? "No active work is reported.");
+    element("progress-active").innerHTML = active.map(sessionName).join(" · ") || "No active sessions.";
+    element("progress-blockers").innerHTML = forgeText(blocked?.blockers.map(blockerLabel).join(" · ") || "No reported blockers.");
+    element("progress-next").innerHTML = forgeText(lead?.next ?? "No next step is recorded.");
+    element("built-outcomes").innerHTML = history(report.deliveries, true);
+    element("unlinked-outcomes").innerHTML = history(report.decisions);
+    element("unlinked-decisions").hidden = filter !== "all";
+    const coverage = element("history-coverage");
+    coverage.hidden = false;
+    coverage.textContent = report.historyCoverage === "complete" ? "Complete recorded history" :
+      report.historyRange ? "Incomplete history · " + report.historyRange.start + " to " + report.historyRange.end :
+      report.historyCoverage === "unknown" ? "Incomplete history · Coverage unknown" : "Incomplete history";
+    metrics(report);
+    renderQuestions(report);
+    renderQueue(report, false);
+    items = workItems(report);
+    renderOverview(report);
+    renderBoard();
+    renderCanvas(report);
+    renderOtherViews(report);
+    applyView();
+    if (focused && !focused.isConnected && document.activeElement === document.body) {
+      if (currentView === "overview" || currentView === "list") focusQueueHeading();
+      else nav.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+    }
+  }
+
+  function renderStatus() {
+    const node = element("read-status");
+    const labels = { empty: "Empty", unavailable: "Unavailable", fresh: config.preview ? "Source reachable" : "Fresh", stale: "Stale" };
+    const messages = {
+      empty: "This workstream has no published report.",
+      unavailable: "The dashboard could not load a report.",
+      fresh: "",
+      stale: config.preview ? "Showing the last successful GitHub read." : "Showing the last report. Native chat links are disabled.",
+    };
+    node.innerHTML = `<strong class="report-state ${state}">${labels[state]}</strong>`
+      + (messages[state] ? `<span>${messages[state]}</span>` : "")
+      + (lastReadAt ? `<span>Last read <time datetime="${text(lastReadAt)}">${text(dateTime.format(new Date(lastReadAt)))}</time></span>` : "");
+    element("workstream-view").hidden = !retained?.report;
+    updateLinks();
+  }
+
+  function expire() {
+    window.clearTimeout(staleTimer);
+    freshness = undefined;
+    linksConfirmed = false;
+    state = "stale";
+    renderStatus();
+  }
+
+  function budgetLeft(sample: NonNullable<typeof freshness>) {
+    const elapsed = Math.max(0, performance.now() - sample.elapsedStart, Date.now() - sample.wallStart);
+    return sample.remainingMs - elapsed;
+  }
+
+  async function check() {
+    window.clearTimeout(refreshTimer);
+    if (freshness && budgetLeft(freshness) <= 0) expire();
+    const current = ++sequence;
+    const elapsedStart = performance.now();
+    const wallStart = Date.now();
+    try {
+      const response = await fetch(config.scope + "/view", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      if (!response.ok) throw new Error("Unavailable");
+      const next = await response.json() as PrivateView;
+      if (current !== sequence) return;
+      lastReadAt = new Date().toISOString();
+      const different = next.revision !== retained?.revision || next.storeId !== retained?.storeId;
+      retained = next;
+      state = next.state;
+      const sample = { remainingMs: next.remainingMs, elapsedStart, wallStart };
+      const remaining = budgetLeft(sample);
+      window.clearTimeout(staleTimer);
+      if (state === "fresh" && remaining <= 0) state = "stale";
+      linksConfirmed = state === "fresh";
+      freshness = linksConfirmed ? sample : undefined;
+      if (linksConfirmed) staleTimer = window.setTimeout(expire, Math.min(remaining, 0x7fffffff));
+      if (next.report && different) renderReport(next.report);
+      renderStatus();
+    } catch {
+      if (current !== sequence) return;
+      window.clearTimeout(staleTimer);
+      freshness = undefined;
+      state = retained?.report ? "stale" : "unavailable";
+      linksConfirmed = false;
+      renderStatus();
+    } finally {
+      if (current === sequence && document.visibilityState === "visible") refreshTimer = window.setTimeout(check, Math.max(0, 15_000 - (performance.now() - elapsedStart)));
+    }
+  }
+
+  function resume() {
+    linksConfirmed = false;
+    updateLinks();
+    if (document.visibilityState === "visible") void check();
+  }
+
+  for (const button of filters) button.addEventListener("click", () => {
+    const selected = button.dataset.filter;
+    if (selected !== "all" && selected !== "archived" && selected !== "queued" && !isSessionState(selected)) return;
+    filter = selected;
+    for (const choice of filters) choice.setAttribute("aria-pressed", String(choice === button));
+    element("unlinked-decisions").hidden = filter !== "all";
+    if (retained?.report) {
+      renderQueue(retained.report);
+      applyView();
+    }
+  });
+  search.addEventListener("input", () => {
+    query = search.value.trim().toLowerCase();
+    if (retained?.report) renderQueue(retained.report);
+  });
+  window.addEventListener("hashchange", () => {
+    if (detail.open) detail.close();
+    applyView(true);
+  });
+  applyView();
+  window.addEventListener("focus", resume);
+  window.addEventListener("pageshow", resume);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") resume();
+    else {
+      ++sequence;
+      window.clearTimeout(refreshTimer);
+      linksConfirmed = false;
+      updateLinks();
+    }
+  });
+  resume();
+}
+
+const hubConfig = (window as Window & { workstreamHub?: BrowserConfig }).workstreamHub;
+if (hubConfig) privateDashboard(hubConfig);
+else void refresh();
