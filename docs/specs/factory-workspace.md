@@ -1,6 +1,6 @@
 ---
-status: in-progress
-status_description: "Implementation and Fedora staging are underway."
+status: draft
+status_description: "The Decisions evidence and Canvas amendments are under review."
 issue: null
 branch: feature/factory-workspace
 goal: "An owner follows a live workstream and answers its open decisions through a private, independently hosted dashboard."
