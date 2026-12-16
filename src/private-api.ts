@@ -106,7 +106,6 @@ function readReport(value: unknown): FactoryReport {
   }
   if (observations !== undefined) {
     const authorized = new Set([...report.deliveries, ...(report.recordedRuns ?? [])].map((entry) => entry.id));
-    const withheld = new Set<string>();
     report.observations = Object.fromEntries(Object.entries(record(observations)).flatMap(([key, value]) => {
       if (!authorized.has(key)) throw new Error("observations.entry");
       const observation = record(value);
@@ -116,16 +115,15 @@ function readReport(value: unknown): FactoryReport {
       const note = text(observation.note, 12_000, "observations.note");
       // This response authorizes one workstream. Do not send a mixed observation or its repeated prose.
       if (workstreams.length !== 1 || workstreams[0] !== report.workstreamId) {
-        withheld.add(key);
         return [];
       }
       return [[key, { id, workstreams, note }]];
     }));
-    const prune = <T extends { id: string; detail?: string }>(entries: T[]) => entries.map((entry) =>
-      withheld.has(entry.id) ? { ...entry, detail: undefined } : entry);
-    report.deliveries = prune(report.deliveries);
-    if (report.recordedRuns) report.recordedRuns = prune(report.recordedRuns);
   }
+  const omitUnscopedProse = <T extends { id: string; detail?: string }>(entries: T[]) => entries.map((entry) =>
+    report.observations?.[entry.id] ? entry : { ...entry, detail: undefined });
+  report.deliveries = omitUnscopedProse(report.deliveries);
+  if (report.recordedRuns) report.recordedRuns = omitUnscopedProse(report.recordedRuns);
   return report;
 }
 
@@ -159,14 +157,25 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
 
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    const [_, workspace, workstream, route] = path.exec(url.pathname) ?? [];
-    const stream = allowed.get(`${workspace}/${workstream}`);
-    if (!stream) return json({ error: "not_found" }, 404);
     const origin = request.headers.get("origin");
     const site = request.headers.get("sec-fetch-site");
     if (url.host !== new URL(config.origin).host || (origin && origin !== config.origin) ||
         (site !== null && site !== "same-origin" && site !== "none")) return json({ error: "origin" }, 403);
     const auth = hash(request.headers.get("authorization") ?? "");
+    const membership = [...allowed.values()].filter((entry) => timingSafeEqual(auth, entry.ownerAuth) ||
+      entry.viewerAuth && timingSafeEqual(auth, entry.viewerAuth));
+    if (url.pathname === "/api/v1/workstreams" && request.method === "GET") {
+      return membership.length ? json({ workstreams: membership.map(({ workspace, workstream }) => ({ workspace, workstream })) }, 200) :
+        json({ error: "authentication_required" }, 401, true);
+    }
+    const [_, workspace, workstream, route] = path.exec(url.pathname) ?? [];
+    const stream = allowed.get(`${workspace}/${workstream}`);
+    if (!route) return json({ error: "not_found" }, 404);
+    if (route === "view" || route === "open") {
+      if (!membership.length) return json({ error: "authentication_required" }, 401, true);
+      if (!stream || !membership.includes(stream)) return json({ error: "not_found" }, 404);
+    }
+    if (!stream) return json({ error: "authentication_required" }, 401);
     const maxAge = stream.maxAgeMs ?? sessionTtl;
     if ((route === "view" || route === "open") && request.method === "GET") {
       const owner = timingSafeEqual(auth, stream.ownerAuth);

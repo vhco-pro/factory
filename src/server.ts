@@ -71,10 +71,25 @@ export function factoryHandler(config: ServerConfig) {
     if (requestUrl.host !== config.origin.host || (origin && origin !== config.origin.origin) ||
         (!navigation && site !== null && site !== "same-origin" && site !== "none")) return response("Forbidden", "text/plain", 403);
     if (config.privateApi && requestUrl.pathname.startsWith("/api/")) return config.privateApi(request);
+    const serviceId = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/;
+    const selectedWorkspace = requestUrl.searchParams.get("workspace");
+    const selectedWorkstream = requestUrl.searchParams.get("workstream");
+    if (config.privateApi && (selectedWorkspace !== null || selectedWorkstream !== null) &&
+        !(selectedWorkspace && selectedWorkstream && serviceId.test(selectedWorkspace) && serviceId.test(selectedWorkstream))) {
+      return response("Invalid workstream", "text/plain", 400);
+    }
+    const selection = config.privateApi && selectedWorkspace && selectedWorkstream;
+    let selectedScope = selection ? `/api/v1/${selectedWorkspace}/${selectedWorkstream}` : config.privateScope;
     if (config.privateApi && config.privateScope && (requestUrl.pathname === "/" || requestUrl.pathname === "/dashboard-config.js")) {
-      const membership = await config.privateApi(new Request(new URL(config.privateScope + "/view", requestUrl), {
-        headers: { authorization: request.headers.get("authorization") ?? "" },
-      }));
+      const authorizedHeaders = { authorization: request.headers.get("authorization") ?? "" };
+      if (!selection) {
+        const scopes = await config.privateApi(new Request(new URL("/api/v1/workstreams", requestUrl), { headers: authorizedHeaders }));
+        if (!scopes.ok) return scopes;
+        const { workstreams } = await scopes.json() as { workstreams: { workspace: string; workstream: string }[] };
+        const first = workstreams[0];
+        if (first) selectedScope = `/api/v1/${first.workspace}/${first.workstream}`;
+      }
+      const membership = await config.privateApi(new Request(new URL(selectedScope + "/view", requestUrl), { headers: authorizedHeaders }));
       if (!membership.ok) return membership;
     }
     if (credential) {
@@ -88,11 +103,12 @@ export function factoryHandler(config: ServerConfig) {
       case "/health": return response("ok\n", "text/plain");
       case "/": {
         const html = await Bun.file(join(config.assetRoot, "src/public/index.html")).text();
-        return response(html.replace(marker, '<script src="/dashboard-config.js"></script>'), "text/html; charset=utf-8");
+        const query = selection ? `?workspace=${selectedWorkspace}&amp;workstream=${selectedWorkstream}` : "";
+        return response(html.replace(marker, `<script src="/dashboard-config.js${query}"></script>`), "text/html; charset=utf-8");
       }
       case "/dashboard.css": return response(Bun.file(join(config.assetRoot, "src/public/dashboard.css")), "text/css; charset=utf-8");
       case "/dashboard.js": return response(Bun.file(join(config.assetRoot, "dist/dashboard.js")), "text/javascript; charset=utf-8");
-      case "/dashboard-config.js": return response(`window.workstreamHub = ${JSON.stringify({ scope: config.privateScope ?? scope, repository,
+      case "/dashboard-config.js": return response(`window.workstreamHub = ${JSON.stringify({ scope: selectedScope ?? scope, repository,
         ledger: config.ledgerUrl, preview: !config.privateApi })};`, "text/javascript; charset=utf-8");
       case scope + "/view": {
         if (!retained) await update();

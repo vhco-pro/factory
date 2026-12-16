@@ -476,6 +476,7 @@ function privateDashboard(config: BrowserConfig) {
     year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", timeZoneName: "short",
   });
   let retained: PrivateView | undefined;
+  let rendered: FactoryReport | undefined;
   let state: BrowserState = "unavailable";
   let lastReadAt = "";
   let sequence = 0;
@@ -670,10 +671,10 @@ function privateDashboard(config: BrowserConfig) {
       { css: "", symbol: "list-todo", label: "Sessions", count: sessions.length, href: "#list" },
       { css: "active", symbol: "circle-play", label: "In progress", count: sessions.filter(({ state }) => state === "active").length, href: "#board" },
       { css: "blocked", symbol: "circle-minus", label: "Blocked", count: sessions.filter(({ state }) => state === "blocked").length, href: "#board" },
-      { css: "attention", symbol: "message-circle-question-mark", label: "Needs you", count: report.questions.length, href: "#decisions" },
+      { css: "attention", symbol: "message-circle-question-mark", label: "Needs you", count: state === "fresh" ? retained?.report?.questions.length ?? 0 : 0, href: "#decisions" },
     ];
     element("overview").innerHTML = rows.map(({ css, symbol, label, count, href }) =>
-      `<div class="metric ${css}"><dt><a href="${href}"><span class="metric-icon">${icon(symbol, true)}</span>${label}</a></dt><dd>${count}</dd></div>`,
+      `<div class="metric ${css}"><dt><a href="${href}"${css === "attention" ? " data-open-inbox" : ""}><span class="metric-icon">${icon(symbol, true)}</span>${label}</a></dt><dd${css === "attention" ? ' id="overview-decision-count"' : ""}>${count}</dd></div>`,
     ).join("");
   }
 
@@ -800,10 +801,14 @@ function privateDashboard(config: BrowserConfig) {
     }
   }
 
-  function renderQueue(report: HubReport, keepRowState = true) {
-    const expanded = new Set(keepRowState
-      ? [...sessionsList.querySelectorAll<HTMLDetailsElement>("details[open]")].map((row) => row.dataset.session) : []);
-    const focused = keepRowState ? document.activeElement?.closest<HTMLDetailsElement>("details[data-session]")?.dataset.session : undefined;
+  function renderQueue(report: HubReport) {
+    const previous = new Map((rendered?.sessions ?? []).map(({ id, name }) => [id, name]));
+    const stable = new Set(report.sessions.filter(({ id, name }) => previous.get(id) === name).map(({ id }) => id));
+    const expanded = new Set([...sessionsList.querySelectorAll<HTMLDetailsElement>("details[open]")]
+      .map((row) => row.dataset.session ?? "").filter((id) => stable.has(id)));
+    const oldFocus = document.activeElement;
+    const focused = oldFocus?.closest<HTMLDetailsElement>("details[data-session]")?.dataset.session;
+    const focusedUrl = oldFocus instanceof HTMLAnchorElement ? oldFocus.getAttribute("href") : null;
     const queued = report.queue?.filter(({ sessionId }) => sessionId === null) ?? [];
     const visible = report.sessions;
     const empty = element("sessions-empty");
@@ -823,8 +828,11 @@ function privateDashboard(config: BrowserConfig) {
         session.state === "attention" ? "Waiting" : sessionStates[session.state]}</span></summary>
       <div class="session-detail">${sessionDetails(session)}</div>
     </details></li>`).join("") + ticketRows.join("");
-    if (focused) [...sessionsList.querySelectorAll<HTMLDetailsElement>("details")].find((row) => row.dataset.session === focused)
-      ?.querySelector("summary")?.focus({ preventScroll: true });
+    if (focused && stable.has(focused)) {
+      const row = [...sessionsList.querySelectorAll<HTMLDetailsElement>("details")].find((item) => item.dataset.session === focused);
+      const oldLink = focusedUrl && [...(row?.querySelectorAll<HTMLAnchorElement>("a") ?? [])].find((item) => item.getAttribute("href") === focusedUrl);
+      (oldLink || row?.querySelector("summary"))?.focus({ preventScroll: true });
+    }
   }
 
   function sessionDetails(session: Session) {
@@ -1086,12 +1094,8 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   element("workstream-view").addEventListener("click", (event) => {
-    const trigger = (event.target as Element).closest<HTMLElement>("[data-work-id], [data-show-archive], [data-open-inbox]");
+    const trigger = (event.target as Element).closest<HTMLElement>("[data-work-id], [data-show-archive]");
     if (!trigger || !retained?.report) return;
-    if (trigger.hasAttribute("data-open-inbox")) {
-      preferences = { ...defaultFilters }; search.value = ""; saveFilters();
-      return;
-    }
     if (trigger.hasAttribute("data-show-archive")) {
       preferences = { ...preferences, archive: "archived", hideFinished: false };
       saveFilters();
@@ -1206,13 +1210,14 @@ function privateDashboard(config: BrowserConfig) {
       report.historyCoverage === "unknown" ? "Incomplete history · Coverage unknown" : "Incomplete history";
     metrics(report);
     renderQuestions(report, original);
-    renderQueue(report, false);
+    renderQueue(report);
     items = workItems(report);
     renderOverview(original);
     renderBoard();
     renderCanvas(report);
     renderOtherViews(report);
     applyView();
+    rendered = original;
     if (focused && !focused.isConnected && document.activeElement === document.body) {
       if (currentView === "overview" || currentView === "list") focusQueueHeading();
       else nav.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
@@ -1233,6 +1238,8 @@ function privateDashboard(config: BrowserConfig) {
       + (lastReadAt ? `<span>Last read <time datetime="${text(lastReadAt)}">${text(dateTime.format(new Date(lastReadAt)))}</time></span>` : "");
     const inboxCount = element("decision-count");
     inboxCount.hidden = state !== "fresh" || !(retained?.report?.questions.length);
+    const metric = document.getElementById("overview-decision-count");
+    if (metric) metric.textContent = String(state === "fresh" ? retained?.report?.questions.length ?? 0 : 0);
     element("workstream-questions").setAttribute("data-report-state", state);
     element("workstream-view").hidden = !retained?.report;
     updateLinks();
@@ -1323,8 +1330,12 @@ function privateDashboard(config: BrowserConfig) {
     saveFilters();
     document.getElementById("facet-" + facet)?.focus();
   });
-  nav.querySelector('[data-view="decisions"]')?.addEventListener("click", () => {
-    preferences = { ...defaultFilters }; search.value = ""; saveFilters();
+  document.addEventListener("click", (event) => {
+    if (event.target instanceof Element && event.target.closest('[data-open-inbox], [data-view="decisions"]')) {
+      event.preventDefault();
+      window.location.hash = "decisions";
+      preferences = { ...defaultFilters }; search.value = ""; saveFilters();
+    }
   });
   window.addEventListener("hashchange", () => {
     if (detail.open) detail.close();
@@ -1343,7 +1354,28 @@ function privateDashboard(config: BrowserConfig) {
       updateLinks();
     }
   });
+  if (!config.preview) void listWorkstreams();
   resume();
+
+  async function listWorkstreams() {
+    try {
+      const response = await fetch("/api/v1/workstreams", { signal: AbortSignal.timeout(6000), cache: "no-store" });
+      if (!response.ok) return;
+      const payload: unknown = await response.json();
+      if (!payload || typeof payload !== "object" || !("workstreams" in payload) || !Array.isArray(payload.workstreams)) return;
+      const valid = payload.workstreams.filter((entry): entry is { workspace: string; workstream: string } =>
+        Boolean(entry && typeof entry.workspace === "string" && typeof entry.workstream === "string"));
+      if (valid.length < 2) return;
+      const select = element("workspace-choice") as HTMLSelectElement;
+      for (const { workspace, workstream } of valid) {
+        const option = new Option(`${workspace} / ${workstream}`, new URLSearchParams({ workspace, workstream }).toString());
+        option.selected = config.scope === `/api/v1/${workspace}/${workstream}`;
+        select.add(option);
+      }
+      element("workspace-selector").hidden = false;
+      select.addEventListener("change", () => { window.location.assign(`/?${select.value}${window.location.hash}`); });
+    } catch { /* The selected workspace remains available when the switcher cannot load. */ }
+  }
 }
 
 const hubConfig = (window as Window & { workstreamHub?: BrowserConfig }).workstreamHub;

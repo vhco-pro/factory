@@ -1,10 +1,9 @@
 import { factoryHandler } from "../src/server";
 import { privateWorkspace } from "../src/private-api";
 import { reportStore } from "../src/store";
-import { url, owner, viewer } from "./browser-fixture";
+import { url, owner, viewer, publisher } from "./browser-fixture";
 import { createHash } from "node:crypto";
 import { validateHubReport } from "../src/ledger";
-const publisher = "browser-publisher-fixture-key-local";
 
 if (import.meta.main) {
   const origin = new URL(url);
@@ -24,10 +23,11 @@ if (import.meta.main) {
         { id: "go", label: "Go ahead", detail: "Ship the candidate", reply: "decision: go", replyChannel: "Codex worker" }] }],
     queue: [{ number: 42, title: "Manual sign-off", next: "Reviewed draft awaits acceptance", sessionId: null }], deliveries: [
       { id: "delivery", title: "PR #44 merged", recordedAt: observedAt, source: "https://github.com/example/work/pull/44", detail: "Published the exact build" },
-    ], decisions: [], recordedRuns: [{ id: "run", title: "CI run #44", state: "done", time: observedAt,
+    ], decisions: [], observations: { delivery: { id: "fixture-delivery", workstreams: ["mac"], note: "Published the exact build" } },
+    recordedRuns: [{ id: "run", title: "CI run #44", state: "done", time: observedAt,
       device: "Fedora", evidence: "https://github.com/example/work/actions/runs/44" }],
   };
-  const { recordedRuns, ...legacyReport } = report;
+  const { recordedRuns, observations, ...legacyReport } = report;
   const digest = createHash("sha256").update(JSON.stringify(validateHubReport(legacyReport).questions[0])).digest("hex");
   const api = privateWorkspace(store, { origin: url,
     streams: [{ workspace: "test", workstream: "mac", epoch: "fixture", publisher, owner, viewer, pairings: [

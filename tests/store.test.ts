@@ -4,6 +4,7 @@ import { reportStore } from "../src/store";
 import { privateWorkspace, streamConfig } from "../src/private-api";
 import { publishWorkstream } from "../src/publish";
 import { validateHubReport } from "../src/ledger";
+import { factoryHandler } from "../src/server";
 
 const origin = "https://factory.example";
 const key = (word: string) => word.repeat(5);
@@ -100,5 +101,44 @@ test("mixed history notes and sibling names never enter a scoped view", async ()
   expect(body).toContain("https://github.com/example/work/pull/42");
   expect(body).not.toContain("Sensitive duplicate content");
   expect(body).not.toContain("hidden-sibling");
+  store.close();
+});
+
+test("the private dashboard opens the caller's authorized workstream and conceals sibling existence", async () => {
+  const store = reportStore(":memory:");
+  const api = privateWorkspace(store, { origin, streams: [
+    { workspace: "local", workstream: "mac", epoch: "current", publisher, owner: key("owner"), viewer },
+    { workspace: "local", workstream: "second", epoch: "current", publisher: key("others"), owner: key("second") },
+  ] });
+  const handle = factoryHandler({ assetRoot: process.cwd(), origin: new URL(origin), privateApi: api, privateScope: "/api/v1/local/mac" });
+  const request = (path: string, password: string) => handle(new Request(origin + path, { headers: { authorization: `Basic ${btoa(`owner:${password}`)}` } }));
+  const second = await request("/dashboard-config.js", key("second"));
+  expect(second.status).toBe(200);
+  expect(await second.text()).toContain("/api/v1/local/second");
+  expect((await request("/?workspace=local&workstream=second", key("second"))).status).toBe(200);
+  const sibling = await request("/api/v1/local/second/view", key("owner"));
+  const absent = await request("/api/v1/local/absent/view", key("owner"));
+  expect(sibling.status).toBe(404);
+  expect(absent.status).toBe(sibling.status);
+  expect(await sibling.text()).toBe(await absent.text());
+  const membershipResponse = await request("/api/v1/workstreams", key("owner"));
+  expect(await membershipResponse.json()).toEqual({ workstreams: [{ workspace: "local", workstream: "mac" }] });
+  store.close();
+});
+
+test("legacy reports keep scoped evidence but omit free prose without note provenance", async () => {
+  const store = reportStore(":memory:");
+  const route = privateWorkspace(store, { origin, clock: () => Date.parse(report.observedAt) + 1_000,
+    streams: [{ workspace: "local", workstream: "mac", epoch: "current", publisher, owner: key("owner"), viewer }] });
+  const outline = { ...report, deliveries: [{ id: "legacy", title: "Legacy delivery", recordedAt: report.observedAt,
+    source: "https://github.com/example/work/pull/42", detail: "Legacy note without scope" }] };
+  const publication = await route(new Request(origin + "/api/v1/local/mac/reports", { method: "POST",
+    headers: { authorization: `Bearer ${publisher}`, "content-type": "application/json" },
+    body: JSON.stringify({ protocol: 1, epoch: "current", sequence: 1, report: outline }) }));
+  expect(publication.status).toBe(201);
+  const response = await route(new Request(origin + "/api/v1/local/mac/view", { headers: { authorization: `Basic ${btoa(`viewer:${viewer}`)}` } }));
+  const body = await response.text();
+  expect(body).toContain("https://github.com/example/work/pull/42");
+  expect(body).not.toContain("Legacy note without scope");
   store.close();
 });

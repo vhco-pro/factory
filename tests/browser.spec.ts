@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { owner, viewer } from "./browser-fixture";
+import { owner, viewer, publisher } from "./browser-fixture";
+import type { FactoryReport } from "../src/view";
 
 test.use({ httpCredentials: { username: "owner", password: owner } });
 
@@ -23,6 +24,22 @@ test("work filters persist between Board, List, Canvas and Runs and recover from
   await page.getByLabel("Archive", { exact: true }).selectOption("archived");
   await finished.uncheck();
   await expect(page.locator("#sessions").getByText("Archived worker", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  const sessionSummary = page.locator('#sessions details[data-session="current"] > summary');
+  await sessionSummary.focus();
+  const current = await page.request.get("/api/v1/test/mac/view");
+  const { report } = await current.json() as { report: FactoryReport };
+  const publication = await page.request.post("/api/v1/test/mac/reports", {
+    headers: { authorization: `Bearer ${publisher}` },
+    data: { protocol: 1, epoch: "fixture", sequence: 2, report: { ...report,
+      sessions: report.sessions.map((session) => session.id === "current" ? { ...session, activity: "Freshly reported status" } : session) } },
+  });
+  expect(publication.ok()).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(sessionSummary).toContainText("Freshly reported status");
+  await expect(sessionSummary).toBeFocused();
+  await page.getByLabel("Archive", { exact: true }).selectOption("archived");
+  await finished.uncheck();
   await page.getByRole("link", { name: "Overview", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sessions", exact: true }).locator("../..").locator("dd")).toHaveText("1");
   await page.getByRole("button", { name: "Reset filters" }).click();
@@ -34,7 +51,7 @@ test("work filters persist between Board, List, Canvas and Runs and recover from
   await expect(run.getByRole("link", { name: "Source" })).toHaveAttribute("href", "https://github.com/example/work/actions/runs/44");
   await expect(page.locator("#cockpit-runs").getByRole("link", { name: /PR #44$/ })).toBeVisible();
   await expect(page.locator("#cockpit-runs").getByText("Published the exact build")).toBeHidden();
-  await page.locator("#cockpit-runs").getByText("Source note", { exact: true }).click();
+  await page.locator("#cockpit-runs").getByText("Shared source note", { exact: true }).click();
   await expect(page.locator("#cockpit-runs").getByText("Published the exact build")).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -42,7 +59,11 @@ test("work filters persist between Board, List, Canvas and Runs and recover from
 test("owner and viewer see every allowed choice and a separate queue hold", async ({ browser, page }) => {
   await page.goto("/#overview-view");
   await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible();
-  await page.getByRole("link", { name: "Open inbox" }).click();
+  await page.getByRole("searchbox", { name: "Search" }).fill("not the pending decision");
+  const inboxMetric = page.getByRole("link", { name: "Needs you", exact: true });
+  await expect(inboxMetric.locator("../..").locator("dd")).toHaveText("1");
+  await inboxMetric.click();
+  await expect(page.getByRole("searchbox", { name: "Search" })).toHaveValue("");
   await expect(page.getByRole("heading", { name: "Which build should ship?" })).toBeVisible();
   await expect(page.getByText("decision: wait", { exact: true })).toBeVisible();
   await expect(page.getByText("decision: go", { exact: true })).toBeVisible();

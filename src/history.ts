@@ -8,7 +8,11 @@ export function ownerHolds<T extends { number: number; title: string; next?: str
 
 export function historyTimeline<T extends { id: string; time?: string; observation?: Observation }>(entries: T[], selected: ReadonlySet<string>) {
   const seen = new Set<string>();
-  const sorted = entries.toSorted((left, right) => (right.time ?? "").localeCompare(left.time ?? "") || left.id.localeCompare(right.id));
+  const time = (value: string | undefined) => {
+    const instant = value ? Date.parse(value) : NaN;
+    return Number.isFinite(instant) ? instant : Number.MIN_SAFE_INTEGER;
+  };
+  const sorted = entries.toSorted((left, right) => time(right.time) - time(left.time) || left.id.localeCompare(right.id));
   return sorted.map((row) => {
     const observation = row.observation;
     if (!observation?.workstreams.length || !observation.workstreams.every((stream) => selected.has(stream))) return { row, note: undefined };

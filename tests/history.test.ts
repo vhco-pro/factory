@@ -21,3 +21,8 @@ test("source-recorded owner holds are retained without converting tickets to dec
     { number: 32, title: "Ordinary work", next: "Implement the frontend" }]);
   expect(holds.map(({ number }) => number)).toEqual([31]);
 });
+
+test("timestamp precision sorts by the actual instant rather than the spelling", () => {
+  expect(historyTimeline([{ id: "a", time: "2026-12-15T00:00:00Z" }, { id: "b", time: "2026-12-15T00:00:00.500Z" }],
+    new Set()).map(({ row }) => row.id)).toEqual(["b", "a"]);
+});
