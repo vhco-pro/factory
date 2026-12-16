@@ -20,6 +20,8 @@ export const facets: Facet[] = ["statuses", "kinds", "workstreams", "devices"];
 export const defaultFilters: Filters = { query: "", archive: "current", hideFinished: null,
   statuses: null, kinds: null, workstreams: null, devices: null };
 
+export const reportDevice = (value: string | undefined) => value && !/^(?:unknown|(?:host |harness )?not recorded)$/iu.test(value) ? value : "No device";
+
 export function readFilters(raw: string | null): Filters {
   try {
     const data: unknown = JSON.parse(raw ?? "null");

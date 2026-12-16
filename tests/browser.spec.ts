@@ -116,11 +116,18 @@ test("the Canvas follows a dependency and the inbox shows related evidence befor
   if (browserName === "firefox") await pane.getByRole("button", { name: "Details", exact: true }).click();
   const inspector = pane.getByRole(browserName === "firefox" ? "dialog" : "complementary", { name: "Canvas inspector" });
   await expect(inspector.getByRole("heading", { name: "Scratch placement", exact: true })).toBeVisible();
+  const originalNode = pane.locator('.explorer-node[data-canvas-id="ticket:318"]').locator("..");
+  const coordinates = await Promise.all([originalNode.getAttribute("x"), originalNode.getAttribute("y")]);
   await inspector.getByRole("button", { name: "Depends on Cleanup integration base" }).click();
   await expect(inspector.getByText("Base available", { exact: true })).toBeVisible();
   await expect(inspector.getByRole("link", { name: "Dependency source" })).toHaveAttribute("href", "https://github.com/example/work/issues/318#issuecomment-99");
   await inspector.getByRole("button", { name: "Focus Cleanup integration base" }).click();
   await expect(inspector.getByRole("heading", { name: "Cleanup integration base", exact: true })).toBeVisible();
+  expect(await Promise.all([originalNode.getAttribute("x"), originalNode.getAttribute("y")])).toEqual(coordinates);
+  if (browserName === "firefox") await inspector.getByRole("button", { name: "Close details" }).click();
+  await pane.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "List", exact: true }).click();
+  await expect(pane.locator("[data-canvas-list]").getByRole("button", { name: "Cleanup integration base", exact: true })).toHaveAttribute("aria-pressed", "true");
+  if (browserName === "firefox") await pane.getByRole("button", { name: "Details", exact: true }).click();
   await inspector.getByRole("button", { name: "Back to Scratch placement" }).click();
   await inspector.getByRole("link", { name: "Open decision" }).click();
   const question = page.locator("[data-hub-question='question-1']");

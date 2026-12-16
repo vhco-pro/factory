@@ -111,3 +111,15 @@ test("an authorization hold shows earlier acceptance only while its reviewed hol
   expect(decisionEvidence({ ...current, queue: [{ ...hold, next: next.replace("Fedora", "another host") }] }, inventory,
     Date.parse(checkedAt)).holds[318]).toBeUndefined();
 });
+
+test("expiry of a checked binding preserves the last authorized evidence and marks it stale", () => {
+  const question = { ...report.questions[0], reason: "Should this otherwise verified scope proceed?" };
+  const current = { ...report, questions: [question] };
+  const expiry = "2026-12-16T19:25:08Z";
+  const digest = createHash("sha256").update(JSON.stringify(question)).digest("hex");
+  const inventory = readContext({ rulings: [ruling], bindings: [{ ...target, questionId: question.id, questionDigest: digest,
+    source: { ...source, expiresAt: expiry } }] }, "mac");
+  const view = (now: string) => decisionEvidence(current, inventory, Date.parse(now)).questions.hold.rows[0];
+  expect(view(checkedAt).state).toBe("current");
+  expect(view(expiry)).toMatchObject({ state: "unverified", stale: true, source: { url: source.url } });
+});

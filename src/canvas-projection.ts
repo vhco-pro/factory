@@ -2,7 +2,7 @@ import { evidenceUrl, localEvidence, observationCurrent, type ContextInventory }
 import { referenceAt, referenceUrl } from "./forge";
 import { archivedActivity } from "./ledger";
 import { ownerHolds } from "./history";
-import type { FilterRow } from "./filters";
+import { reportDevice, type FilterRow } from "./filters";
 import type { FactoryReport } from "./view";
 import type { CanvasNode, CanvasEdge, CanvasGraph } from "./canvas-model";
 
@@ -38,7 +38,7 @@ export function projectCanvas(report: FactoryReport, context: ContextInventory, 
     const hold = holds.has(ticket.number);
     const key = `ticket:${ticket.number}`;
     node(key, ticket.title, hold ? "awaiting-owner" : "queued", "ticket", { note: ticket.next, source: target,
-      target, hold: hold ? ticket.number : undefined }, { status: "queued", device: sessions.get(ticket.sessionId ?? "")?.host ?? "No device" });
+      target, hold: hold ? ticket.number : undefined }, { status: "queued", device: reportDevice(sessions.get(ticket.sessionId ?? "")?.host) });
     if (target) issueNodes.set(target, key);
     edge(key, root, "belongs-to");
   }
@@ -47,7 +47,7 @@ export function projectCanvas(report: FactoryReport, context: ContextInventory, 
     const key = `session:${session.id}`;
     node(key, session.name, session.state, "session", { note: session.activity, source: target ?? evidenceUrl(ledgerUrl), target,
       blockers: session.blockers.filter(({ id }) => !sessions.has(id) || /^\d+$/u.test(id)).map(({ label }) => label) },
-    { device: session.host, archived: session.archived ?? archivedActivity(session.activity), finished: session.state === "done" });
+    { device: reportDevice(session.host), archived: session.archived ?? archivedActivity(session.activity), finished: session.state === "done" });
     if (target && !issueNodes.has(target)) issueNodes.set(target, key);
     edge(key, root, "belongs-to");
   }
@@ -61,7 +61,7 @@ export function projectCanvas(report: FactoryReport, context: ContextInventory, 
     const target = sameRepository(question.source) ?? sameRepository(question.target ?? undefined);
     const key = `question:${question.id}`;
     node(key, question.title, "open", "question", { note: question.reason, questionId: question.id,
-      source: evidenceUrl(question.source), target }, { device: sessions.get(question.sessionId ?? "")?.host ?? "No device" });
+      source: evidenceUrl(question.source), target }, { device: reportDevice(sessions.get(question.sessionId ?? "")?.host) });
     const item = (target && issueNodes.get(target)) || (question.sessionId && `session:${question.sessionId}`);
     edge(key, item || root, item ? "decision-for" : "belongs-to");
   }
@@ -73,7 +73,7 @@ export function projectCanvas(report: FactoryReport, context: ContextInventory, 
   for (const run of report.recordedRuns ?? []) {
     const key = `run:${run.id}`;
     node(key, run.title, run.state, "run", { source: evidenceUrl(run.evidence), note: run.detail },
-      { device: run.device ?? "No device", finished: run.state === "done" || run.state === "cancelled" });
+      { device: reportDevice(run.device), finished: run.state === "done" || run.state === "cancelled" });
     const target = sameRepository(run.workItem);
     const item = target && issueNodes.get(target);
     edge(key, item || root, item ? "run-for" : "belongs-to");

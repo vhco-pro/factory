@@ -3,7 +3,7 @@ import { bareLinks, markdownLinks, referenceAt, referenceUrl, repositoryLink } f
 import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
 import type { AttentionScope, DashboardView, DeliveryOffer, FactoryReport, HistoryReport, PrivateView } from "./view";
 import { acceptanceChoices, acceptanceDraft, draftChoice, type DraftChoice } from "./decision-draft";
-import { defaultFilters, facets, matchesFilters, readFilters, toggleValue, type Facet, type FilterRow } from "./filters";
+import { defaultFilters, facets, matchesFilters, readFilters, reportDevice, toggleValue, type Facet, type FilterRow } from "./filters";
 import { historyTimeline, ownerHolds } from "./history";
 import { setupCanvas } from "./canvas";
 import type { DecisionEvidence } from "./context";
@@ -602,17 +602,17 @@ function privateDashboard(config: BrowserConfig) {
       breadcrumb.tabIndex = -1;
       breadcrumb.focus({ preventScroll: true });
       window.scrollTo({ top: 0 });
-      if (currentView === "decisions" && questionId) {
-        let id = "";
-        try { id = decodeURIComponent(questionId); } catch { /* Invalid addresses are treated as absent. */ }
-        const card = [...questions.querySelectorAll<HTMLElement>("[data-hub-question], [data-owner-hold]")]
-          .find((card) => card.dataset.hubQuestion === id || (card.dataset.ownerHold && `hold-${card.dataset.ownerHold}` === id));
-        const heading = card?.querySelector("h3");
-        if (heading) {
-          if (card instanceof HTMLDetailsElement) card.open = true;
-          heading.tabIndex = -1;
-          heading.focus();
-        }
+    }
+    if (currentView === "decisions" && questionId) {
+      let id = "";
+      try { id = decodeURIComponent(questionId); } catch { /* Invalid addresses are treated as absent. */ }
+      const card = [...questions.querySelectorAll<HTMLElement>("[data-hub-question], [data-owner-hold]")]
+        .find((card) => card.dataset.hubQuestion === id || (card.dataset.ownerHold && `hold-${card.dataset.ownerHold}` === id));
+      const heading = card?.querySelector("h3");
+      if (heading) {
+        if (card instanceof HTMLDetailsElement) card.open = true;
+        heading.tabIndex = -1;
+        if (focus) heading.focus();
       }
     }
     updateAttention();
@@ -791,7 +791,7 @@ function privateDashboard(config: BrowserConfig) {
     if (!prior?.rows.length) return '<section class="decision-evidence"><h4>Prior decision</h4><p>No applicable decision evidenced.</p></section>';
     const row = (decision: DecisionEvidence["rows"][number]) => {
       const { source } = decision;
-      const stale = state !== "fresh" || Date.parse(source.expiresAt) <= Date.now();
+      const stale = decision.stale || state !== "fresh" || Date.parse(source.expiresAt) <= Date.now();
       const label = stale && decision.state === "current" ? labels.unverified : labels[decision.state];
       const current = decision.state === "current" ? ' data-current-ruling=""' : "";
       const why = decision.state === "related" ? "Recorded for a related choice" : "Matches the recorded subject and decision scope";
@@ -1392,7 +1392,7 @@ function privateDashboard(config: BrowserConfig) {
   function filterReport(report: FactoryReport): FactoryReport {
     const field = (kind: string, status: string, search: (string | undefined)[], detail?: { device?: string; archived?: boolean; finished?: boolean }): FilterRow => ({
       kind, status, search: search.filter((value): value is string => value !== undefined), workstream: report.workstreamId,
-      device: detail?.device && !unreported(detail.device) ? detail.device : "No device",
+      device: reportDevice(detail?.device),
       archived: detail?.archived ?? false, finished: detail?.finished ?? false,
     });
     const sessionById = new Map(report.sessions.map((session) => [session.id, session]));

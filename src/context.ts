@@ -14,7 +14,7 @@ export type ContextDependency = { from: string; to: string; title: string;
   state: "blocked" | "base-available" | "satisfied" | "unverified"; source: ScopedSource };
 export type ContextInventory = { rulings: Ruling[]; bindings: Binding[]; holdBindings: HoldBinding[]; dependencies: ContextDependency[] };
 export type EvidenceRow = { title: string; revision: string; subject: string; key: string;
-  state: "current" | "superseded" | "conflict" | "unverified" | "related"; source: SourceEvidence; replacement?: string };
+  state: "current" | "superseded" | "conflict" | "unverified" | "related"; source: SourceEvidence; replacement?: string; stale?: true };
 export type DecisionEvidence = { rows: EvidenceRow[]; coverage: HubReport["historyCoverage"] };
 
 function object(value: unknown): Record<string, unknown> {
@@ -137,7 +137,7 @@ function applies(ruling: Target, open: Target) {
   return ruling.subject === open.subject && ruling.key === open.key && (ruling.revision === "standing" || ruling.revision === open.revision);
 }
 
-function rowsFor(open: Target | undefined, inventory: ContextInventory, report: HubReport, now: number): DecisionEvidence {
+function rowsFor(open: Target | undefined, inventory: ContextInventory, report: HubReport, now: number, bindingCurrent = true): DecisionEvidence {
   const result: DecisionEvidence = { rows: [], coverage: report.historyCoverage };
   if (!open) return result;
   const known = inventory.rulings.flatMap((ruling) => {
@@ -169,9 +169,10 @@ function rowsFor(open: Target | undefined, inventory: ContextInventory, report: 
     for (const id of chain) visited.add(id);
   }
   const conflict = fork || cycle || latest.length > 1;
-  const stale = matching.some(({ source }) => !observationCurrent(source, now));
+  const stale = !bindingCurrent || matching.some(({ source }) => !observationCurrent(source, now));
   const view = (row: typeof known[number], state: EvidenceRow["state"], replacement?: string): EvidenceRow =>
-    ({ title: row.title, subject: row.subject, key: row.key, revision: row.revision, source: row.source, state, replacement });
+    ({ title: row.title, subject: row.subject, key: row.key, revision: row.revision, source: row.source, state, replacement,
+      ...(!bindingCurrent || !observationCurrent(row.source, now) || state === "unverified" && stale ? { stale: true as const } : {}) });
   for (const row of [...latest, ...matching.filter(({ id }) => replacedBy.has(id))]) {
     const replacement = replacedBy.get(row.id)?.[0];
     result.rows.push(view(row, conflict ? "conflict" : incomplete || stale ? "unverified" : replacement ? "superseded" : "current",
@@ -189,11 +190,11 @@ export function decisionEvidence(report: HubReport, inventory: ContextInventory,
   const questions = Object.fromEntries(report.questions.map((question) => {
     const digest = createHash("sha256").update(JSON.stringify(question)).digest("hex");
     const binding = inventory.bindings.find((binding) => binding.questionId === question.id && binding.questionDigest === digest &&
-      localEvidence(binding.source, report.workstreamId) && observationCurrent(binding.source, now));
+      localEvidence(binding.source, report.workstreamId));
     const draft = acceptanceDraft(question, repository);
     const reference = draft && referenceAt(repository, draft.address);
     const inferred = draft && reference && repository ? lookup(referenceUrl(repository, "issue", reference.number), draft.revision) : undefined;
-    return [question.id, rowsFor(binding ?? inferred, inventory, report, now)];
+    return [question.id, rowsFor(binding ?? inferred, inventory, report, now, !binding || observationCurrent(binding.source, now))];
   }));
   const holds = Object.fromEntries((report.queue ?? []).flatMap((hold) => {
     if (!repository || !hold.next) return [];
@@ -202,8 +203,9 @@ export function decisionEvidence(report: HubReport, inventory: ContextInventory,
       source: subject, target: null, channel: null, options: [] }, repository);
     const digest = createHash("sha256").update(JSON.stringify([hold.title, hold.next])).digest("hex");
     const binding = inventory.holdBindings.find((entry) => entry.issueNumber === hold.number && entry.subject === workItem(subject) &&
-      entry.holdDigest === digest && localEvidence(entry.source, report.workstreamId) && observationCurrent(entry.source, now));
-    return draft || binding ? [[hold.number, rowsFor(binding ?? lookup(subject, draft!.revision), inventory, report, now)]] : [];
+      entry.holdDigest === digest && localEvidence(entry.source, report.workstreamId));
+    const open = binding ?? (draft && lookup(subject, draft.revision));
+    return open ? [[hold.number, rowsFor(open, inventory, report, now, !binding || observationCurrent(binding.source, now))]] : [];
   }));
   return { questions, holds };
 }

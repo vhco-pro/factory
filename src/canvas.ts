@@ -27,6 +27,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   let filters: Filters;
   let nodes = new Map<string, CanvasNode>();
   let selected = "";
+  let layoutFocus = "";
   let selectedEdge = "";
   let listMode = matchMedia(mobileWidth).matches;
   let relationshipLimit = 12;
@@ -68,7 +69,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
 
   const rowMatches = (node: CanvasNode, query = "") => node.id === graph?.root || matchesFilters(node.row, { ...filters, query }, "canvas");
   const button = (node: CanvasNode, label = name(node), action = "node") =>
-    `<button type="button" class="cockpit-button" data-canvas-action="${action}" data-canvas-id="${escape(node.id)}">${escape(label)}</button>`;
+    `<button type="button" class="cockpit-button" data-canvas-action="${action}" data-canvas-id="${escape(node.id)}"${action === "node" ? ` aria-pressed="${node.id === selected}"` : ""}>${escape(label)}</button>`;
 
   function blockingFilters(node: CanvasNode) {
     const fields = { kinds: node.row.kind, statuses: node.row.status, workstreams: node.row.workstream, devices: node.row.device };
@@ -126,7 +127,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   }
 
   function position(node: CanvasNode, focus: string, edges: CanvasEdge[]) {
-    if (node.id === focus) return { x: 355, y: 58 };
+    if (node.id === layoutFocus) return { x: 355, y: 58 };
     let slot = slots.get(node.id);
     if (!slot) {
       const role = edges.find(({ from, to, kind }) => kind === "depends-on" && (from === focus && to === node.id || to === focus && from === node.id));
@@ -247,8 +248,11 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     selected = id;
     selectedEdge = "";
     relationshipLimit = 12;
-    expanded = new Set();
-    slots = new Map();
+    if (!paneGraph.querySelector(`.explorer-node[data-canvas-id="${CSS.escape(id)}"]`)) {
+      expanded = new Set();
+      slots = new Map();
+      layoutFocus = id;
+    }
     preset = id;
     const state = { factoryCanvas: options.scope, filters };
     if (push) history.pushState(state, "", `#canvas/${encodeURIComponent(id)}`);
@@ -309,7 +313,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     else if (action === "details") openDetails(trigger);
     else if (action === "close") dialog.close();
     else if (action === "fit" || action === "reset" || action === "in" || action === "out") {
-      if (action === "fit") zoom = Math.min(100, Math.max(25, Math.floor(Math.min(viewport.clientWidth / width, viewport.clientHeight / height) * 100)));
+      if (action === "fit") zoom = Math.min(100, Math.max(1, Math.floor(Math.min(viewport.clientWidth / width, viewport.clientHeight / height) * 100)));
       else if (action === "reset") zoom = 100;
       else zoom = Math.min(175, Math.max(25, zoom + (action === "in" ? 15 : -15)));
       scale();
@@ -364,6 +368,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         if (requested && requested !== selected) status.textContent = "The previous selection is unavailable under the current filters.";
         preset = requested;
         slots = new Map();
+        layoutFocus = selected;
         expanded = new Set();
         selectedEdge = "";
         relationshipLimit = 12;
