@@ -183,6 +183,9 @@ the existing authorized native handoffs where the installed hub provides them.
 The live preview reads the actual Mac workstream issue through the existing
 Markdown adapter. Run `bun tools/workstream-preview.ts` from the repository root
 and open `http://127.0.0.1:4317/`. It shows the ledger source, observation time and read state.
+For another device on the tailnet, pass the Mac's exact HTTPS Tailscale origin
+as the second argument after the local port and proxy that port with Tailscale
+Serve. The preview process still listens on loopback.
 If the refresh fails, distinguish retained data from an unavailable preview.
 Run the viewer locally with a read-only source and use the same report across
 all four views. A successful preview read carries no publication, pairing,

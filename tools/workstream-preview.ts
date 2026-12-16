@@ -1,4 +1,4 @@
-// Run from the checkout with `bun tools/workstream-preview.ts [port]`.
+// Run with `bun tools/workstream-preview.ts [port] [https://device.tailnet.ts.net]`.
 // Open http://127.0.0.1:4317/. An authenticated GitHub CLI adds current forge states.
 import { join } from "node:path";
 import { githubSource } from "../plugins/vh-adlc/scripts/workstream/github";
@@ -15,8 +15,12 @@ const source = githubSource(`${owner}/${repo}#179`, { markdown: true });
 const gh = Bun.which("gh");
 const maxReferenceChecks = 64;
 const port = Number(process.argv[2] ?? "4317");
-if (process.argv.length > 3 || !Number.isInteger(port) || port < 1 || port > 65_535) {
-  throw new Error("Use `bun tools/workstream-preview.ts [port]` with a port from 1 to 65535.");
+const tailnetArgument = process.argv[3];
+const tailnetUrl = tailnetArgument ? URL.parse(tailnetArgument) : null;
+if (process.argv.length > 4 || !Number.isInteger(port) || port < 1 || port > 65_535 ||
+    (tailnetArgument !== undefined && (!tailnetUrl || tailnetArgument !== tailnetUrl.origin ||
+      tailnetUrl.protocol !== "https:" || !/^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(tailnetUrl.hostname)))) {
+  throw new Error("Use `bun tools/workstream-preview.ts [port] [https://device.tailnet.ts.net]` with a port from 1 to 65535.");
 }
 
 type Report = ReturnType<typeof prepareMarkdownReport>;
@@ -125,7 +129,10 @@ const server = Bun.serve({
   async fetch(request, server) {
     const origin = request.headers.get("origin");
     const site = request.headers.get("sec-fetch-site");
-    if (request.headers.get("host") !== server.url.host || (origin && origin !== server.url.origin) ||
+    const host = request.headers.get("host");
+    const expectedOrigin = host === server.url.host ? server.url.origin :
+      tailnetUrl && host === tailnetUrl.host && request.headers.get("x-forwarded-proto") === "https" ? tailnetUrl.origin : null;
+    if (!expectedOrigin || (origin !== null && origin !== expectedOrigin) ||
         (site !== null && site !== "same-origin" && site !== "none")) {
       return new Response("Forbidden", { status: 403, headers });
     }
