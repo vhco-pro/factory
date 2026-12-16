@@ -1,7 +1,8 @@
 import { factoryHandler } from "../src/server";
 import { privateWorkspace } from "../src/private-api";
 import { reportStore } from "../src/store";
-import { url, owner, viewer, publisher } from "./browser-fixture";
+import { url, owner, viewer, publisher, deliveryCredential, deliveryScopes } from "./browser-fixture";
+import { dispatchJournal } from "../src/dispatch";
 import { createHash } from "node:crypto";
 import { validateHubReport } from "../src/ledger";
 
@@ -16,7 +17,8 @@ if (import.meta.main) {
     sessions: [
       { ...session, id: "current", name: "Current migration", state: "active" },
       { ...session, id: "finished", name: "Finished deployment", state: "done" },
-      { ...session, id: "archive", name: "Archived worker", state: "done", archived: true },
+      { ...session, id: "archive", name: "Archived worker", state: "done", archived: true,
+        reference: { kind: "issue", number: 41, state: "closed" } },
     ],
     questions: [{ id: "ship", sessionId: "finished", title: "Which build should ship?", reason: "The owner can choose either path.", target: null,
       channel: "Orchestrator", recommendation: "Wait", options: [{ id: "wait", label: "Wait", detail: "Check the build", reply: "decision: wait", replyChannel: "Claude planner", recommended: true },
@@ -29,17 +31,25 @@ if (import.meta.main) {
   };
   const { recordedRuns, observations, ...legacyReport } = report;
   const digest = createHash("sha256").update(JSON.stringify(validateHubReport(legacyReport).questions[0])).digest("hex");
-  const api = privateWorkspace(store, { origin: url,
-    streams: [{ workspace: "test", workstream: "mac", epoch: "fixture", publisher, owner, viewer, pairings: [
+  const pairings = [
       { id: "wait-pair", questionId: "ship", choiceId: "wait", label: "Planner on Mac", digest,
         provider: "claude", url: "https://claude.ai/code/session_Fixture" },
       { id: "go-pair", questionId: "ship", choiceId: "go", label: "Worker on Fedora", digest,
         provider: "codex", url: "codex://threads/0f000000-0000-4000-8000-000000000001" },
-    ] }] });
-  const seed = await api(new Request(url + "/api/v1/test/mac/reports", { method: "POST",
-    headers: { authorization: `Bearer ${publisher}`, "content-type": "application/json" },
-    body: JSON.stringify({ protocol: 1, epoch: "fixture", sequence: 1, report }) }));
-  if (!seed.ok) throw new Error("Could not seed browser fixture: " + await seed.text());
+  ] as const;
+  const streams = [{ workspace: "test", workstream: "mac", epoch: "fixture", publisher, owner, viewer, pairings: [...pairings] },
+    ...Object.values(deliveryScopes).map((workstream) => ({
+      workspace: "test", workstream, epoch: "fixture", publisher, owner, viewer, pairings: [...pairings],
+      delivery: [{ id: "fixture-device", device: "Test device", account: "fixture", session: "fixture-thread", nativeQuestion: "pending-ship",
+        pairing: "go-pair", credential: deliveryCredential(workstream) }],
+    }))];
+  const api = privateWorkspace(store, { origin: url, streams, journal: dispatchJournal(":memory:", true) });
+  for (const { workstream } of streams) {
+    const seed = await api(new Request(`${url}/api/v1/test/${workstream}/reports`, { method: "POST",
+      headers: { authorization: `Bearer ${publisher}`, "content-type": "application/json" },
+      body: JSON.stringify({ protocol: 1, epoch: "fixture", sequence: 1, report: { ...report, workstreamId: workstream } }) }));
+    if (!seed.ok) throw new Error("Could not seed browser fixture: " + await seed.text());
+  }
   Bun.serve({ hostname: origin.hostname, port: Number(origin.port), fetch: factoryHandler({ assetRoot: process.cwd(), origin,
     repository: report.referenceRepository, privateApi: api, privateScope: "/api/v1/test/mac" }) });
 }

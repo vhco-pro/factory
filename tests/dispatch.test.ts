@@ -100,6 +100,28 @@ test("the owner confirms one exact waiting CLI gate and the sibling receives no 
     expect(await sibling).toBeUndefined();
     expect((await view()).delivery?.statuses).toEqual([{ id: received.attemptId, choiceId: "claude", provider: "claude", state: "accepted", questionId: "pick" }]);
     expect((await view()).delivery?.offers).toEqual([]);
+
+    const refreshedQuestion = { ...report.questions[0], id: "pick-again" };
+    const refreshedReport = { ...report, questions: [refreshedQuestion] };
+    const refreshedDigest = digestValue(JSON.stringify(validateHubReport(refreshedReport).questions[0]));
+    const refreshedStreams = streamConfig([{ workspace: "local", workstream: "mac", epoch: "current", owner, publisher,
+      pairings: pairings.map((pairing) => ({ ...pairing, questionId: refreshedQuestion.id, digest: refreshedDigest })), delivery }]);
+    const endpoint = privateWorkspace(store, { streams: refreshedStreams, origin, journal });
+    const makeRequest = (route: string, method: string, auth: string, body?: unknown, proof?: string) =>
+      endpoint(new Request(origin + scope + route, { method, headers: { authorization: auth, origin, "Content-Type": "application/json",
+        ...(proof ? { "X-Factory-Confirmation": proof } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }));
+    const publish = (sequence: number) => makeRequest("/reports", "POST", `Bearer ${publisher}`,
+      { protocol: 1, epoch: "current", sequence, report: refreshedReport });
+    expect((await publish(2)).status).toBe(201);
+    const poll = () => waitingRequest(claude, { action: "poll", nonce: "b".repeat(64) }, (url, init) => endpoint(new Request(url, init)));
+    expect(await poll()).toEqual({ waiting: true });
+    const currentView = await (await makeRequest("/view", "GET", ownerAuth)).json() as PrivateView;
+    const next = currentView.delivery!.offers[0];
+    expect((await makeRequest("/confirm", "POST", ownerAuth, {
+      bindingId: next.bindingId, questionId: next.questionId, choiceId: next.choiceId, revision: next.revision,
+    }, next.proof)).status).toBe(200);
+    expect((await publish(3)).status).toBe(201);
+    expect(await poll()).toEqual({ waiting: true });
   } finally {
     await Promise.allSettled([candidate, sibling]);
     store.close();

@@ -228,10 +228,12 @@ SOFTWARE.
   <dialog id="factory-confirm" aria-labelledby="factory-confirm-title">
     <h2 id="factory-confirm-title">Confirm decision reply</h2>
     <p id="factory-confirm-destination"></p>
-    <pre id="factory-confirm-text"></pre>
+    <code id="factory-confirm-text" dir="auto"></code>
     <p id="factory-confirm-status" role="status"></p>
-    <button type="button" class="cockpit-button" id="factory-confirm-cancel">Cancel</button>
-    <button type="button" class="cockpit-button" id="factory-confirm-send">Send reply</button>
+    <div class="reply-actions">
+      <button type="button" class="cockpit-button" id="factory-confirm-cancel">Cancel</button>
+      <button type="button" class="cockpit-button" id="factory-confirm-send">Send reply</button>
+    </div>
   </dialog>
   <dialog id="reply-dialog" aria-labelledby="reply-title">
     <h2 id="reply-title">Send reply</h2>

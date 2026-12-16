@@ -559,7 +559,7 @@ h3 { font-size: 1.0625rem; font-weight: 680; line-height: 1.34; text-wrap: prett
 .no-exact-reply { color: var(--quiet); font-size: .8125rem; }
 .ask a, .reply-destination a { color: var(--accent); }
 
-#reply-dialog {
+:is(#reply-dialog, #factory-confirm) {
   width: min(calc(100% - 2rem), 32rem);
   max-height: calc(100% - 2rem);
   padding: 1.25rem;
@@ -568,9 +568,9 @@ h3 { font-size: 1.0625rem; font-weight: 680; line-height: 1.34; text-wrap: prett
   background: var(--surface);
   color: var(--text);
 }
-#reply-dialog::backdrop { background: #030913bb; }
-#reply-dialog p { margin-block: .55rem; overflow-wrap: anywhere; }
-#reply-dialog code {
+:is(#reply-dialog, #factory-confirm)::backdrop { background: #030913bb; }
+:is(#reply-dialog, #factory-confirm) p { margin-block: .55rem; overflow-wrap: anywhere; }
+:is(#reply-dialog, #factory-confirm) code {
   display: block;
   padding: .65rem;
   border: 1px solid var(--line);
@@ -581,7 +581,7 @@ h3 { font-size: 1.0625rem; font-weight: 680; line-height: 1.34; text-wrap: prett
   overflow-wrap: anywhere;
 }
 .reply-actions { display: flex; justify-content: end; gap: .6rem; margin-top: 1rem; }
-#confirm-reply { background: #244473; }
+#confirm-reply, #factory-confirm-send { background: #244473; }
 .copy:disabled { opacity: .65; cursor: default; }
 .choice-delivery:empty { display: none; }
 .choice-delivery .cockpit-button { white-space: normal; }
