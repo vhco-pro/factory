@@ -1781,13 +1781,27 @@ export function prepareObservedMarkdownReport(input: unknown, context: MarkdownR
   return prepareMarkdownReport(input.markdown, context, forgeReferences(input.references), historyMarkdown);
 }
 
+function historyDigest(section: string[] | undefined) {
+  const digests = section?.flatMap((line) => /^SHA-256: ([0-9a-f]{64})$/.exec(line.trim())?.[1] ?? []) ?? [];
+  if (digests.length !== 1) throw new Error("Use one SHA-256 digest in the History section");
+  return digests[0];
+}
+
+export function workstreamHistorySnapshot(body: string) {
+  const section = workstreamSections(body).entries.get("history");
+  if (!section) return;
+  return {
+    digest: historyDigest(section),
+    urls: section.flatMap((line) => [...markdownLinks(line)].map(({ href }) => href)),
+  };
+}
+
 function retainedHistory(entries: Map<string, string[]>, markdown: string | undefined) {
   const section = entries.get("history");
   if (!section && markdown === undefined) return;
-  const digests = section?.flatMap((line) => /^SHA-256: ([0-9a-f]{64})$/.exec(line.trim())?.[1] ?? []) ?? [];
-  if (digests.length !== 1) throw new Error("Use one SHA-256 digest in the History section");
+  const digest = historyDigest(section);
   if (markdown === undefined) return;
-  if (createHash("sha256").update(markdown).digest("hex") !== digests[0]) {
+  if (createHash("sha256").update(markdown).digest("hex") !== digest) {
     throw new Error("History snapshot digest does not match");
   }
   const archived = workstreamSections(markdown);

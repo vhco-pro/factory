@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { githubSource } from "../plugins/vh-adlc/scripts/workstream/github";
 import type { ForgeReference } from "../plugins/vh-adlc/scripts/workstream/ledger";
 import { prepareMarkdownReport } from "../plugins/vh-adlc/scripts/workstream/markdown-ledger";
+import { previewHistoryReader } from "./workstream-preview-history";
 
 const assets = join(import.meta.dir, "../plugins/vh-adlc/scripts/workstream");
 const owner = "michielvha";
@@ -12,6 +13,7 @@ const repository = `https://github.com/${owner}/${repo}`;
 const scope = "/api/v1/local/mac";
 const ledgerUrl = `${repository}/issues/179`;
 const source = githubSource(`${owner}/${repo}#179`, { markdown: true });
+const readHistory = previewHistoryReader(ledgerUrl);
 const gh = Bun.which("gh");
 const maxReferenceChecks = 64;
 const port = Number(process.argv[2] ?? "4317");
@@ -86,12 +88,13 @@ function updateReport() {
       const checkedAt = Date.now();
       const context = { workspaceId: "local", workstreamId: "mac", source: "Mac workstream",
         observedAt: ledger.updatedAt, ledgerUrl };
-      const markdownReport = prepareMarkdownReport(ledger.body, context);
+      const history = await readHistory(ledger.body);
+      const markdownReport = prepareMarkdownReport(ledger.body, context, undefined, history);
       const observations = await checkReferences(markdownReport).catch(() => {
         console.warn("∅ Skipped GitHub state check. Showing states recorded in the ledger.");
         return [];
       });
-      const report = observations.length ? prepareMarkdownReport(ledger.body, context, observations) : markdownReport;
+      const report = observations.length ? prepareMarkdownReport(ledger.body, context, observations, history) : markdownReport;
       const previousRevision = snapshot?.revision ?? 0;
       const unchanged = snapshot && JSON.stringify(report) === JSON.stringify(snapshot.report);
       snapshot = { report, revision: unchanged ? previousRevision : previousRevision + 1, checkedAt };

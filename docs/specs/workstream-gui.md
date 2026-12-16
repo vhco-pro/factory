@@ -186,6 +186,10 @@ and open `http://127.0.0.1:4317/`. It shows the ledger source, observation time 
 For another device on the tailnet, pass the Mac's exact HTTPS Tailscale origin
 as the second argument after the local port and proxy that port with Tailscale
 Serve. The preview process still listens on loopback.
+For a slim public ledger, place the earlier issue body in an archive comment
+on the same issue. Link that comment under **History** and put the SHA-256
+on a line of its own. The preview verifies the archived body before showing
+the rebuilt history.
 If the refresh fails, distinguish retained data from an unavailable preview.
 Run the viewer locally with a read-only source and use the same report across
 all four views. A successful preview read carries no publication, pairing,
