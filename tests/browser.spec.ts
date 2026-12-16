@@ -1,0 +1,59 @@
+import { expect, test } from "@playwright/test";
+import { owner, viewer } from "./browser-fixture";
+
+test.use({ httpCredentials: { username: "owner", password: owner } });
+
+test("work filters persist between Board, List, Canvas and Runs and recover from an empty result", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/#board");
+  const board = page.locator("#cockpit-board");
+  const finished = page.getByRole("checkbox", { name: "Hide finished" });
+  await expect(board.getByText("Current migration", { exact: true })).toBeVisible();
+  await expect(board.getByText("Finished deployment", { exact: true })).toHaveCount(0);
+  await finished.uncheck();
+  await expect(board.getByText("Finished deployment", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "List", exact: true }).click();
+  await expect(finished).not.toBeChecked();
+  await page.reload();
+  await expect(finished).not.toBeChecked();
+  await page.getByRole("searchbox", { name: "Search" }).fill("not found");
+  await expect(page.getByText("No work matches these filters.")).toBeVisible();
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await page.getByLabel("Archive", { exact: true }).selectOption("archived");
+  await finished.uncheck();
+  await expect(page.locator("#sessions").getByText("Archived worker", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await page.getByRole("link", { name: "Canvas", exact: true }).click();
+  await expect(page.locator("#cockpit-canvas").getByText("Current migration", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Runs", exact: true }).click();
+  await expect(page.locator("#cockpit-runs").getByText("CI run #44", { exact: true })).toBeVisible();
+  await expect(page.locator("#cockpit-runs").getByRole("link", { name: "PR #44", exact: true })).toBeVisible();
+  await expect(page.locator("#cockpit-runs").getByText("Published the exact build")).toBeHidden();
+  await page.locator("#cockpit-runs").getByText("Source note", { exact: true }).click();
+  await expect(page.locator("#cockpit-runs").getByText("Published the exact build")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("owner and viewer see every allowed choice and a separate queue hold", async ({ browser, page }) => {
+  await page.goto("/#overview-view");
+  await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible();
+  await page.getByRole("link", { name: "Open inbox" }).click();
+  await expect(page.getByRole("heading", { name: "Which build should ship?" })).toBeVisible();
+  await expect(page.getByText("decision: wait", { exact: true })).toBeVisible();
+  await expect(page.getByText("decision: go", { exact: true })).toBeVisible();
+  await expect(page.getByText("Manual sign-off")).toBeVisible();
+  await expect(page.getByRole("button", { name: /send/i })).toHaveCount(0);
+  const reader = await browser.newContext({ httpCredentials: { username: "viewer", password: viewer } });
+  try {
+    const viewerPage = await reader.newPage();
+    await viewerPage.goto("http://127.0.0.1:4330/#decisions");
+    await expect(viewerPage.getByRole("heading", { name: "Which build should ship?" })).toBeVisible();
+    const denied = await reader.request.post("http://127.0.0.1:4330/api/v1/test/mac/reports", { data: {} });
+    expect(denied.status()).toBe(401);
+    const foreign = await reader.request.get("http://127.0.0.1:4330/api/v1/test/other/view");
+    expect(foreign.status()).toBe(404);
+  } finally {
+    await reader.close();
+  }
+});

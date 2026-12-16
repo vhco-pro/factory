@@ -5,13 +5,15 @@ import type { reportStore } from "./store";
 import type { RecordedRun } from "./history";
 
 const id = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/;
-const path = /^\/api\/v1\/([^/]+)\/([^/]+)\/(view|reports)$/;
+const path = /^\/api\/v1\/([^/]+)\/([^/]+)\/(view|reports|open)$/;
 const date = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z)?$/;
 const sessionTtl = 2 * 60 * 60 * 1000;
 const hash = (value: string) => createHash("sha256").update(value).digest();
 const noCache = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
-type Stream = { workspace: string; workstream: string; epoch: string; owner: string; viewer?: string; publisher: string; maxAgeMs?: number };
+type Pairing = { id: string; questionId: string; digest: string; provider: "claude" | "codex"; url: string };
+type Stream = { workspace: string; workstream: string; epoch: string; owner: string; viewer?: string; publisher: string;
+  maxAgeMs?: number; pairings?: Pairing[] };
 
 function record(input: unknown): Record<string, unknown> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("object");
@@ -26,6 +28,27 @@ function identifier(input: unknown): string {
 function token(input: unknown): string {
   if (typeof input !== "string" || !/^[a-zA-Z0-9_-]{24,160}$/.test(input)) throw new Error("credential");
   return input;
+}
+
+function nativePairings(input: unknown): Pairing[] {
+  if (input === undefined) return [];
+  if (!Array.isArray(input) || input.length > 2000) throw new Error("pairings");
+  const seen = new Set<string>();
+  return input.map((entry) => {
+    const row = record(entry);
+    const provider = row.provider;
+    const digest = row.digest;
+    const pairing = identifier(row.id);
+    const questionId = identifier(row.questionId);
+    const destination = row.url;
+    if (provider !== "claude" && provider !== "codex" || typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest) ||
+        typeof destination !== "string" || seen.has(questionId)) throw new Error("pairings");
+    const valid = provider === "claude" ? /^https:\/\/claude\.ai\/code\/(session|cse)_[A-Za-z0-9]+$/ :
+      /^codex:\/\/threads\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+    if (!valid.test(destination) || /[\r\n]/.test(destination)) throw new Error("pairings.url");
+    seen.add(questionId);
+    return { id: pairing, questionId, digest, provider, url: destination };
+  });
 }
 
 export function streamConfig(input: unknown): Stream[] {
@@ -45,7 +68,7 @@ export function streamConfig(input: unknown): Stream[] {
     if (maxAgeMs !== undefined && (typeof maxAgeMs !== "number" || !Number.isSafeInteger(maxAgeMs) || maxAgeMs < 1000 || maxAgeMs > sessionTtl)) {
       throw new Error("Invalid observation lifetime");
     }
-    return { ...scope, maxAgeMs, owner, publisher, viewer };
+    return { ...scope, maxAgeMs, owner, publisher, viewer, pairings: nativePairings(row.pairings) };
   });
 }
 
@@ -131,15 +154,31 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
         (site !== null && site !== "same-origin" && site !== "none")) return json({ error: "origin" }, 403);
     const auth = hash(request.headers.get("authorization") ?? "");
     const maxAge = stream.maxAgeMs ?? sessionTtl;
-    if (route === "view" && request.method === "GET") {
-      if (!(timingSafeEqual(auth, stream.ownerAuth) || stream.viewerAuth && timingSafeEqual(auth, stream.viewerAuth))) {
+    if ((route === "view" || route === "open") && request.method === "GET") {
+      const owner = timingSafeEqual(auth, stream.ownerAuth);
+      if (!(owner || route === "view" && stream.viewerAuth && timingSafeEqual(auth, stream.viewerAuth))) {
         return json({ error: "authentication_required" }, 401, true);
       }
       const entry = store.read(workspace, workstream, stream.epoch);
       const remainingMs = entry ? Math.max(0, Math.min(entry.receivedAt, Date.parse(entry.report.observedAt)) + maxAge - now()) : 0;
+      const storeId = `${workspace}/${workstream}/${stream.epoch}`;
+      const pairings = owner && remainingMs && entry ? (stream.pairings ?? []).filter((pairing) => {
+        const question = entry.report.questions.find((item) => item.id === pairing.questionId);
+        return question && hash(JSON.stringify(question)).toString("hex") === pairing.digest;
+      }) : [];
+      if (route === "open") {
+        const values = url.searchParams;
+        const reserved = ["storeId", "grantId", "revision", "questionId", "pairingId"];
+        const exact = reserved.every((name) => values.getAll(name).length === 1) && values.size === reserved.length;
+        const pairing = exact && entry && values.get("storeId") === storeId && values.get("grantId") === stream.epoch &&
+          values.get("revision") === String(entry.revision) && pairings.find(({ questionId, id }) =>
+            values.get("questionId") === questionId && values.get("pairingId") === id);
+        return pairing ? new Response(null, { status: 303, headers: { ...noCache, "Referrer-Policy": "no-referrer", Location: pairing.url } }) :
+          json({ error: "stale_binding" }, 409);
+      }
       const result: PrivateView = { schemaVersion: 1, revision: entry?.revision ?? 0, report: entry?.report ?? null,
-        storeId: `${workspace}/${workstream}/${stream.epoch}`, state: remainingMs ? "fresh" : entry ? "stale" : "empty",
-        grantId: null, pairings: [], remainingMs };
+        storeId, state: remainingMs ? "fresh" : entry ? "stale" : "empty",
+        grantId: pairings.length ? stream.epoch : null, pairings: pairings.map(({ id, questionId, provider }) => ({ pairingId: id, questionId, provider })), remainingMs };
       return json(result, 200);
     }
     if (route !== "reports" || request.method !== "POST") return json({ error: "method" }, 405);

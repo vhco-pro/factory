@@ -719,6 +719,12 @@ h3 { font-size: 1.0625rem; font-weight: 680; line-height: 1.34; text-wrap: prett
 .owner-holds ul { list-style: none; padding: 0; margin: 0; }
 .owner-holds li { display: grid; gap: .15rem; padding: .35rem 0; }
 .owner-holds li span, .history-evidence { color: var(--muted); }
+.hub-questions[data-report-state="stale"]::before {
+  display: block;
+  color: var(--attention);
+  content: "Last observed decisions";
+  margin-bottom: .5rem;
+}
 .hold-count { display: inline-flex; gap: .35rem; align-items: center; }
 .history-group + .history-group { border-top: 1px solid var(--line); }
 .history-row { display: grid; grid-template-columns: minmax(7rem, 11rem) minmax(12rem, 1fr) minmax(8rem, auto); align-items: baseline; gap: .25rem .8rem; padding: .7rem .15rem; }

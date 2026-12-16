@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "start": "bun src/server.ts",
     "publish:report": "bun src/publish.ts",
-    "check": "bun run typecheck && bun test && bun run build"
+    "test:browser": "playwright test",
+    "check": "bun run typecheck && bun test tests/*.test.ts && bun run build && bun run test:browser"
   },
   "devDependencies": {
     "@playwright/test": "1.58.2",

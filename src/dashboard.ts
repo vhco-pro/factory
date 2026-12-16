@@ -1011,7 +1011,8 @@ function privateDashboard(config: BrowserConfig) {
         status: statusLabels[run.state] ?? run.state, time: run.time, evidence: run.evidence, note: run.detail,
         observation: report.observations?.[run.id] })),
       ...report.deliveries.map((delivery) => ({ id: "delivery:" + delivery.id, kind: "Delivery", title: delivery.title,
-        status: "Delivered", time: delivery.recordedAt, evidence: delivery.source, note: delivery.detail,
+        status: "Delivered", time: delivery.recordedPrecision === "day" ? delivery.recordedAt.slice(0, 10) : delivery.recordedAt,
+        evidence: delivery.source, note: delivery.detail,
         observation: report.observations?.[delivery.id] })),
       ...report.sessions.filter(isArchived).map((session) => ({ id: "session:" + session.id, kind: "Archived session", title: session.name,
         status: sessionStates[session.state], time: session.checkedAt ?? undefined, evidence: undefined, note: session.activity,
@@ -1194,6 +1195,9 @@ function privateDashboard(config: BrowserConfig) {
     node.innerHTML = `<strong class="report-state ${state}">${labels[state]}</strong>`
       + (messages[state] ? `<span>${messages[state]}</span>` : "")
       + (lastReadAt ? `<span>Last read <time datetime="${text(lastReadAt)}">${text(dateTime.format(new Date(lastReadAt)))}</time></span>` : "");
+    const inboxCount = element("decision-count");
+    inboxCount.hidden = state !== "fresh" || !(retained?.report?.questions.length);
+    element("workstream-questions").setAttribute("data-report-state", state);
     element("workstream-view").hidden = !retained?.report;
     updateLinks();
   }
