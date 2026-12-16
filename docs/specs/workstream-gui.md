@@ -191,6 +191,29 @@ Run the viewer locally with a read-only source and use the same report across
 all four views. A successful preview read carries no publication, pairing,
 reply or scheduling authority. [Mac workstream ledger](https://github.com/michielvha/vh-adlc/issues/179)
 
+### Plugin and dashboard boundary
+
+The vh-adlc plugin runs the normal status pass, scheduling and owner-answer
+recording with the dashboard absent. Report preparation is opt-in. The workstream
+CLI accepts a versioned report from a Markdown or typed source. The private hub
+displays the owner-published report, and the same cockpit can read either hub
+reports or the public preview. A different producer can supply typed facts via the
+existing CLI without depending on the vh-adlc orchestrator skill.
+
+The first live integration exercise uses one Mac workstream. Confirm that
+the CLI prepares a report with the hub stopped, then publish that exact
+report through the owner-controlled path and compare the results across
+Overview, Board, List and Canvas. Keep source identity and observation time
+visible across the switch. Try the paired Claude and Codex links in the private
+hub using the existing pairing rules. The plugin's regular workflow must still
+work when the dashboard is stopped or disabled.
+
+On 2026-12-16, the checkout at `0bad1a90` prepared the live Mac report before
+starting a disposable hub. Its authenticated HTTPS read returned the same
+report at publication revision 1, with 29 sessions, 29 decisions, 9 deliveries
+and 46 forge references. This exercise used the fixture's owner socket and
+did not exercise terminal approval or native pairing.
+
 The dashboard stays open source and the same views are available without a
 paid tier. The installed hub retains trusted local HTTPS and its existing
 checks for owner-verified Claude and exact Codex handoffs. Conversations,
