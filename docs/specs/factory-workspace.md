@@ -1,6 +1,6 @@
 ---
-status: draft
-status_description: "Revised after independent review and ready for owner acceptance."
+status: planned
+status_description: "The owner accepted the reviewed Factory workspace scope."
 issue: null
 goal: "An owner follows a live workstream and answers its open decisions through a private, independently hosted dashboard."
 covers:
@@ -126,6 +126,7 @@ None. The Fedora target, public source repository and private deployment are the
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-16 | R-1 | spec | `35a90acc48f3cac8137c87f61fee7e7275058b70` | gpt-6.2-sol | procedural | 12 should-fix findings |
+| 2026-12-16 | R-1 | spec | `8f7dfaf1cba7972336fe3ad20c928ab132305b3d` | n/a | n/a | accepted by owner |
 
 ### R-1
 
