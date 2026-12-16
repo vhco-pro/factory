@@ -276,6 +276,7 @@ const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check
   String.raw`(?: by (?:[^();]|\([^()]*\))+)?`;
 const unverifiedAuxiliary = String.raw`(?:still )?(?:(?:has|have|had) (?:not|never)|(?:has|have|had)n['’]t) (?:yet )?`;
 const verificationPastParticiple = String.raw`(?:independently )?(?:checked|verified|confirmed|validated|substantiated)`;
+const verificationRecency = String.raw`(?: (?:yet|so far|to date))?`;
 const unverifiedPerfect = String.raw`${unverifiedAuxiliary}been ${verificationPastParticiple}`;
 const unverifiedPredicate = String.raw`(?:(?:is|are|was|were|remains?) (?:(?:still|currently|now) )?${uncertainty}|${unverifiedPerfect})`;
 const activeUnverifiedPredicate = String.raw`${questionActor} ${unverifiedAuxiliary}${verificationPastParticiple}`;
@@ -283,7 +284,7 @@ const referentialUncertainty = String.raw`(?:${referentialClaim} ${unverifiedPre
   String.raw`${activeUnverifiedPredicate} ${referentialClaim})`;
 const referentialRehearsal = String.raw`${referentialClaim} ${nominalRehearsal}` +
   String.raw`(?: (?:for|of|during|before|after|to) (?:[^();]|\([^()]*\))+)?`;
-const referentialQualification = String.raw`(?:${referentialUncertainty}\b|${referentialRehearsal})`;
+const referentialQualification = String.raw`(?:${referentialUncertainty}${verificationRecency}\b|${referentialRehearsal})`;
 const uncertaintyNote = String.raw`(?:(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?|` +
   String.raw`${referentialQualification})${uncertaintyContext}` +
   String.raw`(?: (?:because|due to|until|while|since) (?:[^();]|\([^()]*\))+)?`;
@@ -564,7 +565,7 @@ const independentRehearsal = new RegExp("^" + rehearsalActivity, "i");
 const noteContrast = String.raw`(?:but|while|yet|whereas|although|(?:even )?though)`;
 const noteConnector = String.raw`(?:,?\s+${noteContrast}\s+|(?<listJoin>,?\s+and\s+|,\s*)|[\u2013\u2014]\s*| - |(?<colon>:\s*))`;
 const activeNoteVerification = new RegExp(
-  String.raw`^(?<pending>${activeUnverifiedPredicate}) (?<items>${addressedReportItems})\.?$`, "i");
+  String.raw`^(?<pending>${activeUnverifiedPredicate}) (?<items>${addressedReportItems})${verificationRecency}\.?$`, "i");
 const qualificationNoteBoundary = new RegExp(reportLiteral + String.raw`|(?<boundary>[.!?;](?=\s|$)|` +
   String.raw`${noteConnector}(?=(?<named>${namedNoteClause})|(?<referential>${referentialQualification})|(?<activity>${rehearsalActivity})|` +
   String.raw`(?<verification>${rawReportVerification}|${activeUnverifiedPredicate} ${addressedReportItems})|` +
