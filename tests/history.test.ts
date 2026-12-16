@@ -29,10 +29,12 @@ test("timestamp precision sorts by the actual instant rather than the spelling",
 
 test("a later publication corrects a shared note without adding a duplicate", () => {
   const scope = new Set(same.workstreams);
-  const notes = historyTimeline([
+  const rows = [
     { id: "original", time: "2026-12-15", observedAt: "2026-12-15T12:00:00Z", observation: same },
     { id: "correction", time: "2026-12-14", observedAt: "2026-12-16T12:00:00Z",
       observation: { ...same, note: "Corrected source text" } },
-  ], scope);
+  ];
+  const notes = historyTimeline(rows, scope);
   expect(notes.map(({ note }) => note)).toEqual(["Corrected source text", undefined]);
+  expect(historyTimeline([rows[0]], scope, rows)[0].note).toBe("Corrected source text");
 });

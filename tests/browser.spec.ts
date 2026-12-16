@@ -58,6 +58,10 @@ test("work filters persist between Board, List, Canvas and Runs and recover from
   await expect(page.locator("#cockpit-runs").getByText("Published the exact build")).toBeVisible();
   await page.getByLabel("Archive", { exact: true }).selectOption("all");
   await expect(page.locator("#cockpit-runs a[href='https://github.com/example/work/issues/41']").first()).toBeVisible();
+  await finished.check();
+  await page.getByRole("link", { name: "Browse archived sessions" }).click();
+  await expect(page.getByLabel("Archive", { exact: true })).toHaveValue("archived");
+  await expect(finished).toBeChecked();
   expect(errors).toEqual([]);
 });
 
@@ -89,9 +93,20 @@ test("the owner sees the exact reply before delivery and the enrolled CLI can ac
   expect(released.reply).toBe("decision: go");
   expect((await adapter("take", attempt.id)).status()).toBe(409);
   expect((await adapter("poll")).status()).toBe(409);
+  const reportPath = `/api/v1/rehearsal/${scope}`;
+  const { report } = await (await page.request.get(reportPath + "/view")).json();
+  const updated = await page.request.post(reportPath + "/reports", { headers: { authorization: `Bearer ${publisher}` },
+    data: { protocol: 1, epoch: "fixture", sequence: 2, report: { ...report, questions: [] } } });
+  expect(updated.status()).toBe(201);
   expect(await (await adapter("ack", attempt.id)).json()).toMatchObject({ state: "accepted", provider: "codex" });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText("Codex adapter acknowledged the reply", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Reply receipts" }).getByText("Codex adapter acknowledged the reply")).toBeVisible();
+});
+
+test("the inbox lists authorized sibling decisions before the selected workstream has a report", async ({ page }) => {
+  await page.goto("/?workspace=test&workstream=empty#decisions");
+  await expect(page.getByRole("link", { name: "Which build should ship?", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Verify the Fedora result?", exact: true })).toBeVisible();
 });
 
 test("Runs reveals a shared observation only while both authorized workstreams are selected", async ({ page }) => {

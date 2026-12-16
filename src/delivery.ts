@@ -47,10 +47,12 @@ export function decisionDelivery(store: ReturnType<typeof reportStore>, journal:
   return {
     view(stream: DeliveryStream, questions: FactoryReport["questions"]) {
       const current = now();
-      const statuses = questions.flatMap(({ id }) => {
+      const currentQuestions = new Set(questions.map(({ id }) => id));
+      const activeStatuses = questions.flatMap(({ id }) => {
         const status = journal.status(scope(stream), id, current);
         return status ? [{ questionId: id, ...status }] : [];
       });
+      const statuses = [...activeStatuses, ...journal.receipts(scope(stream), current).filter(({ questionId }) => !currentQuestions.has(questionId))];
       const offers = (stream.delivery ?? []).flatMap((grant) => {
         const bound = target(stream, grant);
         if (!bound || statuses.some(({ questionId }) => questionId === bound.pairing.questionId)) return [];

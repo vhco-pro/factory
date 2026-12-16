@@ -6,7 +6,9 @@ export function ownerHolds<T extends { number: number; title: string; next?: str
   return queue.filter(({ next }) => next && /\bawaits (?:owner )?(?:acceptance|approval)\b/i.test(next));
 }
 
-export function historyTimeline<T extends { id: string; time?: string; observedAt?: string; observation?: Observation }>(entries: T[], selected: ReadonlySet<string>) {
+export function historyTimeline<T extends { id: string; time?: string; observedAt?: string; observation?: Observation }>(
+  entries: T[], selected: ReadonlySet<string>, observed = entries,
+) {
   const seen = new Set<string>();
   const time = (value: string | undefined) => {
     const instant = value ? Date.parse(value) : NaN;
@@ -15,7 +17,7 @@ export function historyTimeline<T extends { id: string; time?: string; observedA
   const sorted = entries.toSorted((left, right) => time(right.time) - time(left.time) || left.id.localeCompare(right.id));
   const keyOf = ({ id, workstreams }: Observation) => JSON.stringify([id, workstreams.toSorted()]);
   const latest = new Map<string, { at: number; note: string }>();
-  for (const row of sorted) {
+  for (const row of observed) {
     const observation = row.observation;
     if (!observation) continue;
     const key = keyOf(observation);

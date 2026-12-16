@@ -599,6 +599,7 @@ function privateDashboard(config: BrowserConfig) {
         }
       }
     }
+    updateAttention();
   }
 
   function link(label: string, href: string, reference?: Pick<ForgeReference, "kind" | "number">) {
@@ -738,6 +739,7 @@ function privateDashboard(config: BrowserConfig) {
     }).join("");
     if (node.innerHTML !== markup) node.innerHTML = markup;
     node.hidden = !siblings.length;
+    if (!retained?.report) element("workstream-view").hidden = currentView !== "decisions" || !siblings.length;
   }
 
   async function loadAttention(current: number) {
@@ -823,7 +825,7 @@ function privateDashboard(config: BrowserConfig) {
       <h3 id="hold-title">Queue holds <span>${holds.length}</span></h3>
       ${nextStepRows(holds, new Set(holds.map(({ number }) => number)))}</section>`);
     if (config.rehearsal?.length) list.insertAdjacentHTML("beforeend", `<section class="panel overview-card reply-rehearsal" aria-labelledby="rehearsal-title">
-      <h3 id="rehearsal-title">Try a reply</h3><p>This sample goes to Factory's test receiver. Your workstream and chats stay as they are.</p>
+      <h3 id="rehearsal-title">Try a reply</h3><p>This sample goes to Factory's test receiver.</p>
       <ul class="ask-options">${config.rehearsal.map((sample) => `<li class="choice-row"><div class="choice-summary">
         <strong>${text(sample.label)}</strong><p>${text(sample.detail)}</p></div>
         <button type="button" class="cockpit-button" data-rehearsal-choice="${text(sample.id)}">Choose ${text(sample.label.toLowerCase())}</button>
@@ -835,13 +837,17 @@ function privateDashboard(config: BrowserConfig) {
     unconfirmed: "Delivery unconfirmed. Check the original chat before replying again.",
     expired: "This reply expired before delivery." };
 
+  function deliveryCaption(status: NonNullable<PrivateView["delivery"]>["statuses"][number]) {
+    return status.state === "accepted" ? `${status.provider === "claude" ? "Claude" : "Codex"} adapter acknowledged the reply` :
+      deliveryStatuses[status.state];
+  }
+
   function updateDelivery() {
     for (const card of questions.querySelectorAll<HTMLElement>("[data-hub-question]")) {
       const questionId = card.dataset.hubQuestion;
       const statusNode = card.querySelector<HTMLElement>("[data-delivery-status]")!;
       const status = retained?.delivery?.statuses.find((item) => item.questionId === questionId);
-      const content = !status ? "" : status.state === "accepted" ?
-        `${status.provider === "claude" ? "Claude" : "Codex"} adapter acknowledged the reply` : deliveryStatuses[status.state];
+      const content = status ? deliveryCaption(status) : "";
       if (statusNode.textContent !== content) statusNode.textContent = content;
       statusNode.hidden = !status;
       for (const row of card.querySelectorAll<HTMLElement>("[data-delivery-choice]")) {
@@ -852,6 +858,15 @@ function privateDashboard(config: BrowserConfig) {
         if (container.innerHTML !== markup) container.innerHTML = markup;
       }
     }
+    const currentQuestions = new Set(retained?.report?.questions.map(({ id }) => id));
+    const closed = retained?.delivery?.statuses.filter(({ questionId }) => !currentQuestions.has(questionId)) ?? [];
+    const receipts = element("closed-decision-receipts");
+    const markup = closed.length ? `<section class="panel overview-card" aria-labelledby="closed-receipts-title">
+      <h3 id="closed-receipts-title">Reply receipts</h3><ul class="receipt-list">${closed.map((status) =>
+        `<li><strong>${text(deliveryCaption(status))}</strong><span>Question ${text(status.questionId)} · Receipt ${text(status.id.slice(0, 8))}</span></li>`).join("")}</ul>
+      </section>` : "";
+    if (receipts.innerHTML !== markup) receipts.innerHTML = markup;
+    receipts.hidden = !closed.length;
   }
 
   questions.addEventListener("click", (event) => {
@@ -1301,7 +1316,7 @@ function privateDashboard(config: BrowserConfig) {
     const rows = candidates.filter((row) => matchesFilters({ kind: row.kind, status: row.status, workstream: row.scope,
       search: row.search.filter((value): value is string => value !== undefined),
       device: device(row.device), archived: row.archived, finished: row.finished }, preferences, "runs"));
-    const timeline = historyTimeline(rows, new Set(selected));
+    const timeline = historyTimeline(rows, new Set(selected), candidates);
     const date = (value: string | undefined) => !value ? "Date not recorded" :
       /^\d{4}-\d{2}-\d{2}$/.test(value) ? ledgerDate.format(new Date(value)) : deliveryTime.format(new Date(value));
     const historyEvidence = (address?: string) => {
@@ -1373,7 +1388,7 @@ function privateDashboard(config: BrowserConfig) {
       return;
     }
     if (trigger.hasAttribute("data-show-archive")) {
-      preferences = { ...preferences, archive: "archived", hideFinished: false };
+      preferences = { ...preferences, archive: "archived" };
       saveFilters();
       return;
     }
@@ -1516,9 +1531,9 @@ function privateDashboard(config: BrowserConfig) {
     node.innerHTML = `<strong class="report-state ${state}">${labels[state]}</strong>`
       + (messages[state] ? `<span>${messages[state]}</span>` : "")
       + (lastReadAt ? `<span>Last read <time datetime="${text(lastReadAt)}">${text(dateTime.format(new Date(lastReadAt)))}</time></span>` : "");
-    updateAttention();
     element("workstream-questions").setAttribute("data-report-state", state);
     element("workstream-view").hidden = !retained?.report;
+    updateAttention();
     updateLinks();
     updateDelivery();
   }

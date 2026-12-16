@@ -69,6 +69,8 @@ export function dispatchJournal(path: string, provision = false, markerPath = ":
     const advance = marker.query("UPDATE checkpoint SET position = ? WHERE id = ?");
     const advanceJournal = db.query("UPDATE checkpoint SET position = ? WHERE id = ?");
     const get = db.query<Attempt, [string, string]>("SELECT * FROM attempts WHERE scope = ? AND question = ?");
+    const receipts = db.query<Attempt, [string]>(`SELECT * FROM attempts WHERE scope = ? AND claimed IS NOT NULL
+      ORDER BY COALESCE(accepted, taken, claimed) DESC, id LIMIT 200`);
     const insert = db.query("INSERT INTO attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)");
     const markClaim = db.query("UPDATE attempts SET claimed = ? WHERE id = ? AND claimed IS NULL");
     const markTaken = db.query("UPDATE attempts SET taken = ? WHERE id = ? AND taken IS NULL");
@@ -128,6 +130,9 @@ export function dispatchJournal(path: string, provision = false, markerPath = ":
       status(scope: string, question: string, now: number) {
         const row = get.get(scope, question);
         return row && status(row, now);
+      },
+      receipts(scope: string, now: number) {
+        return receipts.all(scope).map((row) => ({ questionId: row.question, ...status(row, now) }));
       },
       close() {
         db.close();
