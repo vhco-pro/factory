@@ -1402,7 +1402,12 @@ function privateDashboard(config: BrowserConfig) {
     const tickets = (report.queue ?? []).map((ticket) => ({ value: ticket, row: field("ticket", "queued",
       ["#" + ticket.number, ticket.title, ticket.next], { device: ticket.sessionId ? sessionById.get(ticket.sessionId)?.host : undefined }) }));
     const questions = report.questions.map((question) => ({ value: question, row: field("question", "open",
-      [question.title, question.reason], { device: question.sessionId ? sessionById.get(question.sessionId)?.host : undefined }) }));
+      [question.title, question.reason, question.source, question.target ?? undefined,
+        ...[question.source, question.target].flatMap((address) => {
+          const ref = address && referenceAt(report.referenceRepository, address);
+          if (!ref || !report.referenceRepository) return [];
+          return [`#${ref.number}`, `${report.referenceRepository.replace(/^https:\/\/github\.com\//u, "")}#${ref.number}`];
+        })], { device: question.sessionId ? sessionById.get(question.sessionId)?.host : undefined }) }));
     const deliveries = report.deliveries.map((delivery) => ({ value: delivery, row: field("delivery", "delivered",
       [delivery.title, delivery.source], { finished: true }) }));
     const runs = (report.recordedRuns ?? []).map((run) => ({ value: run, row: field("run", run.state, [run.title, run.evidence],
@@ -1512,6 +1517,9 @@ function privateDashboard(config: BrowserConfig) {
       + (messages[state] ? `<span>${messages[state]}</span>` : "")
       + (lastReadAt ? `<span>Last read <time datetime="${text(lastReadAt)}">${text(dateTime.format(new Date(lastReadAt)))}</time></span>` : "");
     element("workstream-questions").setAttribute("data-report-state", state);
+    if (state !== "fresh") {
+      for (const badge of document.querySelectorAll("[data-current-ruling]")) badge.textContent = "Applicability unverified · Last checked evidence";
+    }
     element("workstream-view").hidden = !retained?.report;
     updateAttention();
     updateLinks();
@@ -1523,7 +1531,6 @@ function privateDashboard(config: BrowserConfig) {
     freshness = undefined;
     linksConfirmed = false;
     state = "stale";
-    for (const badge of document.querySelectorAll("[data-current-ruling]")) badge.textContent = "Applicability unverified · Last checked evidence";
     renderStatus();
   }
 
@@ -1557,7 +1564,7 @@ function privateDashboard(config: BrowserConfig) {
       const next = await response.json() as PrivateView;
       if (current !== sequence) return;
       lastReadAt = new Date().toISOString();
-      const different = next.revision !== retained?.revision || next.storeId !== retained?.storeId || next.state !== retained?.state ||
+      const different = next.revision !== retained?.revision || next.storeId !== retained?.storeId || next.state !== state ||
         JSON.stringify(next.context) !== JSON.stringify(retained?.context);
       retained = next;
       state = next.state;

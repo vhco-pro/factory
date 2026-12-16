@@ -97,12 +97,14 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       return `<li><button type="button" class="explorer-relation" data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" aria-pressed="${selectedEdge === edge.id}">
         <span>${relation(edge, selected)}</span><strong>${title(peer)}</strong></button>${blocked.length ? `<small>Hidden by ${escape(blocked.join(", "))}</small>` : ""}</li>`;
     }).join("");
-    const active = relationships.find(({ id }) => id === selectedEdge);
+    const active = graph?.edges.find(({ id }) => id === selectedEdge);
     let evidence = "";
     if (active) {
       const peer = nodes.get(active.from === selected ? active.to : active.from)!;
       const sources = active.source ? [active.source, ...active.otherSources ?? []] : [];
-      evidence = `<section class="explorer-evidence"><h4>${relation(active, selected)} ${title(peer)}</h4>
+      const neighboring = active.from !== selected && active.to !== selected;
+      const from = nodes.get(active.from)!;
+      evidence = `<section class="explorer-evidence"><h4>${neighboring ? `${title(from)} · ` : ""}${relation(active, neighboring ? active.from : selected)} ${title(peer)}</h4>
         ${active.state ? `<p>${edgeState[active.state]}</p>` : ""}
         ${sources.map((source, index) => `<p>${escape(source.excerpt)}</p><p>${link(index === 0 ? "Dependency source" : "Other recorded source", source.url)}</p>`).join("")}
         ${!sources.length && focused.source ? `<p>${link("Work item source", focused.source)}</p>` : ""}
@@ -156,19 +158,25 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       geometryKey = key;
       const coordinates = new Map(neighborhood.nodes.map((node) => [node.id, position(node, selected, neighborhood.edges)]));
       height = Math.max(435, ...[...coordinates.values()].map(({ y }) => y + spacing));
+      const pair = new Set(neighborhood.edges.map(({ from, to }) => `${from}\n${to}`));
       const lines = neighborhood.edges.map((edge) => {
         const from = coordinates.get(edge.from)!;
         const to = coordinates.get(edge.to)!;
         const right = from.x < to.x;
-        const x1 = from.x + (right || from.x === to.x ? box : 0);
-        const x2 = to.x + (right ? 0 : box);
-        const y1 = from.y + 38;
-        const y2 = to.y + 38;
-        const bend = from.x === to.x ? x1 + 16 : (x1 + x2) / 2;
+        const sameColumn = from.x === to.x;
+        const reciprocal = pair.has(`${edge.to}\n${edge.from}`);
+        const clockwise = edge.from < edge.to;
+        const rightSide = !reciprocal || clockwise;
+        const x1 = from.x + (sameColumn ? rightSide ? box : 0 : right ? box : 0);
+        const x2 = to.x + (sameColumn ? rightSide ? box : 0 : right ? 0 : box);
+        const offset = reciprocal && !sameColumn ? clockwise ? 15 : -15 : 0;
+        const y1 = from.y + 38 + offset;
+        const y2 = to.y + 38 + offset;
+        const bend = sameColumn ? x1 + (rightSide ? 16 : -16) : (x1 + x2) / 2;
         const label = edge.kind === "depends-on" ? "Depends on" : edge.kind === "decision-for" ? "Decision for" : edge.kind === "run-for" ? "Run for" : "Belongs to";
         return `<g data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" data-incident="${edge.from === selected || edge.to === selected}">
           <path d="M${x1} ${y1} C${bend} ${y1},${bend} ${y2},${x2} ${y2}" marker-end="url(#explorer-arrow)"/>
-          <text x="${bend}" y="${(y1+y2)/2 - 7}" text-anchor="middle">${label}</text></g>`;
+          <text x="${sameColumn ? rightSide ? bend - 3 : bend + 3 : bend}" y="${(y1+y2)/2 - 7}" text-anchor="${sameColumn ? rightSide ? "end" : "start" : "middle"}">${label}</text></g>`;
       });
       paneGraph.innerHTML = `<svg class="explorer-map" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
         <defs><marker id="explorer-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z"/></marker></defs>
@@ -219,7 +227,10 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     }
     if (listMode) {
       const page = canvasNeighborhood(graph, selected, visible, expanded);
-      paneList.innerHTML = `<h3>Shown work items</h3><ul>${page.nodes.map((node) => `<li>${button(node)}<small>${escape(nodeState[node.status] ?? node.status)}</small></li>`).join("")}</ul>`;
+      const neighboring = page.edges.filter((edge) => edge.from !== selected && edge.to !== selected && edge.kind !== "belongs-to");
+      paneList.innerHTML = `<h3>Shown work items</h3><ul>${page.nodes.map((node) => `<li>${button(node)}<small>${escape(nodeState[node.status] ?? node.status)}</small></li>`).join("")}</ul>
+        ${neighboring.length ? `<h3>Relationships between neighbors</h3><ul>${neighboring.map((edge) =>
+          `<li><button class="cockpit-button" data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" aria-pressed="${selectedEdge === edge.id}">${title(nodes.get(edge.from)!)} · ${relation(edge, edge.from)} ${title(nodes.get(edge.to)!)}</button></li>`).join("")}</ul>` : ""}`;
     }
     const markup = inspectMarkup(focused, relationships);
     const active = document.activeElement as HTMLElement | null;
@@ -248,10 +259,13 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     selected = id;
     selectedEdge = "";
     relationshipLimit = 12;
-    if (!paneGraph.querySelector(`.explorer-node[data-canvas-id="${CSS.escape(id)}"]`)) {
+    if (!paneGraph.querySelector(`.explorer-node[data-canvas-id="${CSS.escape(id)}"]`) && graph) {
+      const mounted = new Set([...paneGraph.querySelectorAll<HTMLElement>(".explorer-node")].map((node) => node.dataset.canvasId));
       expanded = new Set();
-      slots = new Map();
-      layoutFocus = id;
+      if (!canvasRelationships(graph, id).some(({ from, to }) => mounted.has(from === id ? to : from))) {
+        slots = new Map();
+        layoutFocus = id;
+      }
     }
     preset = id;
     const state = { factoryCanvas: options.scope, filters };
@@ -294,6 +308,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     } else if (action === "edge" && id) {
       selectedEdge = id;
       draw();
+      if (narrow.matches && !dialog.open) openDetails(one('[data-canvas-action="details"]'));
       const area = dialog.open ? dialog : inspector;
       area.querySelector<HTMLElement>(".explorer-evidence button")?.focus({ preventScroll: true });
     } else if (action === "expand" && node) {

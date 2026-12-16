@@ -37,7 +37,9 @@ if (import.meta.main) {
     const source = { kind: "issue", url: subject + "#issuecomment-99", scope: [workstream], digest: "b".repeat(64),
       checkedAt: observedAt, expiresAt: new Date(Date.parse(observedAt) + 3600_000).toISOString(), excerpt: "Use PR 340 as the integration base." };
     return { dependencies: [{ from: subject, to: "https://github.com/example/work/pull/340", title: "Cleanup integration base",
-      state: "base-available", source }, ...Array.from({ length: 92 }, (_, index) => ({ from: subject,
+      state: "base-available", source }, { from: subject, to: "https://github.com/example/work/issues/319", title: "Cycle partner", state: "blocked", source },
+      { from: "https://github.com/example/work/issues/319", to: subject, title: "Scratch placement", state: "blocked", source },
+      ...Array.from({ length: 92 }, (_, index) => ({ from: subject,
       to: `https://github.com/example/work/pull/${5100 + index}`, title: `Fixture dependency ${index + 1}`, state: "unverified", source }))],
       rulings: [{ id: "earlier", title: "Use direct command recovery", subject,
       key: "recovery", revision: "standing", source, relatedTo: { subject, key: "revision-acceptance", revision: "90e3aa78" } }] };
@@ -65,7 +67,7 @@ if (import.meta.main) {
   for (const { workspace, workstream } of streams) {
     if (workstream === "empty") continue;
     const source = workspace === "triage" ? { ...legacyReport, sessions: [], queue: [{ number: 318, title: "Scratch placement",
-      next: "Reviewed scope awaits acceptance at local `90e3aa78`.", sessionId: null }],
+      next: "Reviewed scope awaits acceptance at local `90e3aa78`.", sessionId: null }, { number: 319, title: "Cycle partner", sessionId: null }],
       questions: [{ id: "question-1", sessionId: null, title: "Scratch placement awaits acceptance at local `90e3aa78`.",
         reason: "Reviewed scope awaits acceptance at local `90e3aa78`.", source: "https://github.com/example/work/issues/318", options: [] }],
     } : workstream === "fedora" ? { ...legacyReport, referenceRepository: "https://github.com/example/fedora",

@@ -144,6 +144,8 @@ test("the Canvas inspector reaches dependencies beyond the graph cap with the ke
   if (narrow) await pane.getByRole("button", { name: "Details", exact: true }).click();
   const details = pane.getByRole(narrow ? "dialog" : "complementary", { name: "Canvas inspector" });
   const edge = details.getByRole("button", { name: "Depends on Fixture dependency 92", exact: true });
+  const originalNode = pane.locator('.explorer-node[data-canvas-id="ticket:318"]').locator("..");
+  const originalCoordinates = await Promise.all([originalNode.getAttribute("x"), originalNode.getAttribute("y")]);
   await expect(edge).toHaveCount(0);
   for (let pageIndex = 0; pageIndex < 7; pageIndex++) {
     await details.getByRole("button", { name: "Show more relationships" }).press("Enter");
@@ -152,10 +154,49 @@ test("the Canvas inspector reaches dependencies beyond the graph cap with the ke
   await expect(details.getByRole("link", { name: "Dependency source" })).toBeVisible();
   await details.getByRole("button", { name: "Focus Fixture dependency 92" }).press("Enter");
   await expect(details.getByRole("heading", { name: "Fixture dependency 92", exact: true })).toBeVisible();
+  expect(await Promise.all([originalNode.getAttribute("x"), originalNode.getAttribute("y")])).toEqual(originalCoordinates);
   await details.getByRole("button", { name: "Back to Scratch placement" }).press("Enter");
   await expect(details.getByRole("heading", { name: "Scratch placement", exact: true })).toBeVisible();
   expect(await pane.locator(".explorer-node").count()).toBeLessThanOrEqual(30);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => document.documentElement.clientWidth));
+});
+
+test("linked issues are searchable across views and neighboring cycle edges retain distinct evidence", async ({ page, browserName }) => {
+  const scope = browserName === "firefox" ? "acceptance-phone" : "acceptance-desktop";
+  await page.goto(`/?workspace=triage&workstream=${scope}#board`);
+  await page.getByRole("searchbox", { name: "Search" }).fill("#318");
+  await expect(page.locator("#cockpit-board .board-lane").getByRole("button", { name: /Scratch placement awaits acceptance/ })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search" }).clear();
+  await page.goto(`/?workspace=triage&workstream=${scope}#canvas`);
+  const canvas = page.locator("#cockpit-canvas");
+  if (browserName === "firefox") await canvas.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "Graph", exact: true }).click();
+  const pair = canvas.locator('.explorer-edges g[data-canvas-id^="depends-on:ticket:"]');
+  await expect(pair).toHaveCount(2);
+  const labels = await pair.locator("text").evaluateAll((texts) => texts.map((label) => `${label.getAttribute("x")},${label.getAttribute("y")}`));
+  expect(new Set(labels).size).toBe(2);
+  await pair.first().locator("text").click();
+  const inspector = canvas.getByRole(browserName === "firefox" ? "dialog" : "complementary", { name: "Canvas inspector" });
+  await expect(inspector.getByRole("link", { name: "Dependency source" })).toBeVisible();
+});
+
+test("an unavailable refresh keeps the prior evidence and clears its current badge", async ({ page, browserName }) => {
+  const scope = browserName === "firefox" ? "acceptance-phone" : "acceptance-desktop";
+  let outage = false;
+  await page.route(`**/api/v1/triage/${scope}/view`, async (route) => {
+    if (outage) { await route.fulfill({ status: 503, body: "Fixture source outage" }); return; }
+    const response = await route.fetch();
+    const view = await response.json();
+    view.context.questions["question-1"].rows[0].state = "current";
+    await route.fulfill({ response, json: view });
+  });
+  await page.goto(`/?workspace=triage&workstream=${scope}#decisions`);
+  const evidence = page.locator('[data-hub-question="question-1"] .decision-evidence');
+  await expect(evidence.getByText("Current", { exact: true })).toBeVisible();
+  outage = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator("#read-status").getByText("Stale", { exact: true })).toBeVisible();
+  await expect(evidence.getByText("Applicability unverified · Last checked evidence", { exact: true })).toBeVisible();
+  await expect(evidence.getByRole("link", { name: "Evidence source" })).toBeVisible();
 });
 
 test("an acceptance hold shows choices and keeps its draft bound to the reviewed revision", async ({ page, browserName }) => {
