@@ -15,8 +15,6 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      FACTORY_ARTIFACTS: ${{ runner.temp }}/factory-artifacts
     steps:
       - name: Verify the selected commit
         env:
@@ -35,11 +33,12 @@ jobs:
           bunx playwright install --with-deps --only-shell chromium firefox
           bun run check
       - run: |
-          sh scripts/build-candidate.sh "$GITHUB_SHA" "$FACTORY_ARTIFACTS"
-          sh scripts/build-adapter.sh "$GITHUB_SHA" "$FACTORY_ARTIFACTS"
-          sh scripts/smoke-candidate.sh "$GITHUB_SHA" "$FACTORY_ARTIFACTS"
+          factory_artifacts="$RUNNER_TEMP/factory-artifacts"
+          sh scripts/build-candidate.sh "$GITHUB_SHA" "$factory_artifacts"
+          sh scripts/build-adapter.sh "$GITHUB_SHA" "$factory_artifacts"
+          sh scripts/smoke-candidate.sh "$GITHUB_SHA" "$factory_artifacts"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: factory-${{ github.sha }}
-          path: ${{ env.FACTORY_ARTIFACTS }}
+          path: ${{ runner.temp }}/factory-artifacts
           if-no-files-found: error
