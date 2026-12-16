@@ -5,6 +5,8 @@ import type { AttentionScope, DashboardView, DeliveryOffer, FactoryReport, Histo
 import { acceptanceChoices, acceptanceDraft, draftChoice, type DraftChoice } from "./decision-draft";
 import { defaultFilters, facets, matchesFilters, readFilters, toggleValue, type Facet, type FilterRow } from "./filters";
 import { historyTimeline, ownerHolds } from "./history";
+import { setupCanvas } from "./canvas";
+import type { DecisionEvidence } from "./context";
 
 const escapeCharacters: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const text = (value: string | number) => String(value).replace(/[&<>"']/g, (character) => escapeCharacters[character]);
@@ -530,7 +532,6 @@ function privateDashboard(config: BrowserConfig) {
     if (pendingSample) void confirmRehearsal(pendingSample);
   });
   let currentView: View = "overview";
-  let zoom = 100;
   const filterKey = "factory.filters:" + config.scope;
   const draftSelections = new Map<string, DraftChoice>();
   const filterBar = element("factory-filters");
@@ -567,6 +568,16 @@ function privateDashboard(config: BrowserConfig) {
   element("unlinked-title").textContent = "Decision history";
   element("sessions-title").textContent = "Workstream queue";
   filters[0]?.parentElement?.setAttribute("aria-label", "Filter workstream queue");
+  const canvas = setupCanvas(element("cockpit-canvas"), {
+    scope: config.scope,
+    setFilters(next) { preferences = next; search.value = next.query; saveFilters(); },
+    evidence(node) {
+      const projection = retained?.context;
+      const prior = (node.questionId && projection?.questions[node.questionId]) ||
+        (node.hold ? projection?.holds[node.hold] : undefined);
+      return prior ? renderDecisionEvidence(prior) : "";
+    },
+  });
 
   function applyView(focus = false) {
     const [fragment, questionId] = window.location.hash.slice(1).split("/");
@@ -592,10 +603,13 @@ function privateDashboard(config: BrowserConfig) {
       breadcrumb.focus({ preventScroll: true });
       window.scrollTo({ top: 0 });
       if (currentView === "decisions" && questionId) {
-        const card = [...questions.querySelectorAll<HTMLElement>("[data-hub-question]")]
-          .find((card) => card.dataset.hubQuestion === questionId);
+        let id = "";
+        try { id = decodeURIComponent(questionId); } catch { /* Invalid addresses are treated as absent. */ }
+        const card = [...questions.querySelectorAll<HTMLElement>("[data-hub-question], [data-owner-hold]")]
+          .find((card) => card.dataset.hubQuestion === id || (card.dataset.ownerHold && `hold-${card.dataset.ownerHold}` === id));
         const heading = card?.querySelector("h3");
         if (heading) {
+          if (card instanceof HTMLDetailsElement) card.open = true;
           heading.tabIndex = -1;
           heading.focus();
         }
@@ -771,6 +785,26 @@ function privateDashboard(config: BrowserConfig) {
     </li>`).join("")}</ul>`;
   }
 
+  function renderDecisionEvidence(prior: DecisionEvidence | undefined) {
+    const labels = { current: "Current", superseded: "Superseded", conflict: "Conflicting records", unverified: "Applicability unverified",
+      related: "Related context · applicability unverified" };
+    if (!prior?.rows.length) return '<section class="decision-evidence"><h4>Prior decision</h4><p>No applicable decision evidenced.</p></section>';
+    const row = (decision: DecisionEvidence["rows"][number]) => {
+      const { source } = decision;
+      const stale = state !== "fresh" || Date.parse(source.expiresAt) <= Date.now();
+      const label = stale && decision.state === "current" ? labels.unverified : labels[decision.state];
+      const current = decision.state === "current" ? ' data-current-ruling=""' : "";
+      const why = decision.state === "related" ? "Recorded for a related choice" : "Matches the recorded subject and decision scope";
+      return `<div class="decision-evidence-row"><p class="decision-evidence-state"${current}>${label}${stale ? " · Last checked evidence" : ""}</p>
+        <strong>${text(decision.title)}</strong><p>${text(why)}</p><p>${text(source.excerpt)}</p>
+        <p class="muted">${text(decision.key)} · ${text(decision.revision)} · Checked ${text(dateTime.format(new Date(source.checkedAt)))}</p>
+        <p>${link("Evidence source", source.url)}${decision.replacement ? ` · ${link("Replacement decision", decision.replacement)}` : ""}</p></div>`;
+    };
+    return `<section class="decision-evidence"><h4>Prior decision</h4>${row(prior.rows[0])}
+      ${prior.rows.length > 1 ? `<details><summary>Other records (${prior.rows.length - 1})</summary>${prior.rows.slice(1).map(row).join("")}</details>` : ""}
+      ${prior.coverage !== "complete" ? "<small>Decision history coverage is incomplete or unknown.</small>" : ""}</section>`;
+  }
+
   function renderQuestions(report: HubReport, unfiltered: HubReport) {
     const list = element("workstream-question-list");
     const names = new Map(unfiltered.sessions.map(({ id, name }) => [id, name]));
@@ -808,6 +842,7 @@ function privateDashboard(config: BrowserConfig) {
       </dl>`}
       ${question.recommendation
         ? `<p><strong>Recommendation</strong> ${forgeText(question.recommendation)}</p>` : ""}
+      ${renderDecisionEvidence(retained?.context?.questions[question.id])}
       ${question.options.length ? `<ul class="ask-options">${question.options.map((option) => `
         <li class="choice-row${option.recommended ? " recommended-option" : ""}" data-delivery-choice="${text(option.id)}">
           <div class="choice-summary"><div class="choice-heading"><strong>${forgeText(option.label)}</strong>
@@ -841,7 +876,9 @@ function privateDashboard(config: BrowserConfig) {
     const holds = ownerHolds(unfiltered.queue ?? []);
     if (holds.length) list.insertAdjacentHTML("beforeend", `<section class="owner-holds" aria-labelledby="hold-title">
       <h3 id="hold-title">Queue holds <span>${holds.length}</span></h3>
-      ${nextStepRows(holds, new Set(holds.map(({ number }) => number)))}</section>`);
+      ${holds.map((hold) => `<details class="decision-hold" data-owner-hold="${hold.number}"><summary><h3>${text(cardLabel(hold.title))}</h3></summary>
+        <p>${forgeText(hold.next ?? "Awaiting owner review")}</p>${renderDecisionEvidence(retained?.context?.holds[hold.number])}
+        ${referenceRepository ? link(`Open issue #${hold.number}`, referenceUrl(referenceRepository, "issue", hold.number), { kind: "issue", number: hold.number }) : ""}</details>`).join("")}</section>`);
     if (config.rehearsal?.length) list.insertAdjacentHTML("beforeend", `<section class="panel overview-card reply-rehearsal" aria-labelledby="rehearsal-title">
       <h3 id="rehearsal-title">Try a reply</h3><p>This sample goes to Factory's test receiver.</p>
       <ul class="ask-options">${config.rehearsal.map((sample) => `<li class="choice-row"><div class="choice-summary">
@@ -1194,112 +1231,6 @@ function privateDashboard(config: BrowserConfig) {
       }).join("")}</div>`;
   }
 
-  function renderCanvas(report: HubReport) {
-    const pane = element("cockpit-canvas");
-    const columns = lanes.filter(({ key }) => items.some(({ lane }) => lane === key));
-    const activeIds = new Set(items.filter(({ kind }) => kind === "session").map(({ id }) => id));
-    const hasExternal = report.sessions.some(({ id, blockers }) =>
-      activeIds.has(id) && blockers.some(({ id }) => !activeIds.has(id)));
-    const waitingColumn = columns.findIndex(({ key }) => key === "waiting");
-    const blockerColumn = waitingColumn < 0 ? columns.length : waitingColumn + 1;
-    type Position = { x: number; y: number };
-    const positions = new Map<string, Position>();
-    const point = (kind: WorkItem["kind"], id: string) => kind + ":" + id;
-    const points = columns.flatMap(({ key, label, tone }, column) => {
-      const x = 26 + (column + Number(hasExternal && column >= blockerColumn)) * 296;
-      return [
-        `<text class="canvas-label" x="${x}" y="30">${label}</text>`,
-        ...items.filter(({ lane }) => lane === key).map((item, row) => {
-          const y = 52 + row * 111;
-          positions.set(point(item.kind, item.id), { x, y });
-          return `<foreignObject x="${x}" y="${y}" width="246" height="90">
-            <div class="canvas-card tone-${tone}">${itemButton(item)}</div></foreignObject>`;
-        }),
-      ];
-    });
-    const relationships: string[] = [];
-    const lines: string[] = [];
-    const external: { text: string; y: number }[] = [];
-    const externalX = 26 + blockerColumn * 296;
-    function connect(a: Position, b: Position, label: string) {
-      const right = b.x > a.x;
-      const start = a.x + (right || a.x === b.x ? 246 : 0);
-      const end = b.x + (right ? 0 : 246);
-      const bend = a.x === b.x ? start + 24 : (start + end) / 2;
-      lines.push(`<path d="M${start} ${a.y + 44} C${bend} ${a.y + 44},${bend} ${b.y + 44},${end} ${b.y + 44}" marker-end="url(#canvas-arrow)"/>`);
-      relationships.push(`<li>${label}</li>`);
-    }
-    const sessionItems = new Map(items.filter(({ kind }) => kind === "session").map((item) => [item.id, item]));
-    for (const session of report.sessions) {
-      const item = sessionItems.get(session.id);
-      if (!item) continue;
-      const start = positions.get(point("session", session.id))!;
-      for (const blocker of session.blockers) {
-        const dependency = sessionItems.get(blocker.id);
-        if (dependency === item) continue;
-        const label = blocker.label;
-        const target = dependency ? positions.get(point("session", dependency.id))! : { x: externalX, y: 52 + external.length * 111 };
-        if (!dependency) external.push({ text: label, y: target.y });
-        connect(start, target, `${text(cardLabel(item.title))} ${dependency ? "is waiting on " : "reports "}${forgeText(dependency?.title ?? label)}`);
-      }
-    }
-    for (const question of report.questions) {
-      const start = positions.get(point("question", question.id));
-      const session = question.sessionId && sessionItems.get(question.sessionId);
-      if (start && session) connect(start, positions.get(point("session", session.id))!,
-        `${text(cardLabel(question.title))} is attached to ${text(cardLabel(session.title))}`);
-    }
-    if (external.length) {
-      points.push(`<text class="canvas-label" x="${externalX}" y="30">Reported blockers</text>`);
-      points.push(...external.map(({ y, text: label }) => `<foreignObject x="${externalX}" y="${y}" width="246" height="90">
-        <div class="canvas-card canvas-blocker tone-blocked">${forgeText(label)}</div></foreignObject>`));
-    }
-    const width = Math.max(328, (columns.length + Number(external.length > 0)) * 296 + 16);
-    const height = 116 + Math.max(1, ...[...positions.values()].map(({ y }) => y), ...external.map(({ y }) => y));
-    pane.innerHTML = viewHeader("canvas", "Work map", "Explore reported work and its recorded connections.") +
-      `<div class="panel canvas-panel"><div class="canvas-toolbar"><span>${items.length} items · ${lines.length} recorded links</span>
-        <div role="group" aria-label="Canvas zoom"><button class="cockpit-button" type="button" data-zoom="out" aria-label="Zoom out">−</button>
-        <output id="canvas-zoom" aria-live="polite">${zoom}%</output>
-        <button class="cockpit-button" type="button" data-zoom="in" aria-label="Zoom in">+</button>
-        <button class="cockpit-button canvas-fit" type="button" data-zoom="fit">Fit</button></div></div>
-        <div class="canvas-window" tabindex="0" role="region" aria-label="Scrollable work map">
-          ${items.length ? `<svg class="canvas-map" aria-label="Work items grouped by status" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
-          <defs><marker id="canvas-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z"/></marker></defs>
-          <g class="canvas-connections" aria-hidden="true">${lines.join("")}</g>${points.join("")}</svg>` :
-          '<p class="cockpit-empty">No work to map in this report.</p>'}
-        </div></div>
-      ${relationships.length ? `<details class="canvas-evidence"><summary>Recorded connections</summary><ul>${relationships.join("")}</ul></details>` : ""}`;
-    const viewport = pane.querySelector<HTMLElement>(".canvas-window")!;
-    const map = pane.querySelector(".canvas-map");
-    if (!map) return;
-    const controls = pane.querySelectorAll<HTMLButtonElement>("[data-zoom]");
-    function scale() {
-      map!.setAttribute("width", String(Math.round(width * zoom / 100)));
-      map!.setAttribute("height", String(Math.round(height * zoom / 100)));
-      element("canvas-zoom").textContent = zoom + "%";
-    }
-    for (const control of controls) control.addEventListener("click", () => {
-      if (control.dataset.zoom === "fit") {
-        zoom = Math.min(100, Math.max(25, Math.floor(viewport.clientWidth / width * 100)));
-        viewport.scrollTo(0, 0);
-      } else {
-        zoom = Math.min(175, Math.max(25, zoom + (control.dataset.zoom === "in" ? 15 : -15)));
-      }
-      scale();
-    });
-    let drag: { x: number; y: number; left: number; top: number } | undefined;
-    viewport.addEventListener("pointerdown", (event) => {
-      if (event.pointerType !== "mouse" || event.button !== 0 || (event.target as Element).closest("button, a")) return;
-      drag = { x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
-      viewport.setPointerCapture(event.pointerId);
-    });
-    viewport.addEventListener("pointermove", (event) => {
-      if (drag) viewport.scrollTo(drag.left + drag.x - event.clientX, drag.top + drag.y - event.clientY);
-    });
-    viewport.addEventListener("lostpointercapture", () => { drag = undefined; });
-    scale();
-  }
-
   function selectedHistory() {
     return historyWorkstreams.filter((value) => preferences.workstreams === null || preferences.workstreams.includes(value)).toSorted();
   }
@@ -1430,6 +1361,7 @@ function privateDashboard(config: BrowserConfig) {
       element("cockpit-detail-title").textContent = cardLabel(ticket.title);
       element("cockpit-detail-body").innerHTML = `<p class="detail-note">${forgeText(ticket.next ?? "No next step recorded")}</p>
         ${session ? `<p>Assigned to ${sessionName(session)}</p>` : ""}${issue ? `<p>${issue}</p>` : ""}
+        ${ownerHolds([ticket]).length ? renderDecisionEvidence(retained.context?.holds[ticket.number]) : ""}
         ${related.map((question) => `<p><a href="#decisions/${text(question.id)}">${text(cardLabel(question.title))}</a></p>`).join("")}
         ${!related.length && ownerHolds([ticket]).length ? '<p class="native-guidance">The ledger records a hold. Open the issue to review it.</p>' : ""}`;
       if (!detail.open) detail.showModal();
@@ -1557,9 +1489,9 @@ function privateDashboard(config: BrowserConfig) {
     items = workItems(report);
     renderOverview(original);
     renderBoard();
-    renderCanvas(report);
     renderOtherViews(report);
     applyView();
+    if (currentView === "canvas") canvas.render(retained?.context?.canvas, preferences);
     rendered = original;
     if (focused && !focused.isConnected && document.activeElement === document.body) {
       if (currentView === "overview" || currentView === "list") focusQueueHeading();
@@ -1591,6 +1523,7 @@ function privateDashboard(config: BrowserConfig) {
     freshness = undefined;
     linksConfirmed = false;
     state = "stale";
+    for (const badge of document.querySelectorAll("[data-current-ruling]")) badge.textContent = "Applicability unverified · Last checked evidence";
     renderStatus();
   }
 
@@ -1607,11 +1540,25 @@ function privateDashboard(config: BrowserConfig) {
     const wallStart = Date.now();
     try {
       const response = await fetch(config.scope + "/view", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-      if (!response.ok) throw new Error("Unavailable");
+      if (!response.ok) {
+        if (current === sequence && [401, 403, 404].includes(response.status)) {
+          if (detail.open) detail.close();
+          if (confirmDialog.open) confirmDialog.close();
+          retained = undefined;
+          rendered = undefined;
+          attention = undefined;
+          sharedHistory = undefined;
+          element("workstream-question-list").replaceChildren();
+          element("cockpit-detail-body").replaceChildren();
+          canvas.render(undefined, preferences);
+        }
+        throw new Error("Unavailable");
+      }
       const next = await response.json() as PrivateView;
       if (current !== sequence) return;
       lastReadAt = new Date().toISOString();
-      const different = next.revision !== retained?.revision || next.storeId !== retained?.storeId;
+      const different = next.revision !== retained?.revision || next.storeId !== retained?.storeId || next.state !== retained?.state ||
+        JSON.stringify(next.context) !== JSON.stringify(retained?.context);
       retained = next;
       state = next.state;
       const sample = { remainingMs: next.remainingMs, elapsedStart, wallStart };
@@ -1682,9 +1629,11 @@ function privateDashboard(config: BrowserConfig) {
   });
   window.addEventListener("hashchange", () => {
     if (detail.open) detail.close();
+    canvas.close();
     if (retained?.report) renderReport(retained.report);
     applyView(true);
   });
+  window.addEventListener("popstate", (event) => canvas.restore(event.state));
   applyView();
   window.addEventListener("focus", resume);
   window.addEventListener("pageshow", resume);

@@ -44,7 +44,7 @@ test("work filters persist between Board, List, Canvas and Runs and recover from
   await expect(page.getByRole("link", { name: "Sessions", exact: true }).locator("../..").locator("dd")).toHaveText("1");
   await page.getByRole("button", { name: "Reset filters" }).click();
   await page.getByRole("link", { name: "Canvas", exact: true }).click();
-  await expect(page.locator("#cockpit-canvas").getByText("Current migration", { exact: true })).toBeVisible();
+  await expect(page.locator("#cockpit-canvas .explorer-body").getByRole("button", { name: /Current migration$/ })).toBeVisible();
   await page.getByRole("link", { name: "Runs", exact: true }).click();
   await expect(page.locator("#cockpit-runs").getByText("CI run #44", { exact: true })).toBeVisible();
   const run = page.locator("#cockpit-runs article").filter({ hasText: "CI run #44" });
@@ -107,6 +107,48 @@ test("the inbox lists authorized sibling decisions before the selected workstrea
   await page.goto("/?workspace=test&workstream=empty#decisions");
   await expect(page.getByRole("link", { name: "Which build should ship?", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Verify the Fedora result?", exact: true })).toBeVisible();
+});
+
+test("the Canvas follows a dependency and the inbox shows related evidence before reply choices", async ({ page, browserName }) => {
+  const workstream = browserName === "firefox" ? "acceptance-phone" : "acceptance-desktop";
+  await page.goto(`/?workspace=triage&workstream=${workstream}#canvas/ticket%3A318`);
+  const pane = page.locator("#cockpit-canvas");
+  if (browserName === "firefox") await pane.getByRole("button", { name: "Details", exact: true }).click();
+  const inspector = pane.getByRole(browserName === "firefox" ? "dialog" : "complementary", { name: "Canvas inspector" });
+  await expect(inspector.getByRole("heading", { name: "Scratch placement", exact: true })).toBeVisible();
+  await inspector.getByRole("button", { name: "Depends on Cleanup integration base" }).click();
+  await expect(inspector.getByText("Base available", { exact: true })).toBeVisible();
+  await expect(inspector.getByRole("link", { name: "Dependency source" })).toHaveAttribute("href", "https://github.com/example/work/issues/318#issuecomment-99");
+  await inspector.getByRole("button", { name: "Focus Cleanup integration base" }).click();
+  await expect(inspector.getByRole("heading", { name: "Cleanup integration base", exact: true })).toBeVisible();
+  await inspector.getByRole("button", { name: "Back to Scratch placement" }).click();
+  await inspector.getByRole("link", { name: "Open decision" }).click();
+  const question = page.locator("[data-hub-question='question-1']");
+  await expect(question.getByText("Use direct command recovery")).toBeVisible();
+  await expect(question.getByText("Related context · applicability unverified", { exact: true })).toBeVisible();
+  await expect(question.getByRole("group", { name: "Acceptance choices for 90e3aa78" }).getByRole("radio")).toHaveCount(3);
+});
+
+test("the Canvas inspector reaches dependencies beyond the graph cap with the keyboard", async ({ page, browserName }) => {
+  const narrow = browserName === "firefox";
+  const workstream = narrow ? "acceptance-phone" : "acceptance-desktop";
+  await page.goto(`/?workspace=triage&workstream=${workstream}#canvas/ticket%3A318`);
+  const pane = page.locator("#cockpit-canvas");
+  if (narrow) await pane.getByRole("button", { name: "Details", exact: true }).click();
+  const details = pane.getByRole(narrow ? "dialog" : "complementary", { name: "Canvas inspector" });
+  const edge = details.getByRole("button", { name: "Depends on Fixture dependency 92", exact: true });
+  await expect(edge).toHaveCount(0);
+  for (let pageIndex = 0; pageIndex < 7; pageIndex++) {
+    await details.getByRole("button", { name: "Show more relationships" }).press("Enter");
+  }
+  await edge.press("Enter");
+  await expect(details.getByRole("link", { name: "Dependency source" })).toBeVisible();
+  await details.getByRole("button", { name: "Focus Fixture dependency 92" }).press("Enter");
+  await expect(details.getByRole("heading", { name: "Fixture dependency 92", exact: true })).toBeVisible();
+  await details.getByRole("button", { name: "Back to Scratch placement" }).press("Enter");
+  await expect(details.getByRole("heading", { name: "Scratch placement", exact: true })).toBeVisible();
+  expect(await pane.locator(".explorer-node").count()).toBeLessThanOrEqual(30);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => document.documentElement.clientWidth));
 });
 
 test("an acceptance hold shows choices and keeps its draft bound to the reviewed revision", async ({ page, browserName }) => {

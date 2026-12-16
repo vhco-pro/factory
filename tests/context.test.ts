@@ -1,0 +1,113 @@
+import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { decisionEvidence, readContext } from "../src/context";
+import { canvasNeighborhood } from "../src/canvas-model";
+import { projectCanvas } from "../src/canvas-projection";
+import { validateHubReport } from "../src/ledger";
+import { reportStore } from "../src/store";
+import { privateWorkspace, streamConfig } from "../src/private-api";
+
+const checkedAt = "2026-12-16T19:24:08Z";
+const expiresAt = "2026-12-17T19:24:08Z";
+const repository = "https://github.com/example/work";
+const subject = repository + "/issues/318";
+const revision = "90e3aa78";
+const target = { subject, key: "revision-acceptance", revision };
+const source = { kind: "issue", url: subject + "#issuecomment-99", scope: ["mac"],
+  digest: "b".repeat(64), checkedAt, expiresAt, excerpt: "Approved the specified revision" };
+const ruling = { id: "approval", ...target, title: "Accept exact proposal", source };
+const report = validateHubReport({
+  schemaVersion: 1, workspaceId: "local", workstreamId: "mac", source: "Workstream", observedAt: checkedAt,
+  historyCoverage: "unknown", referenceRepository: repository, sessions: [],
+  questions: [{ id: "hold", title: "Scratch placement", reason: "Awaits acceptance at local `90e3aa78`.",
+    source: subject, sessionId: null, options: [] }],
+  queue: [{ number: 318, title: "Scratch placement", next: "Awaits acceptance at local `90e3aa78`.", sessionId: null }],
+  decisions: [], deliveries: [],
+});
+
+test("recognizes only scoped and revision-exact authority and handles replacement and stale evidence", () => {
+  const hidden = { ...ruling, id: "hidden", title: "Private rival", source: { ...source, scope: ["mac", "other"] } };
+  const wrong = { ...ruling, id: "wrong", key: "recovery", title: "Different question", relatedTo: target };
+  const old = { ...ruling, id: "old", title: "Older ruling" };
+  const now = Date.parse(checkedAt);
+  const inventory = (rulings: unknown[]) => readContext({ rulings }, "mac");
+  const view = (rulings: unknown[], clock = now) => decisionEvidence(report, inventory(rulings), clock).questions.hold;
+  const current = view([{ ...ruling, replaces: "old" }, old, wrong, hidden]);
+  expect(current.rows.map(({ title, state }) => [title, state])).toEqual([
+    ["Accept exact proposal", "current"], ["Older ruling", "superseded"], ["Different question", "related"],
+  ]);
+  expect(current.rows[0].source.url).toBe(source.url);
+  expect(view([wrong]).rows.map(({ state }) => state)).toEqual(["related"]);
+  expect(view([hidden])).toEqual(view([]));
+  expect(view([ruling], Date.parse(expiresAt)).rows[0].state).toBe("unverified");
+  expect(view([ruling, old]).rows.map(({ state }) => state)).toEqual(["conflict", "conflict"]);
+  expect(view([{ ...ruling, replaces: "old" }, { ...old, replaces: "approval" }]).rows.map(({ state }) => state)).toEqual(["conflict", "conflict"]);
+  expect(view([{ ...ruling, revision: "99e311aa" }]).rows).toEqual([]);
+});
+
+test("projects a recorded dependency with evidence and bounds a large neighborhood", () => {
+  const dependencies = Array.from({ length: 170 }, (_, index) => ({
+    from: subject, to: repository + `/pull/${500 + index}`, title: `Dependency ${index}`,
+    state: "base-available", source,
+  }));
+  const graph = projectCanvas(report, readContext({ dependencies }, "mac"), Date.parse(checkedAt));
+  const selected = graph.nodes.find(({ source }) => source === subject && !source.includes("comment"))!;
+  expect(selected.title).toBe("Scratch placement");
+  expect(graph.edges.filter(({ kind }) => kind === "depends-on")).toHaveLength(170);
+  const visible = new Set(graph.nodes.map(({ id }) => id));
+  const shown = canvasNeighborhood(graph, selected.id, visible, new Set());
+  expect(shown.nodes.length).toBeLessThanOrEqual(30);
+  expect(shown.edges.length).toBeLessThanOrEqual(60);
+  expect(shown.edges.find(({ kind }) => kind === "depends-on")?.source?.url).toBe(source.url);
+  const grown = canvasNeighborhood(graph, selected.id, visible, new Set(visible));
+  expect(grown.nodes).toHaveLength(80);
+  expect(grown.edges.length).toBeLessThanOrEqual(160);
+  expect(graph.nodes.some(({ title }) => title === "Dependency 169")).toBe(true);
+});
+
+test("the private read projection conceals mixed evidence and ignores publisher-supplied authority", async () => {
+  const store = reportStore(":memory:");
+  try {
+    const origin = "https://factory.example";
+    const owner = "owner-fixture-for-context-test";
+    const viewer = "viewer-fixture-for-context-test";
+    const publisher = "publisher-fixture-for-context-test";
+    const streams = streamConfig([{ workspace: "local", workstream: "mac", epoch: "current", owner, viewer, publisher,
+      context: { rulings: [ruling, { ...ruling, id: "mixed", title: "Disallowed ruling", source: { ...source,
+        scope: ["mac", "hidden"], excerpt: "Disallowed excerpt", url: "https://github.com/example/private/issues/8" } }] } },
+    { workspace: "local", workstream: "hidden", epoch: "current", owner: "different-owner-for-hidden", publisher: "different-publisher-for-hidden" }]);
+    const api = privateWorkspace(store, { origin, streams, clock: () => Date.parse(checkedAt) + 1_000 });
+    const publish = (incoming: unknown) => api(new Request(origin + "/api/v1/local/mac/reports", { method: "POST",
+      headers: { authorization: `Bearer ${publisher}`, "content-type": "application/json" },
+      body: JSON.stringify({ protocol: 1, epoch: "current", sequence: 1, report: incoming }) }));
+    expect((await publish({ ...report, context: { rulings: [ruling] } })).status).toBe(422);
+    expect((await publish(report)).status).toBe(201);
+    const read = (scope: string) => api(new Request(`${origin}/api/v1/local/${scope}/view`, {
+      headers: { authorization: `Basic ${btoa(`viewer:${viewer}`)}` },
+    }));
+    const allowed = await read("mac");
+    expect(allowed.headers.get("cache-control")).toBe("no-store");
+    const body = await allowed.text();
+    expect(JSON.parse(body).context.questions.hold.rows).toHaveLength(1);
+    expect(body).not.toContain("Disallowed");
+    expect(body).not.toContain("example/private");
+    expect(body).not.toContain("\"hidden\"");
+    const hidden = await read("hidden");
+    const absent = await read("absent");
+    expect([hidden.status, await hidden.text()]).toEqual([absent.status, await absent.text()]);
+  } finally { store.close(); }
+});
+
+test("an authorization hold shows earlier acceptance only while its reviewed hold binding matches", () => {
+  const next = "Candidate and reviewed runner await owner authorization for transfer to Fedora.";
+  const current = { ...report, queue: [{ ...report.queue![0], next }] };
+  const hold = current.queue[0];
+  const scope = { subject, key: "fedora-transfer", revision: "29ed8e5b" };
+  const holdDigest = createHash("sha256").update(JSON.stringify([hold.title, hold.next])).digest("hex");
+  const inventory = readContext({ rulings: [{ ...ruling, relatedTo: scope }], holdBindings: [
+    { ...scope, issueNumber: 318, holdDigest, source },
+  ] }, "mac");
+  expect(decisionEvidence(current, inventory, Date.parse(checkedAt)).holds[318].rows[0].state).toBe("related");
+  expect(decisionEvidence({ ...current, queue: [{ ...hold, next: next.replace("Fedora", "another host") }] }, inventory,
+    Date.parse(checkedAt)).holds[318]).toBeUndefined();
+});

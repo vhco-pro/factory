@@ -2,6 +2,8 @@ import type { HubReport, Snapshot } from "./ledger";
 import type { MarkdownLedger, readMarkdownLedgerView } from "./markdown-ledger";
 import type { Observation, RecordedRun } from "./history";
 import type { DispatchProvider, DispatchState } from "./dispatch";
+import type { DecisionEvidence } from "./context";
+import type { CanvasGraph } from "./canvas-model";
 
 export type DeliveryOffer = { bindingId: string; questionId: string; choiceId: string; provider: "claude" | "codex";
   label: string; device: string; session: string; reply: string; revision: number; proof: string };
@@ -35,6 +37,7 @@ export type PrivateView = {
   grantId: string | null;
   revision: number;
   report: FactoryReport | null;
+  context?: { questions: Record<string, DecisionEvidence>; holds: Record<string, DecisionEvidence>; canvas: CanvasGraph };
   remainingMs: number;
   pairings: { questionId: string; pairingId: string; provider: "claude" | "codex"; choiceId?: string; label?: string }[];
   delivery?: { offers: DeliveryOffer[]; statuses: { questionId: string; id: string; state: DispatchState; choiceId: string; provider: DispatchProvider }[] };

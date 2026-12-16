@@ -8,6 +8,8 @@ import { privateWorkspace, streamConfig } from "./private-api";
 import { reportStore } from "./store";
 import { dispatchJournal } from "./dispatch";
 import { rehearseReply, rehearsalChoices } from "./rehearsal";
+import { decisionEvidence, readContext, type ContextInventory } from "./context";
+import { projectCanvas } from "./canvas-projection";
 
 type ServerConfig = {
   origin: URL;
@@ -21,6 +23,7 @@ type ServerConfig = {
   intervalMs?: number;
   clock?: () => number;
   rehearsalOrigin?: string;
+  context?: ContextInventory;
 };
 
 const scope = "/api/v1/local/mac";
@@ -129,8 +132,11 @@ export function factoryHandler(config: ServerConfig) {
         else void update();
         if (!retained) return Response.json({ reason: "source_unavailable" }, { status: 503, headers });
         const remainingMs = failed ? 0 : Math.max(0, period * 2 - (clock() - retained.readAt));
+        const inventory = config.context ?? readContext(undefined, retained.report.workstreamId);
         const view: PrivateView = { schemaVersion: 1, storeId: "factory-preview", grantId: null, revision: retained.revision,
-          report: retained.report, pairings: [], state: remainingMs ? "fresh" : "stale", remainingMs };
+          report: retained.report, pairings: [], state: remainingMs ? "fresh" : "stale", remainingMs,
+          context: { ...decisionEvidence(retained.report, inventory, clock()),
+            canvas: projectCanvas(retained.report, inventory, clock(), config.ledgerUrl) } };
         return Response.json(view, { headers });
       }
       default: return response("Not found", "text/plain", 404);
@@ -160,6 +166,17 @@ if (import.meta.main) {
   if (configFile && !env.FACTORY_STORE) throw new Error("Configure a private store for publication");
   const ledger = ledgerUrl && /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d*)$/.exec(ledgerUrl);
   if (ledgerUrl && !ledger) throw new Error("Expected a GitHub issue URL");
+  if (env.FACTORY_PUBLIC_CONTEXT_FILE && !ledger) throw new Error("Public context requires the public ledger mode");
+  const context = env.FACTORY_PUBLIC_CONTEXT_FILE ? readContext(await Bun.file(env.FACTORY_PUBLIC_CONTEXT_FILE).json(), "mac") : undefined;
+  if (context && ledger) {
+    const root = `https://github.com/${ledger[1].toLowerCase()}/`;
+    const addresses = [
+      ...[...context.bindings, ...context.holdBindings].flatMap(({ subject, source }) => [subject, source.url]),
+      ...context.rulings.flatMap(({ subject, source, relatedTo }) => [subject, source.url, ...(relatedTo ? [relatedTo.subject] : [])]),
+      ...context.dependencies.flatMap(({ from, to, source }) => [from, to, source.url]),
+    ];
+    if (addresses.some((address) => !address.toLowerCase().startsWith(root))) throw new Error("Public context must stay in the configured public repository");
+  }
   const source = ledger ? publicLedger(`${ledger[1]}#${ledger[2]}`) : fixture ? async () => validateHubReport(await Bun.file(fixture).json()) : undefined;
   const password = env.FACTORY_PASSWORD_FILE ? (await Bun.file(env.FACTORY_PASSWORD_FILE).text()).trim() : undefined;
   if (fixture && (!password || password.length < 24)) throw new Error("Private fixture reads require a separate access credential");
@@ -197,7 +214,7 @@ if (import.meta.main) {
   const privateApi = streams && storePath && privateWorkspace(reportStore(storePath), { streams, origin: origin.origin, journal }) || undefined;
   const first = streams?.[0];
   const server = Bun.serve({ hostname: env.FACTORY_BIND ?? "127.0.0.1", port,
-    fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password, repository, privateApi, rehearsalOrigin,
+    fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password, repository, privateApi, rehearsalOrigin, context,
       privateScope: first && `/api/v1/${first.workspace}/${first.workstream}` }) });
   console.log(`Factory listening on ${server.hostname}:${server.port}`);
 }

@@ -1,9 +1,9 @@
 export type Observation = { id: string; workstreams: string[]; note: string };
 export type RecordedRun = { id: string; title: string; state: "active" | "done" | "failed" | "cancelled";
-  time?: string; evidence?: string; device?: string; detail?: string };
+  time?: string; evidence?: string; device?: string; detail?: string; workItem?: string };
 
 export function ownerHolds<T extends { number: number; title: string; next?: string }>(queue: readonly T[]) {
-  return queue.filter(({ next }) => next && /\bawaits (?:owner )?(?:acceptance|approval)\b/i.test(next));
+  return queue.filter(({ next }) => next && /\bawaits? (?:owner )?(?:acceptance|approval|authorization)\b/i.test(next));
 }
 
 export function historyTimeline<T extends { id: string; time?: string; observedAt?: string; observation?: Observation }>(

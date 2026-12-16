@@ -198,7 +198,9 @@ Restored private reads require current membership and revocation state verified 
 - [ ] T5 `Containerfile`, `deploy/`, `.github/workflows/`, `tests/browser.spec.ts` - Build through the release candidate path, run deterministic Playwright journeys and verify a separately staged Fedora deployment and rollback. (AC-01, AC-02, AC-04, AC-05, AC-06)
 - [ ] T6 `src/dispatch.ts`, `src/decision-wait.ts`, `tests/dispatch.test.ts` - Verify the durable claim journal and each provider with real exact-question receipts, refusal and no replay after recovery. (AC-03, AC-06)
 - [ ] T7 `src/`, `tests/` - Project checked prior decisions and source evidence on the server. Prove matching, replacement, workstream access and unchanged reply checks through the inbox and private API. (AC-07)
+      Evidence: `bun test tests/context.test.ts` first failed because the evidence projection was absent. It now covers exact matching, scoped excerpts and links, supersession, conflicts, staleness, publisher refusal and invalidation after a hold changes. The existing browser test still exercises exact reply confirmation and native adapter response with disposable data.
 - [ ] T8 `src/`, `tests/` - Compare layouts with the bounded fixtures. Implement the graph, list and inspector with shared selection, accessible controls and workstream-scoped navigation. Prove the representative journey, narrow viewport and performance budgets before staging. (AC-08, AC-09)
+      Evidence: The Canvas evidence journey initially failed because the inspector was absent. The subsequent browser suite passed in 1280-pixel Chromium and 390-pixel Firefox. Both followed the dependency to its issue comment and from the inspector to the inbox. Both reached a dependency beyond the mounting limit by keyboard and returned to their prior selection. Full latency, assistive-technology and release checks remain open.
 
 ## Open Questions
 

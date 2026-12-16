@@ -5,6 +5,9 @@ import type { reportStore } from "./store";
 import { ownerHolds, type RecordedRun } from "./history";
 import { decisionDelivery, type DeliveryGrant } from "./delivery";
 import type { dispatchJournal } from "./dispatch";
+import { decisionEvidence, evidenceUrl, readContext, type ContextInventory } from "./context";
+import { projectCanvas } from "./canvas-projection";
+import { referenceAt } from "./forge";
 
 const id = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/;
 const path = /^\/api\/v1\/([^/]+)\/([^/]+)\/(view|reports|open|confirm|adapter|history|attention)$/;
@@ -15,7 +18,7 @@ const noCache = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosnif
 
 type Pairing = { id: string; questionId: string; digest: string; provider: "claude" | "codex"; url: string; choiceId?: string; label?: string };
 type Stream = { workspace: string; workstream: string; epoch: string; owner: string; viewer?: string; publisher: string;
-  maxAgeMs?: number; pairings?: Pairing[]; delivery?: DeliveryGrant[] };
+  maxAgeMs?: number; pairings?: Pairing[]; delivery?: DeliveryGrant[]; context?: ContextInventory };
 
 function record(input: unknown): Record<string, unknown> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("object");
@@ -95,7 +98,7 @@ export function streamConfig(input: unknown): Stream[] {
     if (new Set(delivery.map(({ id }) => id)).size !== delivery.length || new Set(delivery.map(({ pairing }) => pairing)).size !== delivery.length) {
       throw new Error("Duplicate delivery binding");
     }
-    return { ...scope, maxAgeMs, owner, publisher, viewer, pairings, delivery };
+    return { ...scope, maxAgeMs, owner, publisher, viewer, pairings, delivery, context: readContext(row.context, scope.workstream) };
   });
   for (const grant of streams.flatMap(({ delivery }) => delivery)) {
     if (credentials.has(grant.credential)) throw new Error("Use a separate credential for each delivery grant");
@@ -126,7 +129,9 @@ function readReport(value: unknown): FactoryReport {
       if (time !== undefined && (typeof time !== "string" || !date.test(time) || !Number.isFinite(Date.parse(time)))) throw new Error("recordedRuns.time");
       const evidence = row.evidence === undefined ? undefined : URL.parse(text(row.evidence, 2000, "recordedRuns.evidence"));
       if (row.evidence !== undefined && (!evidence || evidence.protocol !== "https:" || evidence.username || evidence.password)) throw new Error("recordedRuns.evidence");
-      return { id: runId, title: text(row.title, 500, "recordedRuns.title"), state, time, evidence: evidence?.href,
+      const workItem = evidenceUrl(row.workItem);
+      if (row.workItem !== undefined && (!workItem || !referenceAt(report.referenceRepository, workItem))) throw new Error("recordedRuns.workItem");
+      return { id: runId, title: text(row.title, 500, "recordedRuns.title"), state, time, evidence: evidence?.href, workItem,
         device: row.device === undefined ? undefined : text(row.device, 200, "recordedRuns.device"),
         detail: row.detail === undefined ? undefined : text(row.detail, 8000, "recordedRuns.detail") };
     });
@@ -291,10 +296,13 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
         return pairing ? new Response(null, { status: 303, headers: { ...noCache, "Referrer-Policy": "no-referrer", Location: pairing.url } }) :
           json({ error: "stale_binding" }, 409);
       }
-      const result: PrivateView = { schemaVersion: 1, revision: entry?.revision ?? 0, report: entry ? scopedHistory(entry.report) : null,
+      const scoped = entry ? scopedHistory(entry.report) : null;
+      const inventory = stream.context ?? readContext(undefined, workstream);
+      const result: PrivateView = { schemaVersion: 1, revision: entry?.revision ?? 0, report: scoped,
         storeId, state: remainingMs ? "fresh" : entry ? "stale" : "empty",
         grantId: pairings.length ? stream.epoch : null, pairings: pairings.map(({ id, questionId, provider, choiceId, label }) =>
           ({ pairingId: id, questionId, provider, choiceId, label })), remainingMs,
+        ...(scoped ? { context: { ...decisionEvidence(scoped, inventory, now()), canvas: projectCanvas(scoped, inventory, now()) } } : {}),
         ...(delivery && owner && entry ? { delivery: delivery.view(stream, entry.report.questions) } : {}) };
       return json(result, 200);
     }

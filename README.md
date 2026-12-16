@@ -12,6 +12,10 @@ Overview lists the reported **Next steps** and identifies owner holds. Open a ro
 
 On **Decisions**, a same-repository acceptance hold with an explicit revision offers **Accept this revision**, **Request changes**, and **Defer** as browser-local drafts. The draft belongs to that issue, revision and proposal text. The linked issue supplies its evidence. Live delivery uses the producer's recorded reply choices and an enrolled waiting chat.
 
+**Prior decision** shows checked rulings and evidence above the choices. **Canvas** opens a focused dependency neighborhood with Graph and List views and the same inspector in both. Use the shared search and filters to find work. Follow a relationship row in the inspector to read its source or focus the other item. Reports with no checked evidence still show their original questions, sessions and queue items.
+
+For a public-ledger preview, a trusted operator may set `FACTORY_PUBLIC_CONTEXT_FILE` to a read-only JSON file containing observations from the configured public repository. In a private deployment, set `context` on the corresponding workstream in `FACTORY_ACCESS_FILE`. These observations use the read projection only. Report publishers cannot submit one by adding a context field to a report. See the [context and reply adapter contract](docs/decision-adapter.md#decision-evidence-and-canvas-observations).
+
 Run `bun install --frozen-lockfile` and `bunx playwright install --only-shell chromium firefox` for a new development checkout. The browser check uses the pinned Playwright version and starts its own disposable local Factory server. Existing installations of the matching browser versions can run `bun run check` directly.
 
 Factory imports the original dashboard assets and GitHub report adapter from the exact [`prototype/workstream-page` snapshot](https://github.com/vhco-pro/factory/tree/662582e169af8626ac07803c72b9851fbccc48e5). The original branch and Git history are preserved under their original names. See [the provenance manifest](docs/provenance.md) for the file mapping.
