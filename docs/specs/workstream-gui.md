@@ -1726,7 +1726,8 @@ use the recorded answer channel or find the original question in native chat.
       Evidence: R-107 returned met at `0762158f`.
       Evidence: R-106 returned met at `67085f95`.
       Evidence: R-105 returned met at `a71dbcbb`.
-- [ ] AC-08: Restart preserves the report and receipts while requiring a fresh grant and report for live links. A new store starts empty, rejects prior-store submissions and can rebuild from a newly prepared owner-approved report. Each installed payload can reopen its own compatible store with its receipts intact.
+- [x] AC-08: Restart preserves the report and receipts while requiring a fresh grant and report for live links. A new store starts empty, rejects prior-store submissions and can rebuild from a newly prepared owner-approved report. Each installed payload can reopen its own compatible store with its receipts intact.
+      Evidence: The installed Mac test at `3788de56` reopened the candidate and predecessor stores and recovered each exact report and receipt. R-179 independently checked the stale report and original receipt after restart, refusal of the retired route, fresh publication and pairing, and recovery into a distinct store.
       Evidence: R-179 returned met at `3788de56`.
       Evidence: R-178 returned met at `e7aaa3fb`.
       Evidence: R-177 returned met at `a6490c8e`.
@@ -2220,6 +2221,7 @@ fixtures. Neither changes the owner's ordinary browser trust or live workstream.
       Evidence: The four cases failed before the change. All 66 report and Markdown reader tests passed with the fixes.
       Evidence: The R-177 regressions failed before the parser change. All 80 fallback and history cases passed after it. Both Markdown modes keep unverified PR states unknown, preserve confirmed deliveries when a correction is unverified, and keep rehearsal notes about verification tools separate from the PR claim. Explicit GitHub observations still take precedence.
       Evidence: The R-178 case and five related cases failed before the parser change. All 89 fallback and history cases passed afterward. Trailing time qualifiers preserve the same verification scope for a claim or a named PR in both Markdown modes.
+      Evidence: The R-179 case and six related cases failed before the fix. All 99 fallback and history cases passed afterward. Both Markdown modes keep bare verification disclaimers provisional when the note adds timing or says the check was independent.
 
 - [x] T56 `plugins/vh-adlc/scripts/workstream/{decision-choices,markdown-ledger}.ts`, `tests/vh-adlc/workstream/hub-report.test.ts` - Preserve grouped and conjoined completions with their evidence, recognize both placements of a dated rehearsal correction, exclude unopened drafts, and scope inline authorization to the exact reply (AC-01, AC-03, AC-09).
       Evidence: The four new cases failed before the change. All 70 report and Markdown reader tests then passed.

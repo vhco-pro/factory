@@ -260,9 +260,10 @@ const outstandingConfirmation = new RegExp(String.raw`^${questionActor} +(?:(?:h
 const verifyingRole = String.raw`(?:(?:the )?${reviewRole}(?:[’']s)? )?`;
 const verificationTopic = String.raw`(?:approval|confirmation|review|verification|validation)`;
 const verificationSubject = String.raw`${verifyingRole}(?:(?:further|additional) )?(?:independent )?${verificationTopic}`;
+const verificationPastParticiple = String.raw`(?:independently )?(?:checked|verified|confirmed|validated|substantiated)`;
 const provisionalQualifier = String.raw`(?:(?:pending|awaiting|subject to) ${verificationSubject}|` +
-  String.raw`reported,?(?: but)? not (?:yet )?(?:independently )?(?:checked|confirmed|verified|validated))`;
-const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?(?:checked|verified|confirmed|substantiated)|` +
+  String.raw`reported,?(?: but)? not (?:yet )?${verificationPastParticiple})`;
+const uncertainty = String.raw`(?:unchecked|unverified|unconfirmed|unsubstantiated|not (?:yet )?${verificationPastParticiple}|` +
   provisionalQualifier + ")";
 const reportNoun = String.raw`(?:claims?|assertions?|reports?|status(?:es)?)`;
 const referentialClaim = String.raw`(?:this|that|the(?: current)?) (?:${reportNoun}|correction|completion)`;
@@ -275,8 +276,7 @@ const uncertaintyContext = String.raw`(?: (?:as of|at) (?:(?:the )?last (?:check
   String.raw` (?:from|per) ${verifyingRole}(?:the )?(?:notes?|reports?|ledger))?` +
   String.raw`(?: by (?:[^();]|\([^()]*\))+)?`;
 const unverifiedAuxiliary = String.raw`(?:still )?(?:(?:has|have|had) (?:not|never)|(?:has|have|had)n['’]t) (?:yet )?`;
-const verificationPastParticiple = String.raw`(?:independently )?(?:checked|verified|confirmed|validated|substantiated)`;
-const verificationRecency = String.raw`(?: (?:yet|so far|to date))?`;
+const verificationRecency = String.raw`(?: (?:yet|as yet|so far|to date))?`;
 const unverifiedPerfect = String.raw`${unverifiedAuxiliary}been ${verificationPastParticiple}`;
 const unverifiedPredicate = String.raw`(?:(?:is|are|was|were|remains?) (?:(?:still|currently|now) )?${uncertainty}|${unverifiedPerfect})`;
 const activeUnverifiedPredicate = String.raw`${questionActor} ${unverifiedAuxiliary}${verificationPastParticiple}`;
@@ -284,9 +284,9 @@ const referentialUncertainty = String.raw`(?:${referentialClaim} ${unverifiedPre
   String.raw`${activeUnverifiedPredicate} ${referentialClaim})`;
 const referentialRehearsal = String.raw`${referentialClaim} ${nominalRehearsal}` +
   String.raw`(?: (?:for|of|during|before|after|to) (?:[^();]|\([^()]*\))+)?`;
-const referentialQualification = String.raw`(?:${referentialUncertainty}${verificationRecency}\b|${referentialRehearsal})`;
+const referentialQualification = String.raw`(?:${referentialUncertainty}\b|${referentialRehearsal})`;
 const uncertaintyNote = String.raw`(?:(?:(?:all|both)(?: (?:are|were))? )?${uncertainty}(?: ${reportNoun})?|` +
-  String.raw`${referentialQualification})${uncertaintyContext}` +
+  String.raw`${referentialQualification})${verificationRecency}${uncertaintyContext}` +
   String.raw`(?: (?:because|due to|until|while|since) (?:[^();]|\([^()]*\))+)?`;
 const standaloneUncertaintyNote = new RegExp("^" + uncertaintyNote + "$", "i");
 const annotatedUncertainty = String.raw`\((?:${annotationPart}*?${annotationSeparator})?\s*${uncertaintyNote}\s*` +
