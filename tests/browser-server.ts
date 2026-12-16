@@ -1,7 +1,7 @@
 import { factoryHandler } from "../src/server";
 import { privateWorkspace } from "../src/private-api";
 import { reportStore } from "../src/store";
-import { url, owner, viewer, publisher, deliveryCredential, deliveryScopes } from "./browser-fixture";
+import { url, owner, viewer, publisher, deliveryCredential, deliveryScopes, fixtureThread } from "./browser-fixture";
 import { dispatchJournal } from "../src/dispatch";
 import { createHash } from "node:crypto";
 import { validateHubReport } from "../src/ledger";
@@ -10,6 +10,7 @@ if (import.meta.main) {
   const origin = new URL(url);
   const store = reportStore(":memory:");
   const observedAt = new Date().toISOString();
+  const shared = { id: "shared-two", workstreams: ["mac", "fedora"], note: "Cross-workstream deployment verification" };
   const session = { activity: "Reported status", blockers: [], next: "Inspect the dashboard", owner: "None", host: "Fedora", harness: "Codex", checkedAt: observedAt };
   const report = {
     schemaVersion: 1, workspaceId: "test", workstreamId: "mac", source: "Fixture workstream", observedAt, historyCoverage: "unknown",
@@ -25,7 +26,8 @@ if (import.meta.main) {
         { id: "go", label: "Go ahead", detail: "Ship the candidate", reply: "decision: go", replyChannel: "Codex worker" }] }],
     queue: [{ number: 42, title: "Manual sign-off", next: "Reviewed draft awaits acceptance", sessionId: null }], deliveries: [
       { id: "delivery", title: "PR #44 merged", recordedAt: observedAt, source: "https://github.com/example/work/pull/44", detail: "Published the exact build" },
-    ], decisions: [], observations: { delivery: { id: "fixture-delivery", workstreams: ["mac"], note: "Published the exact build" } },
+      { id: "shared-mac", title: "Mac deployment", recordedAt: observedAt, source: "https://github.com/example/work/pull/45" },
+    ], decisions: [], observations: { delivery: { id: "fixture-delivery", workstreams: ["mac"], note: "Published the exact build" }, "shared-mac": shared },
     recordedRuns: [{ id: "run", title: "CI run #44", state: "done", time: observedAt,
       device: "Fedora", evidence: "https://github.com/example/work/actions/runs/44" }],
   };
@@ -35,19 +37,23 @@ if (import.meta.main) {
       { id: "wait-pair", questionId: "ship", choiceId: "wait", label: "Planner on Mac", digest,
         provider: "claude", url: "https://claude.ai/code/session_Fixture" },
       { id: "go-pair", questionId: "ship", choiceId: "go", label: "Worker on Fedora", digest,
-        provider: "codex", url: "codex://threads/0f000000-0000-4000-8000-000000000001" },
+        provider: "codex", url: "codex://threads/" + fixtureThread },
   ] as const;
   const streams = [{ workspace: "test", workstream: "mac", epoch: "fixture", publisher, owner, viewer, pairings: [...pairings] },
+    { workspace: "test", workstream: "fedora", epoch: "fixture", publisher, owner },
     ...Object.values(deliveryScopes).map((workstream) => ({
-      workspace: "test", workstream, epoch: "fixture", publisher, owner, viewer, pairings: [...pairings],
-      delivery: [{ id: "fixture-device", device: "Test device", account: "fixture", session: "fixture-thread", nativeQuestion: "pending-ship",
+      workspace: "rehearsal", workstream, epoch: "fixture", publisher, owner, viewer, pairings: [...pairings],
+      delivery: [{ id: "fixture-device", device: "Test device", account: "fixture", session: fixtureThread, nativeQuestion: "pending-ship",
         pairing: "go-pair", credential: deliveryCredential(workstream) }],
     }))];
   const api = privateWorkspace(store, { origin: url, streams, journal: dispatchJournal(":memory:", true) });
-  for (const { workstream } of streams) {
-    const seed = await api(new Request(`${url}/api/v1/test/${workstream}/reports`, { method: "POST",
+  for (const { workspace, workstream } of streams) {
+    const source = workstream === "fedora" ? { ...legacyReport, sessions: [], questions: [], queue: [],
+      deliveries: [{ id: "shared-fedora", title: "Fedora deployment", recordedAt: observedAt, source: "https://github.com/example/work/pull/46" }],
+      observations: { "shared-fedora": shared } } : report;
+    const seed = await api(new Request(`${url}/api/v1/${workspace}/${workstream}/reports`, { method: "POST",
       headers: { authorization: `Bearer ${publisher}`, "content-type": "application/json" },
-      body: JSON.stringify({ protocol: 1, epoch: "fixture", sequence: 1, report: { ...report, workstreamId: workstream } }) }));
+      body: JSON.stringify({ protocol: 1, epoch: "fixture", sequence: 1, report: { ...source, workspaceId: workspace, workstreamId: workstream } }) }));
     if (!seed.ok) throw new Error("Could not seed browser fixture: " + await seed.text());
   }
   Bun.serve({ hostname: origin.hostname, port: Number(origin.port), fetch: factoryHandler({ assetRoot: process.cwd(), origin,

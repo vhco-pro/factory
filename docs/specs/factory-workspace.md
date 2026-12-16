@@ -10,6 +10,8 @@ covers:
   - package.json
   - bun.lock
   - Containerfile
+  - .containerignore
+  - docs/decision-adapter.md
   - playwright.config.ts
   - .github/workflows/
   - scripts/

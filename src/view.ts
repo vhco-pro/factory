@@ -4,7 +4,7 @@ import type { Observation, RecordedRun } from "./history";
 import type { DispatchProvider, DispatchState } from "./dispatch";
 
 export type DeliveryOffer = { bindingId: string; questionId: string; choiceId: string; provider: "claude" | "codex";
-  label: string; device: string; reply: string; revision: number; proof: string };
+  label: string; device: string; session: string; reply: string; revision: number; proof: string };
 
 type ChatLink = { label: string; url: string };
 
@@ -41,3 +41,5 @@ export type PrivateView = {
 };
 
 export type FactoryReport = HubReport & { recordedRuns?: RecordedRun[]; observations?: Record<string, Observation> };
+export type HistoryReport = Pick<FactoryReport, "workstreamId" | "referenceRepository" | "sessions" | "deliveries" |
+  "recordedRuns" | "observations">;

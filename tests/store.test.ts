@@ -101,6 +101,15 @@ test("mixed history notes and sibling names never enter a scoped view", async ()
   expect(body).toContain("https://github.com/example/work/pull/42");
   expect(body).not.toContain("Sensitive duplicate content");
   expect(body).not.toContain("hidden-sibling");
+  const history = (selection: string) => route(new Request(origin + "/api/v1/local/mac/history?" + selection,
+    { headers: { authorization: `Basic ${btoa(`viewer:${viewer}`)}` } }));
+  const ownHistory = await history("workstream=mac");
+  expect(ownHistory.status).toBe(200);
+  expect(await ownHistory.text()).not.toContain("Sensitive duplicate content");
+  const unauthorized = await history("workstream=mac&workstream=hidden-sibling");
+  const missing = await history("workstream=mac&workstream=absent");
+  expect(unauthorized.status).toBe(404);
+  expect(await unauthorized.text()).toBe(await missing.text());
   store.close();
 });
 

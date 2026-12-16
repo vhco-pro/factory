@@ -3,11 +3,11 @@ set -eu
 
 revision=${1:?Pass the full Git SHA of the candidate in this clean build context}
 artifact_dir=${2:?Pass the output directory}
-case "$revision" in
-  *[!0-9a-f]*) printf '%s\n' 'Expected a full Git SHA' >&2; exit 2 ;;
-esac
-if [ "${#revision}" -ne 40 ]; then
-  printf '%s\n' 'Expected a full Git SHA' >&2
+. ./scripts/candidate-source.sh
+verify_candidate_source "$revision"
+bun_version=$(bun -e 'console.log((await Bun.file("package.json").json()).packageManager.slice(4))')
+if [ "$(bun --version)" != "$bun_version" ]; then
+  printf 'Expected Bun %s\n' "$bun_version" >&2
   exit 2
 fi
 
@@ -20,6 +20,6 @@ mkdir "$stage/$package"
 bun build src/decision-wait.ts --target bun --format esm --outfile "$stage/$package/factory-decision.mjs"
 cp LICENSE docs/decision-adapter.md "$stage/$package/"
 printf '%s\n' "$revision" > "$stage/$package/REVISION"
-bun --version > "$stage/$package/BUN_VERSION"
+printf '%s\n' "$bun_version" > "$stage/$package/BUN_VERSION"
 tar -czf "$artifact_dir/$package.tar.gz" -C "$stage" "$package"
 (cd "$artifact_dir" && sha256sum "$package.tar.gz" > "$package.tar.gz.sha256")

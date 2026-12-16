@@ -50,6 +50,7 @@ test("the owner confirms one exact waiting CLI gate and the sibling receives no 
   const journal = dispatchJournal(":memory:", true);
   const owner = "fixture-owner-only-secret-491";
   const publisher = "fixture-publisher-only-secret-491";
+  const codexThread = "0f000000-0000-4000-8000-000000000001";
   const options = [{ id: "claude", label: "Use Claude", detail: "Use the first waiting chat", reply: "choose claude", replyChannel: "Claude A" },
     { id: "codex", label: "Use Codex", detail: "Use the second waiting chat", reply: "choose codex", replyChannel: "Codex B" }];
   const report = { schemaVersion: 1, workspaceId: "local", workstreamId: "mac", source: "Fixture",
@@ -58,15 +59,18 @@ test("the owner confirms one exact waiting CLI gate and the sibling receives no 
     ] };
   const hash = digestValue(JSON.stringify(validateHubReport(report).questions[0]));
   const make = (provider: "claude" | "codex"): WaitConfig => ({ origin, workspace: "local", workstream: "mac", bindingId: provider,
-    provider, credential: `fixture-device-only-${provider}-491`, session: `session-${provider}`, nativeQuestion: `gate-${provider}` });
+    provider, credential: `fixture-device-only-${provider}-491`, session: provider === "codex" ? codexThread : "session-claude",
+    nativeQuestion: `gate-${provider}` });
   const claude = make("claude");
   const codex = make("codex");
   const pairings = [
     { id: "pair-claude", questionId: "pick", choiceId: "claude", provider: "claude", url: "https://claude.ai/code/session_Fixture", digest: hash, label: "Claude A" },
-    { id: "pair-codex", questionId: "pick", choiceId: "codex", provider: "codex", url: "codex://threads/0f000000-0000-4000-8000-000000000001", digest: hash, label: "Codex B" },
+    { id: "pair-codex", questionId: "pick", choiceId: "codex", provider: "codex", url: "codex://threads/" + codexThread, digest: hash },
   ];
   const delivery = [claude, codex].map((config) => ({ id: config.bindingId, device: `test-${config.bindingId}`, account: "fixture-account",
     credential: config.credential, session: config.session, nativeQuestion: config.nativeQuestion, pairing: `pair-${config.bindingId}` }));
+  expect(() => streamConfig([{ workspace: "local", workstream: "mac", epoch: "current", owner, publisher, pairings,
+    delivery: [{ ...delivery[1], session: "unrelated-session" }] }])).toThrow("approved Codex thread");
   const streams = streamConfig([{ workspace: "local", workstream: "mac", epoch: "current", owner, publisher, pairings, delivery }]);
   const serve = privateWorkspace(store, { streams, origin, journal });
   const transport = (url: URL, init: RequestInit) => serve(new Request(url, init));
@@ -87,6 +91,7 @@ test("the owner confirms one exact waiting CLI gate and the sibling receives no 
       offers = (await view()).delivery!.offers;
     }
     expect(offers.map(({ provider }) => provider).sort()).toEqual(["claude", "codex"]);
+    expect(offers.find(({ provider }) => provider === "codex")).toMatchObject({ label: codexThread, session: codexThread });
     const { proof, bindingId, questionId, choiceId, revision } = offers.find(({ provider }) => provider === "claude")!;
     const intent = { bindingId, questionId, choiceId, revision };
     expect((await request("/confirm", "POST", `Bearer ${publisher}`, intent, proof)).status).toBe(401);

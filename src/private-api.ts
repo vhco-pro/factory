@@ -1,13 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { maxHubReportBytes, validateHubReport } from "./ledger";
-import type { FactoryReport, PrivateView } from "./view";
+import { archivedActivity, maxHubReportBytes, validateHubReport } from "./ledger";
+import type { FactoryReport, HistoryReport, PrivateView } from "./view";
 import type { reportStore } from "./store";
 import type { RecordedRun } from "./history";
 import { decisionDelivery, type DeliveryGrant } from "./delivery";
 import type { dispatchJournal } from "./dispatch";
 
 const id = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/;
-const path = /^\/api\/v1\/([^/]+)\/([^/]+)\/(view|reports|open|confirm|adapter)$/;
+const path = /^\/api\/v1\/([^/]+)\/([^/]+)\/(view|reports|open|confirm|adapter|history)$/;
 const date = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z)?$/;
 const sessionTtl = 2 * 60 * 60 * 1000;
 const hash = (value: string) => createHash("sha256").update(value).digest();
@@ -83,9 +83,14 @@ export function streamConfig(input: unknown): Stream[] {
     const delivery: DeliveryGrant[] = (grants ?? []).map((value: unknown) => {
       const grant = record(value);
       const pairing = identifier(grant.pairing);
-      if (!pairings.some(({ id }) => id === pairing)) throw new Error("delivery.pairing");
+      const target = pairings.find(({ id }) => id === pairing);
+      if (!target) throw new Error("delivery.pairing");
+      const session = identifier(grant.session);
+      if (target.provider === "codex" && target.url.toLowerCase() !== `codex://threads/${session.toLowerCase()}`) {
+        throw new Error("delivery.session does not match the approved Codex thread");
+      }
       return { id: identifier(grant.id), device: text(grant.device, 120, "delivery.device"), credential: token(grant.credential),
-        account: identifier(grant.account), session: identifier(grant.session), nativeQuestion: identifier(grant.nativeQuestion), pairing };
+        account: identifier(grant.account), session, nativeQuestion: identifier(grant.nativeQuestion), pairing };
     });
     if (new Set(delivery.map(({ id }) => id)).size !== delivery.length || new Set(delivery.map(({ pairing }) => pairing)).size !== delivery.length) {
       throw new Error("Duplicate delivery binding");
@@ -135,21 +140,18 @@ function readReport(value: unknown): FactoryReport {
       const workstreams = [...new Set(observation.workstreams.map(identifier))].sort();
       const id = identifier(observation.id);
       const note = text(observation.note, 12_000, "observations.note");
-      // This response authorizes one workstream. Do not send a mixed observation or its repeated prose.
-      if (workstreams.length !== 1 || workstreams[0] !== report.workstreamId) {
-        return [];
-      }
+      if (!workstreams.includes(report.workstreamId)) return [];
       return [[key, { id, workstreams, note }]];
     }));
   }
-  return scopedHistory(report);
+  return report;
 }
 
-function scopedHistory(report: FactoryReport): FactoryReport {
+function scopedHistory(report: FactoryReport, selected = new Set([report.workstreamId])): FactoryReport {
   const observations = Object.fromEntries(Object.entries(report.observations ?? {}).filter(([, entry]) =>
-    entry.workstreams.length === 1 && entry.workstreams[0] === report.workstreamId));
+    entry.workstreams.includes(report.workstreamId) && entry.workstreams.every((id) => selected.has(id))));
   const scoped = <T extends { id: string; detail?: string }>(entries: T[]) => entries.map((entry) =>
-    Object.hasOwn(observations, entry.id) ? entry : { ...entry, detail: undefined });
+    Object.hasOwn(observations, entry.id) && observations[entry.id].workstreams.length === 1 ? entry : { ...entry, detail: undefined });
   return { ...report, observations, deliveries: scoped(report.deliveries),
     recordedRuns: report.recordedRuns && scoped(report.recordedRuns) };
 }
@@ -200,11 +202,28 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
     const [_, workspace, workstream, route] = path.exec(url.pathname) ?? [];
     const stream = allowed.get(`${workspace}/${workstream}`);
     if (!route) return json({ error: "not_found" }, 404);
-    if (route === "view" || route === "open" || route === "confirm") {
+    if (route === "view" || route === "open" || route === "confirm" || route === "history") {
       if (!membership.length) return json({ error: "authentication_required" }, 401, true);
       if (!stream || !membership.includes(stream)) return json({ error: "not_found" }, 404);
     }
     if (!stream) return json({ error: "authentication_required" }, 401);
+    if (route === "history" && request.method === "GET") {
+      const selected = new Set(url.searchParams.getAll("workstream"));
+      if (selected.size > 50 || url.searchParams.size !== selected.size || [...selected].some((value) => !id.test(value))) {
+        return json({ error: "history_scope", field: "workstream" }, 422);
+      }
+      const scopes = membership.filter((entry) => entry.workspace === workspace && selected.has(entry.workstream));
+      if (scopes.length !== selected.size) return json({ error: "not_found" }, 404);
+      const reports: HistoryReport[] = scopes.flatMap((entry) => {
+        const stored = store.read(workspace, entry.workstream, entry.epoch);
+        if (!stored) return [];
+        const report = scopedHistory(stored.report, selected);
+        return [{ workstreamId: entry.workstream, referenceRepository: report.referenceRepository, deliveries: report.deliveries,
+          recordedRuns: report.recordedRuns, observations: report.observations,
+          sessions: report.sessions.filter((session) => session.archived ?? archivedActivity(session.activity)) }];
+      });
+      return json({ reports }, 200);
+    }
     if ((route === "confirm" || route === "adapter") && request.method === "POST") {
       if (!delivery) return json({ error: "delivery_disabled" }, 404);
       if (route === "confirm" && (origin !== config.origin || !timingSafeEqual(auth, stream.ownerAuth))) {

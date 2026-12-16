@@ -58,7 +58,7 @@ export function decisionDelivery(store: ReturnType<typeof reportStore>, journal:
         const options = choices(stream, bound.pairing);
         if (!active || active.until <= current || !options) return [];
         return options.values.map((option) => ({ bindingId: grant.id, questionId: bound.pairing.questionId, choiceId: option.id,
-          provider: bound.pairing.provider, label: bound.pairing.label ?? bound.pairing.provider, device: grant.device,
+          provider: bound.pairing.provider, label: bound.pairing.label ?? grant.session, device: grant.device, session: grant.session,
           reply: option.reply!, revision: options.revision, proof: confirmation(stream, options.revision, active.key, option.id) }));
       });
       return { offers, statuses };
