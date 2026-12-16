@@ -139,6 +139,7 @@ None. The Fedora target, public source repository and private deployment are the
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-16 | R-1 | spec | `35a90acc48f3cac8137c87f61fee7e7275058b70` | gpt-6.2-sol | procedural | 12 should-fix findings |
 | 2026-12-16 | R-1 | spec | `8f7dfaf1cba7972336fe3ad20c928ab132305b3d` | n/a | n/a | accepted by owner |
+| 2026-12-16 | R-2 | implementation | `7af6a709bb56b1258e5ccd3c020c52d1c568ea5b` | gpt-6.2-sol | procedural | 5 not met, 1 not verified |
 
 ### R-1
 
@@ -225,6 +226,39 @@ SEVERITY: should-fix
 WHERE: Test Plan AC-01, AC-02, AC-04 and AC-05
 EVIDENCE: `docs/specs/factory-workspace.md:89-93` permits manually seeded walkthroughs, while `conventions/frontend-testing.md:10-14,26-33,81-89` requires reproducible fixtures, automated Playwright journeys through the real application and a documented aggregate check. The current proof can pass without leaving a repeatable check for the shared filters or the decision flow.
 PROPOSAL: Require an owned, repeatable fixture and an automated Playwright check of populated and empty views, filter persistence, and owner and viewer decision journeys against the real Factory API. Include the suite in the documented aggregate verification and CI path.
+
+### R-2
+
+CRITERION: AC-01 Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
+VERDICT: not met
+EVIDENCE: `bun review-browser.ts` exercised the built target with a synthetic report in desktop Chromium and phone Firefox. Both showed the pending decision and queue hold while their finished parent was hidden. With Archived only selected and Hide finished cleared, Overview counted zero sessions while List showed one archived session.
+
+CRITERION: AC-02 An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
+VERDICT: not met
+EVIDENCE: The synthetic owner journey against the built target showed both exact replies in Chromium and Firefox, but offered no confirmation or verified destination per choice. The loopback API returned one approved navigation pairing for the whole question. `src/private-api.ts:33-50,165-181` keys that pairing by question ID and rejects a second pairing for the same question.
+
+CRITERION: AC-03 A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
+VERDICT: not met
+EVIDENCE: The built target offered no send or confirmation control in either browser. `bun review-api.ts` observed an HTTP 303 native chat redirect for the approved Codex action. The target exposes only `view`, `reports` and `open` in `src/private-api.ts:8`, with no claim, acknowledgement or delivery operation. The review made no live provider calls.
+
+CRITERION: AC-04 Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+VERDICT: not met
+EVIDENCE: The synthetic Runs journey in Chromium and Firefox showed a shared note once, withheld mixed-scope text and retained the scoped delivery link. It rendered the oldest delivery before a newer delivery because `src/history.ts:11-20` groups rows after sorting them. It also omitted a valid HTTPS CI evidence link from the run row.
+
+CRITERION: AC-05 The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
+VERDICT: not met
+EVIDENCE: `git ls-tree` at the target showed a check workflow and a local image build script, with no release workflow or adapter packaging path. The image build could not run because Podman was absent. The loopback API accepted a report that closed a decision, rejected an older sequence with HTTP 409, showed the expired report as stale and retained the delivery ID after reopening SQLite. With Factory stopped, the incumbent `hub prepare --fixture-seed` ran and the matched-store test reopened both exact Mac payloads with their original report and receipt bytes. `bun run check` passed type checking, ten Bun tests and the build. Both browser journeys failed on each engine at the Archive or queue-hold locator. The scratch run used an alternate loopback port and disabled Firefox’s subprocess sandbox for the synthetic fixtures.
+
+CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history and prevent duplicate dispatch.
+VERDICT: not verified
+EVIDENCE: The loopback target returned HTTP 401 to an unauthenticated read and HTTP 403 to a foreign origin. The manual Fedora rehearsal in the Test Plan requires a released digest, independent tailnet clients and offline console access. The target provides a public-ledger staging recipe, and the review had no released artifact or Fedora console for the stable-hostname, failed-cutover or offline-restore checks.
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: `covers` in `docs/specs/factory-workspace.md:7-18`
+EVIDENCE: The feature omits `public/` from `covers`. `src/server.ts:89-93` serves the HTML and stylesheet from that directory, and `Containerfile:5,12` ships both in the image. Changes to those files can affect the reviewed interface while falling outside the feature’s covered paths.
+PROPOSAL: Add `public/` to `covers` so changes to the shipped HTML and CSS are included in the feature’s review checks.
 
 ## Sources
 
