@@ -6,7 +6,14 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "build": "bun build src/dashboard.ts --target browser --outfile dist/dashboard.js",
+    "typecheck": "tsc --noEmit",
     "start": "bun src/server.ts",
-    "check": "bun test && bun run build"
+    "publish:report": "bun src/publish.ts",
+    "check": "bun run typecheck && bun test && bun run build"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2",
+    "@types/bun": "1.3.8",
+    "typescript": "5.9.3"
   }
 }

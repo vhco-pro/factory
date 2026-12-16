@@ -3,8 +3,7 @@ import type { WorkstreamSource } from "./view";
 
 export function githubSource(target: string, options: { token?: string; markdown?: boolean;
   fetchIssue?: (url: string, init?: RequestInit) => Promise<Response> } = {}):
-  Pick<WorkstreamSource, "ledgerUrl" | "readLedger" | "pollIntervalMs"> &
-  Required<Pick<WorkstreamSource, "readLedgerForReply">> {
+  Required<Pick<WorkstreamSource, "ledgerUrl" | "readLedger" | "pollIntervalMs" | "readLedgerForReply">> {
   const match = /^([a-z0-9-]+)\/([a-z0-9_.-]+)#([1-9]\d*)$/i.exec(target);
   if (!match || [".", ".."].includes(match[2]) || !Number.isSafeInteger(Number(match[3]))) {
     throw new Error("Use a GitHub issue in the form OWNER/REPO#ISSUE");

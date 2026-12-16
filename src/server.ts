@@ -3,12 +3,17 @@ import { timingSafeEqual } from "node:crypto";
 import { validateHubReport, type HubReport } from "./ledger";
 import { publicLedger } from "./public-ledger";
 import type { PrivateView } from "./view";
+import { privateWorkspace, streamConfig } from "./private-api";
+import { reportStore } from "./store";
 
 type ServerConfig = {
   origin: URL;
   assetRoot: string;
-  source: () => Promise<HubReport>;
+  source?: () => Promise<HubReport>;
   ledgerUrl?: string;
+  repository?: string;
+  privateApi?: (request: Request) => Promise<Response>;
+  privateScope?: string;
   password?: string;
   intervalMs?: number;
   clock?: () => number;
@@ -28,7 +33,7 @@ export function factoryHandler(config: ServerConfig) {
   const clock = config.clock ?? Date.now;
   const period = config.intervalMs ?? 90_000;
   const ledger = config.ledgerUrl && new URL(config.ledgerUrl);
-  const repository = ledger ? ledger.origin + ledger.pathname.replace(/\/issues\/\d+$/, "") : undefined;
+  const repository = ledger ? ledger.origin + ledger.pathname.replace(/\/issues\/\d+$/, "") : config.repository;
   const credential = config.password ? Buffer.from("Basic " + Buffer.from("owner:" + config.password).toString("base64")) : null;
   let retained: { report: HubReport; readAt: number; revision: number } | undefined;
   let refresh: Promise<void> | undefined;
@@ -37,9 +42,11 @@ export function factoryHandler(config: ServerConfig) {
 
   function update() {
     if (refresh || clock() < refreshAfter) return refresh;
+    const source = config.source;
+    if (!source) return;
     refresh = (async () => {
       try {
-        const report = await config.source();
+        const report = await source();
         const changed = !retained || JSON.stringify(report) !== JSON.stringify(retained.report);
         retained = { report, readAt: clock(), revision: (retained?.revision ?? 0) + Number(changed) };
         failed = false;
@@ -60,8 +67,16 @@ export function factoryHandler(config: ServerConfig) {
     const requestUrl = new URL(request.url);
     const origin = request.headers.get("origin");
     const site = request.headers.get("sec-fetch-site");
+    const navigation = requestUrl.pathname === "/" && request.method === "GET" && request.headers.get("sec-fetch-mode") === "navigate";
     if (requestUrl.host !== config.origin.host || (origin && origin !== config.origin.origin) ||
-        (site !== null && site !== "same-origin" && site !== "none")) return response("Forbidden", "text/plain", 403);
+        (!navigation && site !== null && site !== "same-origin" && site !== "none")) return response("Forbidden", "text/plain", 403);
+    if (config.privateApi && requestUrl.pathname.startsWith("/api/")) return config.privateApi(request);
+    if (config.privateApi && config.privateScope && (requestUrl.pathname === "/" || requestUrl.pathname === "/dashboard-config.js")) {
+      const membership = await config.privateApi(new Request(new URL(config.privateScope + "/view", requestUrl), {
+        headers: { authorization: request.headers.get("authorization") ?? "" },
+      }));
+      if (!membership.ok) return membership;
+    }
     if (credential) {
       const provided = Buffer.from(request.headers.get("authorization") ?? "");
       if (provided.length !== credential.length || !timingSafeEqual(provided, credential)) {
@@ -77,8 +92,8 @@ export function factoryHandler(config: ServerConfig) {
       }
       case "/dashboard.css": return response(Bun.file(join(config.assetRoot, "public/dashboard.css")), "text/css; charset=utf-8");
       case "/dashboard.js": return response(Bun.file(join(config.assetRoot, "dist/dashboard.js")), "text/javascript; charset=utf-8");
-      case "/dashboard-config.js": return response(`window.workstreamHub = ${JSON.stringify({ scope, repository,
-        ledger: config.ledgerUrl, preview: true })};`, "text/javascript; charset=utf-8");
+      case "/dashboard-config.js": return response(`window.workstreamHub = ${JSON.stringify({ scope: config.privateScope ?? scope, repository,
+        ledger: config.ledgerUrl, preview: !config.privateApi })};`, "text/javascript; charset=utf-8");
       case scope + "/view": {
         if (!retained) await update();
         else void update();
@@ -99,14 +114,24 @@ if (import.meta.main) {
   const origin = new URL(env.FACTORY_ORIGIN ?? "http://127.0.0.1:" + port);
   const ledgerUrl = env.FACTORY_LEDGER;
   const fixture = env.FACTORY_REPORT_FILE;
-  if (Number(Boolean(ledgerUrl)) + Number(Boolean(fixture)) !== 1) throw new Error("Configure exactly one report source");
+  const configFile = env.FACTORY_ACCESS_FILE;
+  if ([ledgerUrl, fixture, configFile].filter(Boolean).length !== 1) throw new Error("Configure exactly one report source");
+  if (configFile && !env.FACTORY_STORE) throw new Error("Configure a private store for publication");
   const ledger = ledgerUrl && /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d*)$/.exec(ledgerUrl);
   if (ledgerUrl && !ledger) throw new Error("Expected a GitHub issue URL");
-  const source = ledger ? publicLedger(`${ledger[1]}#${ledger[2]}`) : async () => validateHubReport(await Bun.file(fixture!).json());
+  const source = ledger ? publicLedger(`${ledger[1]}#${ledger[2]}`) : fixture ? async () => validateHubReport(await Bun.file(fixture).json()) : undefined;
   const password = env.FACTORY_PASSWORD_FILE ? (await Bun.file(env.FACTORY_PASSWORD_FILE).text()).trim() : undefined;
   if (fixture && (!password || password.length < 24)) throw new Error("Private fixture reads require a separate access credential");
   if (env.FACTORY_PASSWORD_FILE && !password) throw new Error("Access credential file is empty");
+  const repository = env.FACTORY_REPOSITORY;
+  if (repository && !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error("Expected a GitHub repository URL");
+  const streams = configFile ? streamConfig(await Bun.file(configFile).json()) : undefined;
+  const storePath = env.FACTORY_STORE;
+  if (storePath) process.umask(0o077);
+  const privateApi = streams && storePath && privateWorkspace(reportStore(storePath), { streams, origin: origin.origin }) || undefined;
+  const first = streams?.[0];
   const server = Bun.serve({ hostname: env.FACTORY_BIND ?? "127.0.0.1", port,
-    fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password }) });
+    fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password, repository, privateApi,
+      privateScope: first && `/api/v1/${first.workspace}/${first.workstream}` }) });
   console.log(`Factory listening on ${server.hostname}:${server.port}`);
 }

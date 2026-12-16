@@ -2,7 +2,7 @@ import { githubSource } from "./github";
 import { prepareMarkdownReport } from "./markdown-ledger";
 import { previewHistoryReader } from "./public-history";
 
-export function publicLedger(target: string, fetchPublic: typeof fetch = fetch) {
+export function publicLedger(target: string, fetchPublic: (url: string, init?: RequestInit) => Promise<Response> = fetch) {
   const source = githubSource(target, { markdown: true, fetchIssue: fetchPublic });
   const history = previewHistoryReader(source.ledgerUrl, fetchPublic);
   return async () => {

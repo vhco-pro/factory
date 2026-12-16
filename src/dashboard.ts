@@ -1092,7 +1092,7 @@ function privateDashboard(config: BrowserConfig) {
     const questions = report.questions.map((question) => ({ value: question, row: field("question", "open",
       [question.title, question.reason], { device: question.sessionId ? sessionById.get(question.sessionId)?.host : undefined }) }));
     const deliveries = report.deliveries.map((delivery) => ({ value: delivery, row: field("delivery", "delivered",
-      [delivery.title, delivery.source], { finished: true, device: delivery.sessionId ? sessionById.get(delivery.sessionId)?.host : undefined }) }));
+      [delivery.title, delivery.source], { finished: true }) }));
     const runs = (report.recordedRuns ?? []).map((run) => ({ value: run, row: field("run", run.state, [run.title, run.evidence],
       { device: run.device, finished: run.state === "done" || run.state === "cancelled" }) }));
     const rows = [...sessions, ...tickets, ...questions, ...deliveries, ...runs].map(({ row }) => row);

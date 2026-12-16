@@ -1,0 +1,170 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { maxHubReportBytes, validateHubReport } from "./ledger";
+import type { FactoryReport, PrivateView } from "./view";
+import type { reportStore } from "./store";
+import type { RecordedRun } from "./history";
+
+const id = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/;
+const path = /^\/api\/v1\/([^/]+)\/([^/]+)\/(view|reports)$/;
+const date = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z)?$/;
+const sessionTtl = 2 * 60 * 60 * 1000;
+const hash = (value: string) => createHash("sha256").update(value).digest();
+const noCache = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+
+type Stream = { workspace: string; workstream: string; epoch: string; owner: string; viewer?: string; publisher: string; maxAgeMs?: number };
+
+function record(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("object");
+  return input as Record<string, unknown>;
+}
+
+function identifier(input: unknown): string {
+  if (typeof input !== "string" || !id.test(input)) throw new Error("identifier");
+  return input;
+}
+
+function token(input: unknown): string {
+  if (typeof input !== "string" || !/^[a-zA-Z0-9_-]{24,160}$/.test(input)) throw new Error("credential");
+  return input;
+}
+
+export function streamConfig(input: unknown): Stream[] {
+  if (!Array.isArray(input) || input.length === 0) throw new Error("Configure at least one scoped workstream");
+  const seen = new Set<string>();
+  return input.map((entry) => {
+    const row = record(entry);
+    const scope = { workspace: identifier(row.workspace), workstream: identifier(row.workstream), epoch: identifier(row.epoch) };
+    const key = `${scope.workspace}/${scope.workstream}`;
+    if (seen.has(key)) throw new Error("Duplicate authorized workstream");
+    seen.add(key);
+    const owner = token(row.owner);
+    const publisher = token(row.publisher);
+    const viewer = row.viewer === undefined ? undefined : token(row.viewer);
+    if (new Set([owner, publisher, viewer]).size !== 3) throw new Error("Use distinct role credentials");
+    const maxAgeMs = row.maxAgeMs;
+    if (maxAgeMs !== undefined && (typeof maxAgeMs !== "number" || !Number.isSafeInteger(maxAgeMs) || maxAgeMs < 1000 || maxAgeMs > sessionTtl)) {
+      throw new Error("Invalid observation lifetime");
+    }
+    return { ...scope, maxAgeMs, owner, publisher, viewer };
+  });
+}
+
+function text(value: unknown, length: number, field: string) {
+  if (typeof value !== "string" || !value.trim() || value.length > length || /[\u0000-\u0008\u000b-\u001f]/.test(value)) throw new Error(field);
+  return value;
+}
+
+function readReport(value: unknown): FactoryReport {
+  const { recordedRuns, observations, ...legacy } = record(value);
+  const report: FactoryReport = validateHubReport(legacy);
+  if (recordedRuns !== undefined) {
+    if (!Array.isArray(recordedRuns) || recordedRuns.length > 2000) throw new Error("recordedRuns");
+    const ids = new Set<string>();
+    report.recordedRuns = recordedRuns.map((entry): RecordedRun => {
+      const row = record(entry);
+      const runId = identifier(row.id);
+      if (ids.has(runId)) throw new Error("recordedRuns.id");
+      ids.add(runId);
+      const state = row.state;
+      if (state !== "active" && state !== "done" && state !== "failed" && state !== "cancelled") throw new Error("recordedRuns.state");
+      const time = row.time;
+      if (time !== undefined && (typeof time !== "string" || !date.test(time) || !Number.isFinite(Date.parse(time)))) throw new Error("recordedRuns.time");
+      const evidence = row.evidence === undefined ? undefined : URL.parse(text(row.evidence, 2000, "recordedRuns.evidence"));
+      if (row.evidence !== undefined && (!evidence || evidence.protocol !== "https:" || evidence.username || evidence.password)) throw new Error("recordedRuns.evidence");
+      return { id: runId, title: text(row.title, 500, "recordedRuns.title"), state, time, evidence: evidence?.href,
+        device: row.device === undefined ? undefined : text(row.device, 200, "recordedRuns.device"),
+        detail: row.detail === undefined ? undefined : text(row.detail, 8000, "recordedRuns.detail") };
+    });
+  }
+  if (observations !== undefined) {
+    const authorized = new Set([...report.deliveries, ...(report.recordedRuns ?? [])].map((entry) => entry.id));
+    report.observations = Object.fromEntries(Object.entries(record(observations)).flatMap(([key, value]) => {
+      if (!authorized.has(key)) throw new Error("observations.entry");
+      const observation = record(value);
+      if (!Array.isArray(observation.workstreams) || observation.workstreams.length === 0) throw new Error("observations.workstreams");
+      const workstreams = [...new Set(observation.workstreams.map(identifier))].sort();
+      const id = identifier(observation.id);
+      const note = text(observation.note, 12_000, "observations.note");
+      // This response contains and authorizes one workstream. Preserve the grouping marker without its mixed note.
+      return [[key, { id, workstreams, note: workstreams.length === 1 && workstreams[0] === report.workstreamId ? note : "" }]];
+    }));
+  }
+  return report;
+}
+
+async function requestJson(request: Request) {
+  if (request.headers.get("content-type")?.split(";")[0] !== "application/json" || !request.body) throw new Error("body");
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > maxHubReportBytes + 1024) throw new Error("body");
+      chunks.push(value);
+    }
+    const wire = Buffer.concat(chunks);
+    return { body: record(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(wire))), wire };
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+export function privateWorkspace(store: ReturnType<typeof reportStore>, config: { streams: Stream[]; origin: string; clock?: () => number }) {
+  const now = config.clock ?? Date.now;
+  const allowed = new Map(config.streams.map((stream) => [`${stream.workspace}/${stream.workstream}`, { ...stream,
+    ownerAuth: hash(`Basic ${btoa(`owner:${stream.owner}`)}`), viewerAuth: stream.viewer && hash(`Basic ${btoa(`viewer:${stream.viewer}`)}`),
+    publisherAuth: hash(`Bearer ${stream.publisher}`) }]));
+  const json = (data: unknown, status: number, browser = false) => Response.json(data, { status,
+    headers: { ...noCache, ...(browser && status === 401 ? { "WWW-Authenticate": 'Basic realm="Factory", charset="UTF-8"' } : {}) } });
+
+  return async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const [_, workspace, workstream, route] = path.exec(url.pathname) ?? [];
+    const stream = allowed.get(`${workspace}/${workstream}`);
+    if (!stream) return json({ error: "not_found" }, 404);
+    const origin = request.headers.get("origin");
+    const site = request.headers.get("sec-fetch-site");
+    if (url.host !== new URL(config.origin).host || (origin && origin !== config.origin) ||
+        (site !== null && site !== "same-origin" && site !== "none")) return json({ error: "origin" }, 403);
+    const auth = hash(request.headers.get("authorization") ?? "");
+    const maxAge = stream.maxAgeMs ?? sessionTtl;
+    if (route === "view" && request.method === "GET") {
+      if (!(timingSafeEqual(auth, stream.ownerAuth) || stream.viewerAuth && timingSafeEqual(auth, stream.viewerAuth))) {
+        return json({ error: "authentication_required" }, 401, true);
+      }
+      const entry = store.read(workspace, workstream, stream.epoch);
+      const remainingMs = entry ? Math.max(0, Math.min(entry.receivedAt, Date.parse(entry.report.observedAt)) + maxAge - now()) : 0;
+      const result: PrivateView = { schemaVersion: 1, revision: entry?.revision ?? 0, report: entry?.report ?? null,
+        storeId: `${workspace}/${workstream}/${stream.epoch}`, state: remainingMs ? "fresh" : entry ? "stale" : "empty",
+        grantId: null, pairings: [], remainingMs };
+      return json(result, 200);
+    }
+    if (route !== "reports" || request.method !== "POST") return json({ error: "method" }, 405);
+    if (!timingSafeEqual(auth, stream.publisherAuth)) return json({ error: "authentication_required" }, 401);
+    let report: FactoryReport;
+    let sequence: number;
+    let wire: Uint8Array;
+    try {
+      const requestData = await requestJson(request);
+      const incoming = requestData.body;
+      wire = requestData.wire;
+      if (incoming.protocol !== 1) return json({ error: "invalid_report", field: "protocol" }, 422);
+      if (incoming.epoch !== stream.epoch) return json({ error: "conflict", field: "epoch" }, 409);
+      if (typeof incoming.sequence !== "number" || !Number.isSafeInteger(incoming.sequence) || incoming.sequence <= 0) throw new Error("sequence");
+      sequence = incoming.sequence;
+      report = readReport(incoming.report);
+      if (report.workspaceId !== workspace || report.workstreamId !== workstream) throw new Error("scope");
+      const observedAt = Date.parse(report.observedAt);
+      if (observedAt > now() + 120_000 || observedAt + maxAge <= now()) throw new Error("observedAt");
+    } catch (error) {
+      const field = error instanceof Error && /^[a-zA-Z.]+$/.test(error.message) ? error.message : "report";
+      return json({ error: "invalid_report", field }, 422);
+    }
+    const receipt = store.publish({ workspace, workstream, epoch: stream.epoch, sequence, report, wire, receivedAt: now() });
+    return receipt.status === "conflict" ? json({ error: "conflict", field: "field" in receipt ? receipt.field : "sequence" }, 409) :
+      json(receipt, receipt.status === "accepted" ? 201 : 200);
+  };
+}

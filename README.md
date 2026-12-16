@@ -9,3 +9,14 @@ Licensed under Apache 2.0.
 Use the Bun version in `package.json`. Run `bun run check` to test and build, then `FACTORY_LEDGER=https://github.com/OWNER/REPO/issues/123 bun start`. Open `http://127.0.0.1:4329`. The preview accepts the vh-adlc Markdown workstream format and verifies the digest of any linked history archive. An outage leaves the last successful report readable with a stale label. The preview route supports reads only.
 
 Factory imports the original dashboard assets and GitHub report adapter from the exact [`prototype/workstream-page` snapshot](https://github.com/vhco-pro/factory/tree/662582e169af8626ac07803c72b9851fbccc48e5). The original branch and Git history are preserved under their original names. See [the provenance manifest](docs/provenance.md) for the file mapping.
+
+## Connect a vh-adlc report producer
+
+The opted-in `hub prepare` command in vh-adlc still produces the report without Factory running. Factory accepts a typed version-1 JSON report or the resulting `report.jsonl` preparation record. Review the report before passing it to the publisher. Keep publication credentials in a mode-`0600` file and use an increasing sequence allocated by the producer within its configured epoch. Retry the same sequence with the same report. The API returns a receipt and refuses an older sequence or a different body under the same sequence.
+
+```sh
+bun run publish:report --origin "$factory_https_origin" --epoch "$publication_epoch" \
+  --sequence "$publication_sequence" --report "$prepared_report" --credential "$publisher_token_file"
+```
+
+Run the receiving service with `FACTORY_ACCESS_FILE` and `FACTORY_STORE` set to protected local paths. The access file is a JSON array with one record per workstream. Each record contains `workspace`, `workstream`, `epoch`, `owner`, `publisher` and optionally `viewer` and `maxAgeMs`. Use distinct random credentials of at least 24 characters for the enabled roles. Only the publisher can publish. Owners and viewers can read their configured workstream. The dashboard opens the first configured stream and HTTPS must be supplied by the private ingress. For a report carrying forge references, set `FACTORY_REPOSITORY` to its canonical GitHub repository URL. This mode exposes no provider send route.

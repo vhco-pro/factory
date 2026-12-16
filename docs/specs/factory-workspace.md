@@ -123,6 +123,7 @@ Initial setup needs the current artifact digest, the approved package and a loca
 - [x] T3 `src/dashboard.ts`, `src/history.ts`, `tests/history.test.ts` - Verify distinct run rows, grouped evidence and scoped notes, then render the compact history and the decision and hold inbox. (AC-02, AC-04)
       Evidence: `bun run check` passed. Tests showed that trusted shared observation notes render once, that partial scope withholds the note, and that reported acceptance holds stay distinct from open questions.
 - [ ] T4 `src/server.ts`, `src/store.ts`, `tests/store.test.ts` - Use the built API to verify authorized membership, ordered reports, freshness, scoped links and refusal of stale confirmations. (AC-02, AC-05, AC-06)
+      Evidence: `bun run check` passed against the report API and the Factory publisher. Scoped credentials, version conflicts, expiry and publication through the vh-adlc preparation envelope worked. There is no confirmation or send endpoint yet.
 - [ ] T5 `Containerfile`, `deploy/`, `.github/workflows/`, `tests/browser.spec.ts` - Build through the release candidate path, run deterministic Playwright journeys and verify a separately staged Fedora deployment and rollback. (AC-01, AC-02, AC-04, AC-05, AC-06)
 - [ ] T6 `src/dispatch.ts`, `src/adapters/`, `tests/dispatch.test.ts` - Verify the durable claim journal and each provider with real exact-question receipts, refusal and no replay after recovery. (AC-03, AC-06)
 
