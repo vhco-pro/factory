@@ -1,0 +1,8 @@
+**
+!Containerfile
+!package.json
+!bun.lock
+!src/
+!src/**
+!public/
+!public/**
