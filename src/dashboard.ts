@@ -2,6 +2,7 @@ import type { HubReport } from "./ledger";
 import { bareLinks, markdownLinks, referenceAt, referenceUrl, repositoryLink } from "./forge";
 import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
 import type { DashboardView, PrivateView } from "./view";
+import { defaultFilters, facets, matchesFilters, readFilters, toggleValue, type Facet, type FilterRow } from "./filters";
 
 const escapeCharacters: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const text = (value: string | number) => String(value).replace(/[&<>"']/g, (character) => escapeCharacters[character]);
@@ -481,12 +482,8 @@ function privateDashboard(config: BrowserConfig) {
   let staleTimer: number | undefined;
   let freshness: { remainingMs: number; elapsedStart: number; wallStart: number } | undefined;
   let linksConfirmed = false;
-  let filter: "all" | "archived" | "queued" | SessionState = "all";
   let references = new Map<number, ForgeReference>();
   let referenceRepository: string | undefined;
-  const queuedFilter = filters.find((button) => button.dataset.filter === "queued");
-  const archiveFilter = filters.find((button) => button.dataset.filter === "archived");
-  if (archiveFilter) archiveFilter.hidden = false;
   const questions = element("workstream-questions");
   const sessions = element("sessions-title").closest("section")!;
   const titleBar = sessions.querySelector(".panel-title")!;
@@ -510,14 +507,23 @@ function privateDashboard(config: BrowserConfig) {
   const detail = element("cockpit-detail") as HTMLDialogElement;
   element("cockpit-detail-close").addEventListener("click", () => detail.close());
   let currentView: View = "overview";
-  let query = "";
   let zoom = 100;
-  const search = document.createElement("input");
-  search.type = "search";
-  search.placeholder = "Find work…";
-  search.setAttribute("aria-label", "Find work");
-  search.className = "cockpit-search";
-  titleBar.append(search);
+  const filterKey = "factory.filters:" + config.scope;
+  const filterBar = element("factory-filters");
+  const facetControls = element("filter-facets");
+  const chips = element("filter-chips");
+  const search = element("filter-search") as HTMLInputElement;
+  const hideFinished = element("filter-finished") as HTMLInputElement;
+  const archive = element("filter-archive") as HTMLSelectElement;
+  const reset = element("filter-reset");
+  const names: Record<Facet, string> = { statuses: "Status", kinds: "Kind", workstreams: "Workstream", devices: "Device" };
+  const kindLabels: Record<string, string> = { session: "Sessions", ticket: "Queued issues", question: "Decisions", delivery: "Deliveries" };
+  const statusLabels: Record<string, string> = { ...sessionStates, queued: "Queued", delivered: "Delivered", open: "Open decision" };
+  const values: Record<Facet, string[]> = { statuses: [], kinds: [], workstreams: [], devices: [] };
+  let preferences = { ...defaultFilters };
+  try { preferences = readFilters(localStorage.getItem(filterKey)); } catch { /* Storage is optional. */ }
+  search.value = preferences.query;
+  filters[0]?.parentElement?.setAttribute("hidden", "");
   document.body.classList.add("cockpit");
   sidebar.hidden = false;
   breadcrumb.hidden = false;
@@ -544,12 +550,12 @@ function privateDashboard(config: BrowserConfig) {
     document.body.dataset.cockpitView = currentView;
     overview.hidden = summary.hidden = currentView !== "overview";
     sessions.hidden = !["overview", "list", "decisions"].includes(currentView);
-    decisions.hidden = currentView !== "decisions" && (currentView !== "overview" || filter !== "all");
+    decisions.hidden = currentView !== "decisions" && currentView !== "overview";
     const onlyDecisions = currentView === "decisions";
     titleBar.toggleAttribute("hidden", onlyDecisions);
-    questions.hidden = !onlyDecisions && !(currentView === "list" && filter === "attention") &&
-      !(currentView === "overview" && (filter === "all" || filter === "attention"));
-    sessionsList.hidden = onlyDecisions || filter === "attention";
+    filterBar.hidden = currentView === "settings";
+    questions.hidden = !onlyDecisions && currentView !== "overview";
+    sessionsList.hidden = onlyDecisions;
     if (onlyDecisions) element("sessions-empty").hidden = true;
     for (const [view, node] of Object.entries(dedicatedViews)) node.hidden = currentView !== view;
     if (focus) {
@@ -677,7 +683,6 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   function renderQuestions(report: HubReport) {
-    questions.hidden = filter !== "all" && filter !== "attention";
     const list = element("workstream-question-list");
     const names = new Map(report.sessions.map(({ id, name }) => [id, name]));
     list.innerHTML = report.questions.length ? report.questions.map((question) => {
@@ -764,18 +769,11 @@ function privateDashboard(config: BrowserConfig) {
     const expanded = new Set(keepRowState
       ? [...sessionsList.querySelectorAll<HTMLDetailsElement>("details[open]")].map((row) => row.dataset.session) : []);
     const focused = keepRowState ? document.activeElement?.closest<HTMLDetailsElement>("details[data-session]")?.dataset.session : undefined;
-    const matches = (...fields: (string | undefined)[]) => fields.some((field) => field?.toLowerCase().includes(query));
-    const queued = filter === "all" || filter === "queued" ? report.queue?.filter(({ number, title, next, sessionId }) =>
-      sessionId === null && matches("#" + number, title, next)) ?? [] : [];
-    const visible = filter === "attention" || filter === "queued" ? [] : report.sessions.filter((session) =>
-      (filter === "archived" ? isArchived(session) : !isArchived(session) && (filter === "all" || filter === session.state)) &&
-      matches(session.name, session.activity, session.next, session.harness, session.host, session.reference && "#" + session.reference.number));
-    sessionsList.hidden = filter === "attention";
+    const queued = report.queue?.filter(({ sessionId }) => sessionId === null) ?? [];
+    const visible = report.sessions;
     const empty = element("sessions-empty");
-    empty.hidden = filter === "attention" || Boolean(visible.length || queued.length);
-    empty.textContent = query ? "No work matches this search." : filter === "queued" ? "No tickets without a worker." :
-      filter === "archived" ? "No archived sessions." :
-      report.sessions.length ? "No sessions match this filter." : "No sessions have been reported.";
+    empty.hidden = Boolean(visible.length || queued.length);
+    empty.textContent = "No work matches these filters.";
     const ticketRows = queued.map(({ number, title, next }) => {
       const label = new RegExp(`#${number}\\b`).test(title) ? title : `#${number} ${title}`;
       const name = referenceRepository ? link(label, referenceUrl(referenceRepository, "issue", number), { kind: "issue", number }) : text(label);
@@ -824,7 +822,7 @@ function privateDashboard(config: BrowserConfig) {
 
   function workItems(report: HubReport): WorkItem[] {
     return [
-      ...report.sessions.filter((session) => !isArchived(session)).map((session): WorkItem => ({
+      ...report.sessions.map((session): WorkItem => ({
         kind: "session", id: session.id, title: session.name, note: session.activity,
         meta: [session.harness, session.host].filter((value) => !unreported(value)).join(" · ") || "Reported session",
         lane: session.state === "attention" || session.state === "blocked" || session.state === "failed" ? "waiting" : session.state,
@@ -1006,7 +1004,7 @@ function privateDashboard(config: BrowserConfig) {
       `<section class="panel cockpit-content"><h3>Deliveries <span>${report.deliveries.length}</span></h3>${history(report.deliveries)}</section>
       <a class="cockpit-button archive-link" href="#list" data-show-archive>Browse archived sessions</a>`;
     const devices = new Map<string, Session[]>();
-    for (const session of report.sessions.filter((session) => !isArchived(session))) {
+    for (const session of report.sessions) {
       if (unreported(session.host)) continue;
       const records = devices.get(session.host) ?? [];
       records.push(session);
@@ -1029,7 +1027,8 @@ function privateDashboard(config: BrowserConfig) {
     const trigger = (event.target as Element).closest<HTMLElement>("[data-work-id], [data-show-archive]");
     if (!trigger || !retained?.report) return;
     if (trigger.hasAttribute("data-show-archive")) {
-      if (archiveFilter) archiveFilter.click();
+      preferences = { ...preferences, archive: "archived", hideFinished: false };
+      saveFilters();
       return;
     }
     const item = items.find(({ id, kind }) => id === trigger.dataset.workId && kind === trigger.dataset.workKind);
@@ -1049,11 +1048,69 @@ function privateDashboard(config: BrowserConfig) {
     if (!detail.open) detail.showModal();
   });
 
-  function renderReport(report: HubReport) {
+  function filterReport(report: HubReport): HubReport {
+    const field = (kind: string, status: string, search: (string | undefined)[], detail?: { device?: string; archived?: boolean; finished?: boolean }): FilterRow => ({
+      kind, status, search: search.filter((value): value is string => value !== undefined), workstream: report.workstreamId,
+      device: detail?.device && !unreported(detail.device) ? detail.device : "No device",
+      archived: detail?.archived ?? false, finished: detail?.finished ?? false,
+    });
+    const sessionById = new Map(report.sessions.map((session) => [session.id, session]));
+    const sessions = report.sessions.map((session) => ({ value: session, row: field("session", session.state,
+      [session.name, session.activity, session.next, session.harness, session.host, session.reference && "#" + session.reference.number],
+      { device: session.host, archived: isArchived(session), finished: session.state === "done" }) }));
+    const tickets = (report.queue ?? []).map((ticket) => ({ value: ticket, row: field("ticket", "queued",
+      ["#" + ticket.number, ticket.title, ticket.next], { device: ticket.sessionId ? sessionById.get(ticket.sessionId)?.host : undefined }) }));
+    const questions = report.questions.map((question) => ({ value: question, row: field("question", "open",
+      [question.title, question.reason], { device: question.sessionId ? sessionById.get(question.sessionId)?.host : undefined }) }));
+    const deliveries = report.deliveries.map((delivery) => ({ value: delivery, row: field("delivery", "delivered",
+      [delivery.title, delivery.source], { finished: true, device: delivery.sessionId ? sessionById.get(delivery.sessionId)?.host : undefined }) }));
+    const rows = [...sessions, ...tickets, ...questions, ...deliveries].map(({ row }) => row);
+    const unique = (key: "status" | "kind" | "device" | "workstream") => [...new Set(rows.map((row) => row[key]))].sort();
+    values.statuses = unique("status");
+    values.kinds = unique("kind");
+    values.devices = unique("device");
+    values.workstreams = unique("workstream");
+    const matches = <T>(entries: { value: T; row: FilterRow }[]) => entries.filter(({ row }) => matchesFilters(row, preferences, currentView)).map(({ value }) => value);
+    const visible = matches(sessions);
+    return { ...report, sessions: visible, questions: matches(questions), deliveries: matches(deliveries),
+      ...(report.queue ? { queue: matches(tickets) } : {}) };
+  }
+
+  function drawFilters(report: HubReport) {
+    hideFinished.checked = preferences.hideFinished ?? currentView !== "runs";
+    archive.value = preferences.archive;
+    const focused = document.activeElement as HTMLElement | null;
+    const open = new Set([...facetControls.querySelectorAll<HTMLDetailsElement>("details[open]")].map((node) => node.dataset.facet));
+    facetControls.innerHTML = facets.map((facet) => {
+      const selected = preferences[facet];
+      const labels = facet === "kinds" ? kindLabels : facet === "statuses" ? statusLabels : facet === "workstreams" ? { [report.workstreamId]: report.source } : {};
+      return `<details data-facet="${facet}"${open.has(facet) ? " open" : ""}><summary id="facet-${facet}">${names[facet]}${selected ? " · " + selected.length : ""}</summary>
+        <div class="facet-options"><div class="facet-actions"><button type="button" data-action="all">All</button><button type="button" data-action="clear">Clear</button></div>
+        ${values[facet].map((value, index) => `<label><input id="facet-${facet}-${index}" type="checkbox" data-value="${text(value)}"${selected === null || selected.includes(value) ? " checked" : ""}> ${text(labels[value] ?? value)}</label>`).join("")}</div></details>`;
+    }).join("");
+    chips.innerHTML = facets.flatMap((facet) => {
+      const selected = preferences[facet];
+      if (!selected) return [];
+      const label = `${names[facet]} · ${selected.length ? selected.length + " selected" : "none selected"}`;
+      return `<button type="button" data-clear-facet="${facet}" aria-label="Remove ${names[facet]} filter">${label} ×</button>`;
+    }).join("");
+    chips.hidden = !chips.childElementCount;
+    if (focused && focused.id.startsWith("facet-") && !focused.isConnected) document.getElementById(focused.id)?.focus();
+  }
+
+  function saveFilters() {
+    try { localStorage.setItem(filterKey, JSON.stringify(preferences)); } catch { /* Filters still work without storage. */ }
+    if (retained?.report) renderReport(retained.report);
+  }
+
+  function renderReport(original: HubReport) {
+    const [fragment] = window.location.hash.slice(1).split("/");
+    currentView = views.find((view) => fragment === view) ?? "overview";
     const focused = document.activeElement;
-    referenceRepository = report.referenceRepository === config.repository ? report.referenceRepository : undefined;
-    references = new Map(referenceRepository ? report.references?.map((reference) => [reference.number, reference]) : undefined);
-    if (queuedFilter && report.queue !== undefined) queuedFilter.hidden = false;
+    const report = filterReport(original);
+    drawFilters(original);
+    referenceRepository = original.referenceRepository === config.repository ? original.referenceRepository : undefined;
+    references = new Map(referenceRepository ? original.references?.map((reference) => [reference.number, reference]) : undefined);
     if (referenceRepository) {
       for (const { reference } of report.sessions) {
         if (reference && !references.has(reference.number)) references.set(reference.number, reference);
@@ -1074,7 +1131,6 @@ function privateDashboard(config: BrowserConfig) {
     element("progress-next").innerHTML = forgeText(lead?.next ?? "No next step is recorded.");
     element("built-outcomes").innerHTML = history(report.deliveries, true);
     element("unlinked-outcomes").innerHTML = history(report.decisions);
-    element("unlinked-decisions").hidden = filter !== "all";
     const coverage = element("history-coverage");
     coverage.hidden = false;
     coverage.textContent = report.historyCoverage === "complete" ? "Complete recorded history" :
@@ -1084,7 +1140,7 @@ function privateDashboard(config: BrowserConfig) {
     renderQuestions(report);
     renderQueue(report, false);
     items = workItems(report);
-    renderOverview(report);
+    renderOverview(original);
     renderBoard();
     renderCanvas(report);
     renderOtherViews(report);
@@ -1166,23 +1222,42 @@ function privateDashboard(config: BrowserConfig) {
     if (document.visibilityState === "visible") void check();
   }
 
-  for (const button of filters) button.addEventListener("click", () => {
-    const selected = button.dataset.filter;
-    if (selected !== "all" && selected !== "archived" && selected !== "queued" && !isSessionState(selected)) return;
-    filter = selected;
-    for (const choice of filters) choice.setAttribute("aria-pressed", String(choice === button));
-    element("unlinked-decisions").hidden = filter !== "all";
-    if (retained?.report) {
-      renderQueue(retained.report);
-      applyView();
-    }
+  facetControls.addEventListener("change", (event) => {
+    if (!(event.target instanceof HTMLInputElement)) return;
+    const facet = event.target.closest("details")?.dataset.facet as Facet | undefined;
+    const value = event.target.dataset.value;
+    if (!facet || value === undefined) return;
+    preferences[facet] = toggleValue(preferences[facet], value, values[facet]);
+    saveFilters();
   });
-  search.addEventListener("input", () => {
-    query = search.value.trim().toLowerCase();
-    if (retained?.report) renderQueue(retained.report);
+  facetControls.addEventListener("click", (event) => {
+    if (!(event.target instanceof HTMLButtonElement)) return;
+    const facet = event.target.closest("details")?.dataset.facet as Facet | undefined;
+    if (!facet || !event.target.dataset.action) return;
+    preferences[facet] = event.target.dataset.action === "all" ? null : [];
+    saveFilters();
+    document.getElementById("facet-" + facet)?.focus();
+  });
+  search.addEventListener("input", () => { preferences.query = search.value; saveFilters(); });
+  hideFinished.addEventListener("change", () => { preferences.hideFinished = hideFinished.checked; saveFilters(); });
+  archive.addEventListener("change", () => {
+    if (archive.value === "all" || archive.value === "archived" || archive.value === "current") preferences.archive = archive.value;
+    saveFilters();
+  });
+  reset.addEventListener("click", () => { preferences = { ...defaultFilters }; search.value = ""; saveFilters(); });
+  chips.addEventListener("click", (event) => {
+    const facet = event.target instanceof HTMLButtonElement ? event.target.dataset.clearFacet as Facet | undefined : undefined;
+    if (!facet) return;
+    preferences[facet] = null;
+    saveFilters();
+    document.getElementById("facet-" + facet)?.focus();
+  });
+  nav.querySelector('[data-view="decisions"]')?.addEventListener("click", () => {
+    preferences = { ...defaultFilters }; search.value = ""; saveFilters();
   });
   window.addEventListener("hashchange", () => {
     if (detail.open) detail.close();
+    if (retained?.report) renderReport(retained.report);
     applyView(true);
   });
   applyView();

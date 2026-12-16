@@ -141,7 +141,7 @@ SOFTWARE.
     </div>
   </header>
   <aside class="cockpit-sidebar" id="cockpit-sidebar" hidden>
-    <div class="cockpit-brand"><span class="mark" aria-hidden="true">vh</span><div><strong>vh-adlc</strong><span>Workstream cockpit</span></div></div>
+    <div class="cockpit-brand"><span class="mark" aria-hidden="true">vh</span><div><strong>Factory</strong><span>Workstreams</span></div></div>
     <div class="workspace-label"><span class="workspace-mark" aria-hidden="true"></span><span id="cockpit-workspace">Workstream</span></div>
     <nav id="cockpit-nav" aria-label="Workstream views">
       <a href="#overview-view" data-view="overview"><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-overview"/></svg>Overview</a>
@@ -168,6 +168,14 @@ SOFTWARE.
     </div>
     <p class="read-status" id="read-status" role="status">Reading workstream…</p>
     <div id="workstream-view" hidden>
+      <section id="factory-filters" class="panel factory-filters" aria-label="Work filters" hidden>
+        <label class="filter-search">Search <input id="filter-search" type="search" placeholder="Name or #issue" maxlength="200"></label>
+        <label class="filter-switch"><input id="filter-finished" type="checkbox"> Hide finished</label>
+        <label class="filter-archive">Archive <select id="filter-archive"><option value="current">Current only</option><option value="all">Include archived</option><option value="archived">Archived only</option></select></label>
+        <div id="filter-facets" class="filter-facets"></div>
+        <button id="filter-reset" type="button" class="cockpit-button">Reset filters</button>
+        <div id="filter-chips" class="filter-chips" aria-label="Active filters" hidden></div>
+      </section>
       <div id="cockpit-overview" hidden></div>
       <section class="panel progress-summary" aria-labelledby="progress-title">
         <h2 id="progress-title">Queue summary</h2>
