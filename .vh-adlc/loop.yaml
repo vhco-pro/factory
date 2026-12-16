@@ -1,0 +1,13 @@
+schema_version: 1
+roles:
+  spec_reviewer:
+    route: command
+    model: gpt-6.2-sol
+    model_attestation: codex-session
+    # The vh-adlc runner enforces the outer read-only boundary, including macOS Seatbelt.
+    argv: [sh, -c, 'f=$1; shift; exec "$@" - < "$f"', sh, "{prompt_file}", codex, exec, -m, "{model}", -s, danger-full-access, --skip-git-repo-check, --json]
+  implementation_reviewer:
+    route: command
+    model: gpt-6.2-sol
+    model_attestation: codex-session
+    argv: [sh, -c, 'f=$1; shift; exec "$@" - < "$f"', sh, "{prompt_file}", codex, exec, -m, "{model}", -s, danger-full-access, --skip-git-repo-check, --json]
