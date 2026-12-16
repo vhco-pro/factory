@@ -222,6 +222,7 @@ None. The Fedora target, public source repository and private deployment are the
 | 2026-12-16 | R-7 | implementation | `843e1a601f63bf3d9e9290473395ae00716e7e91` | gpt-6.2-sol | procedural | 3 not met, 2 not verified, 1 untested |
 | 2026-12-16 | R-8 | spec | `3d8d424d48e39bd1771537ecae6adc359fa5df76` | gpt-6.2-sol | procedural | 12 should-fix findings |
 | 2026-12-16 | R-8 | spec | `a9bdd3edf7c7dd9fbe5aebb9b234bbe8d7acebab` | n/a | n/a | accepted by owner |
+| 2026-12-16 | R-9 | implementation | `e1bbb9a1a32eb8cd210e206effa83471bd0721c0` | gpt-6.2-sol | procedural | 1 met, 4 not met, 2 not verified, 2 untested |
 
 ### R-1
 
@@ -571,6 +572,44 @@ SEVERITY: should-fix
 WHERE: Open decisions and exact replies, AC-05, Test Plan AC-05
 EVIDENCE: `docs/specs/factory-workspace.md:76-78,173` promises the prior receipt for a byte-exact replay and refuses expired live observations, but the test only names a delayed earlier snapshot. In an in-memory run against the reviewed API, the original publication returned HTTP 201 and a byte-exact retry after expiry returned HTTP 422 for `observedAt`. `src/private-api.ts:316-324` checks freshness before the receipt lookup. The written proof can pass while a producer that lost the original response cannot recover its receipt.
 PROPOSAL: Specify that an authenticated byte-exact replay in the current epoch returns its prior receipt without refreshing the snapshot, including after expiry. Test that case alongside a new expired report and a conflicting replay.
+
+### R-9
+
+CRITERION: AC-01 Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
+VERDICT: not met
+EVIDENCE: `bun run check` passed 24 Bun tests and 20 Playwright journeys from a temporary copy of the target, with `MOZ_DISABLE_CONTENT_SANDBOX=1` for the local Firefox run. In a separate browser probe, searching for `#318` returned the linked open decision in Canvas but omitted it on Board in both browsers. `src/dashboard.ts:1404` omits the decision's issue reference from Board search.
+
+CRITERION: AC-02 An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
+VERDICT: not verified
+EVIDENCE: The target's browser and API checks showed authorized sibling decisions, choice-specific handoffs and an exact enrolled reply preview. A separate private API probe offered Send only for the fresh, enrolled choice. Stale, malformed, unverified and viewer cases had no offer. The prescribed conversation-switch check needs a verified disposable Claude Remote Control connection, which was unavailable in this review.
+
+CRITERION: AC-03 A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
+VERDICT: untested
+EVIDENCE: The target's dispatch and browser tests passed with synthetic adapters. They exercised exact waiting-tool delivery, duplicate rejection and a journal restored behind its retained marker. `scripts/rehearse-codex.ts` can close the question in Factory's report while the native wait remains open. That check would miss native closure between claim and acceptance. No adequate check for that race or equivalent real Claude delivery was present.
+
+CRITERION: AC-04 Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+VERDICT: met
+EVIDENCE: The target's browser and store tests passed for separate rows and scoped history. A loopback publication corrected a shared note. Desktop Chromium and phone Firefox showed the correction once even when search matched only the older delivery. Selecting either workstream alone withheld the shared note and preserved that workstream's evidence link. The store tests also verified that withheld notes stayed out of the API response.
+
+CRITERION: AC-05 The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
+VERDICT: not verified
+EVIDENCE: The target's API and store tests passed for successive publications, delayed replacement rejection, staleness and retained history across epochs. `scripts/build-adapter.sh` built the exact checkout's adapter archive. Its checksum and revision matched, and the extracted program printed the expected usage. `scripts/build-candidate.sh` stopped at `podman: command not found`. The OCI smoke check, release promotion and matched Mac store checks were not exercised.
+
+CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history, enforce current access and prevent duplicate dispatch.
+VERDICT: untested
+EVIDENCE: The target's local tests verified membership-scoped reads and rejection of an old journal paired with the current marker. `deploy/README.md` describes staging and image rollback. I found no exercised restore check that would fail if an offline restore reopened private reads with access state from before a revocation. Stable-hostname login and failed cutover were also unobserved.
+
+CRITERION: AC-07 Before choosing a reply, an owner can read a verified applicable prior decision and its exact evidence from a question or hold. Current, superseded, conflicting, unresolved and stale records are distinguishable. Workstream access protects records, excerpts, links, metadata and indirect discovery. Reading or changing evidence grants no reply authority.
+VERDICT: not met
+EVIDENCE: The target's binding-expiry test passed. In a separate browser probe, a verified prior decision showed its exact evidence link. When the following `/view` refresh returned 503, both browsers marked the report Stale while the prior ruling still read Current. The failure path at `src/dashboard.ts:1579` updates report status without refreshing the ruling badge.
+
+CRITERION: AC-08 Desktop and narrow Canvas users can find a work item, identify its blockers, follow a labelled dependency and read its source with a synchronized selection in Graph, List and inspector. Keyboard-only operation reaches the same evidence and controls as pointer operation. Only authorized, evidenced nodes and relationships appear.
+VERDICT: not met
+EVIDENCE: The target's inspector and keyboard journeys passed. In a separate cycle fixture, clicking a visible dependency between two neighboring items highlighted the edge in desktop Chromium and phone Firefox, but the inspector showed no dependency source. `src/canvas.ts:100` looks for the selected edge only among relationships of the focused node.
+
+CRITERION: AC-09 Initial Canvas neighborhoods and expansions stay within the mounting budgets. An unchanged node keeps its position across selection and ordinary refresh. Labels and direction remain readable for the representative path, high fan-out and cycle fixtures. In production builds at the stated budgets, selecting a shown node or toggling Graph/List updates the inspector within 100 ms p95 on the desktop reference and 200 ms p95 on the narrow reference. A same-origin expansion of data already received paints within 300 ms p95 on both.
+VERDICT: not met
+EVIDENCE: In the target bundle on both browsers, focusing prerequisite 92 moved the still-mounted #318 node from SVG position `(355, 58)` to `(705, 58)`. The cycle fixture also placed both dependency labels at identical coordinates and drew both arrows along the same line. The full production p95 checks were not run.
 
 ## Sources
 
