@@ -1,5 +1,6 @@
 import type { HubReport, Snapshot } from "./ledger";
 import type { MarkdownLedger, readMarkdownLedgerView } from "./markdown-ledger";
+import type { Observation, RecordedRun } from "./history";
 
 type ChatLink = { label: string; url: string };
 
@@ -29,7 +30,9 @@ export type PrivateView = {
   storeId: string;
   grantId: string | null;
   revision: number;
-  report: HubReport | null;
+  report: FactoryReport | null;
   remainingMs: number;
   pairings: { questionId: string; pairingId: string; provider: "claude" | "codex" }[];
 };
+
+export type FactoryReport = HubReport & { recordedRuns?: RecordedRun[]; observations?: Record<string, Observation> };

@@ -1,8 +1,9 @@
 import type { HubReport } from "./ledger";
 import { bareLinks, markdownLinks, referenceAt, referenceUrl, repositoryLink } from "./forge";
 import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
-import type { DashboardView, PrivateView } from "./view";
+import type { DashboardView, FactoryReport, PrivateView } from "./view";
 import { defaultFilters, facets, matchesFilters, readFilters, toggleValue, type Facet, type FilterRow } from "./filters";
+import { historyGroups, ownerHolds } from "./history";
 
 const escapeCharacters: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const text = (value: string | number) => String(value).replace(/[&<>"']/g, (character) => escapeCharacters[character]);
@@ -517,7 +518,7 @@ function privateDashboard(config: BrowserConfig) {
   const archive = element("filter-archive") as HTMLSelectElement;
   const reset = element("filter-reset");
   const names: Record<Facet, string> = { statuses: "Status", kinds: "Kind", workstreams: "Workstream", devices: "Device" };
-  const kindLabels: Record<string, string> = { session: "Sessions", ticket: "Queued issues", question: "Decisions", delivery: "Deliveries" };
+  const kindLabels: Record<string, string> = { session: "Sessions", ticket: "Queued issues", question: "Decisions", delivery: "Deliveries", run: "Runs" };
   const statusLabels: Record<string, string> = { ...sessionStates, queued: "Queued", delivered: "Delivered", open: "Open decision" };
   const values: Record<Facet, string[]> = { statuses: [], kinds: [], workstreams: [], devices: [] };
   let preferences = { ...defaultFilters };
@@ -682,9 +683,9 @@ function privateDashboard(config: BrowserConfig) {
     heading.focus({ preventScroll: true });
   }
 
-  function renderQuestions(report: HubReport) {
+  function renderQuestions(report: HubReport, unfiltered: HubReport) {
     const list = element("workstream-question-list");
-    const names = new Map(report.sessions.map(({ id, name }) => [id, name]));
+    const names = new Map(unfiltered.sessions.map(({ id, name }) => [id, name]));
     list.innerHTML = report.questions.length ? report.questions.map((question) => {
       const perChoice = question.options.some(({ replyChannel }) => replyChannel !== undefined && replyChannel !== question.channel);
       const foreignTarget = [...forgeMentions(question.target ?? "")].some(({ groups }) => {
@@ -726,7 +727,10 @@ function privateDashboard(config: BrowserConfig) {
         </li>`).join("")}</ul>` : ""}
       <p class="native-guidance" data-native-fallback>Find the original question in native chat.</p>
     </article>`;
-    }).join("") : '<p class="empty">No unanswered questions.</p>';
+    }).join("") : '<p class="empty">No unanswered questions match this view.</p>';
+    const holds = ownerHolds(report.queue ?? []);
+    if (holds.length) list.insertAdjacentHTML("beforeend", `<section class="owner-holds" aria-labelledby="hold-title">
+      <h3 id="hold-title">Queue holds <span>${holds.length}</span></h3><ul>${holds.map((hold) => `<li><strong>${forgeText("issue #" + hold.number)} ${text(hold.title)}</strong><span>${forgeText(hold.next ?? "")}</span></li>`).join("")}</ul></section>`);
     updateLinks();
   }
 
@@ -872,9 +876,11 @@ function privateDashboard(config: BrowserConfig) {
     const active = items.filter(({ lane }) => lane === "active");
     const list = (rows: WorkItem[], empty: string) => rows.length ? `<ul class="overview-items">${rows.map((item) =>
       `<li>${itemButton(item)}${itemReference(item)}</li>`).join("")}</ul>` : `<p class="cockpit-empty">${empty}</p>`;
+    const holds = ownerHolds(report.queue ?? []);
     overview.innerHTML = `<div class="overview-columns">
-      <section class="panel overview-card inbox"><div class="overview-heading"><h2>${icon("message-circle-question-mark", true)} Decision inbox</h2><a href="#decisions">Decision history ${icon("arrow", true)}</a></div>
-      ${list(items.filter(({ lane }) => lane === "decisions").slice(0, 3), "You’re caught up. No unanswered questions in this report.")}</section>
+      <section class="panel overview-card inbox"><div class="overview-heading"><h2>${icon("message-circle-question-mark", true)} Needs you</h2><a href="#decisions" data-open-inbox>Open inbox ${icon("arrow", true)}</a></div>
+      ${list(items.filter(({ lane }) => lane === "decisions").slice(0, 3), "No unanswered questions match this view.")}
+      ${holds.length ? `<a class="hold-count" href="#decisions" data-open-inbox>${holds.length} ${holds.length === 1 ? "queue hold" : "queue holds"} ${icon("arrow", true)}</a>` : ""}</section>
       <section class="panel overview-card"><div class="overview-heading"><h2>${icon("circle-play", true)} In motion</h2><a href="#board">Open board ${icon("arrow", true)}</a></div>
       ${list(active.slice(0, 3), "No sessions marked in progress.")}</section></div>`;
     const count = element("decision-count");
@@ -999,9 +1005,28 @@ function privateDashboard(config: BrowserConfig) {
     scale();
   }
 
-  function renderOtherViews(report: HubReport) {
-    element("cockpit-runs").innerHTML = viewHeader("runs", "Run history", "Delivered outcomes and archived sessions reported by the workstream.") +
-      `<section class="panel cockpit-content"><h3>Deliveries <span>${report.deliveries.length}</span></h3>${history(report.deliveries)}</section>
+  function renderOtherViews(report: FactoryReport) {
+    const rows = [
+      ...(report.recordedRuns ?? []).map((run) => ({ id: "run:" + run.id, kind: "Run", title: run.title,
+        status: statusLabels[run.state] ?? run.state, time: run.time, evidence: run.evidence, note: run.detail,
+        observation: report.observations?.[run.id] })),
+      ...report.deliveries.map((delivery) => ({ id: "delivery:" + delivery.id, kind: "Delivery", title: delivery.title,
+        status: "Delivered", time: delivery.recordedAt, evidence: delivery.source, note: delivery.detail,
+        observation: report.observations?.[delivery.id] })),
+      ...report.sessions.filter(isArchived).map((session) => ({ id: "session:" + session.id, kind: "Archived session", title: session.name,
+        status: sessionStates[session.state], time: session.checkedAt ?? undefined, evidence: undefined, note: session.activity,
+        observation: undefined })),
+    ];
+    const groups = historyGroups(rows, new Set([report.workstreamId]));
+    const date = (value: string | undefined) => !value ? "Date not recorded" :
+      /^\d{4}-\d{2}-\d{2}$/.test(value) ? ledgerDate.format(new Date(value)) : deliveryTime.format(new Date(value));
+    const display = groups.map(({ rows, note }) => `<div class="history-group">${rows.map((entry) => `<article class="history-row">
+      <span class="history-kind">${entry.kind}</span><div class="history-name"><strong>${forgeText(entry.title)}</strong>
+      <span class="history-status">${text(entry.status)}</span></div><div class="history-evidence"><time>${text(date(entry.time))}</time>
+      ${evidence(entry.evidence)}</div>${!entry.observation && entry.note ? `<details><summary>Source note</summary><p>${forgeText(entry.note)}</p></details>` : ""}</article>`).join("")}
+      ${note ? `<details class="shared-note"><summary>Shared source note</summary><p>${forgeText(note)}</p></details>` : ""}</div>`).join("");
+    element("cockpit-runs").innerHTML = viewHeader("runs", "Run history", "Recorded runs, deliveries and archived sessions.") +
+      `<section class="panel cockpit-content"><h3>History <span>${rows.length}</span></h3>${display || '<p class="cockpit-empty">No history matches these filters.</p>'}</section>
       <a class="cockpit-button archive-link" href="#list" data-show-archive>Browse archived sessions</a>`;
     const devices = new Map<string, Session[]>();
     for (const session of report.sessions) {
@@ -1024,8 +1049,12 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   element("workstream-view").addEventListener("click", (event) => {
-    const trigger = (event.target as Element).closest<HTMLElement>("[data-work-id], [data-show-archive]");
+    const trigger = (event.target as Element).closest<HTMLElement>("[data-work-id], [data-show-archive], [data-open-inbox]");
     if (!trigger || !retained?.report) return;
+    if (trigger.hasAttribute("data-open-inbox")) {
+      preferences = { ...defaultFilters }; search.value = ""; saveFilters();
+      return;
+    }
     if (trigger.hasAttribute("data-show-archive")) {
       preferences = { ...preferences, archive: "archived", hideFinished: false };
       saveFilters();
@@ -1048,7 +1077,7 @@ function privateDashboard(config: BrowserConfig) {
     if (!detail.open) detail.showModal();
   });
 
-  function filterReport(report: HubReport): HubReport {
+  function filterReport(report: FactoryReport): FactoryReport {
     const field = (kind: string, status: string, search: (string | undefined)[], detail?: { device?: string; archived?: boolean; finished?: boolean }): FilterRow => ({
       kind, status, search: search.filter((value): value is string => value !== undefined), workstream: report.workstreamId,
       device: detail?.device && !unreported(detail.device) ? detail.device : "No device",
@@ -1064,7 +1093,9 @@ function privateDashboard(config: BrowserConfig) {
       [question.title, question.reason], { device: question.sessionId ? sessionById.get(question.sessionId)?.host : undefined }) }));
     const deliveries = report.deliveries.map((delivery) => ({ value: delivery, row: field("delivery", "delivered",
       [delivery.title, delivery.source], { finished: true, device: delivery.sessionId ? sessionById.get(delivery.sessionId)?.host : undefined }) }));
-    const rows = [...sessions, ...tickets, ...questions, ...deliveries].map(({ row }) => row);
+    const runs = (report.recordedRuns ?? []).map((run) => ({ value: run, row: field("run", run.state, [run.title, run.evidence],
+      { device: run.device, finished: run.state === "done" || run.state === "cancelled" }) }));
+    const rows = [...sessions, ...tickets, ...questions, ...deliveries, ...runs].map(({ row }) => row);
     const unique = (key: "status" | "kind" | "device" | "workstream") => [...new Set(rows.map((row) => row[key]))].sort();
     values.statuses = unique("status");
     values.kinds = unique("kind");
@@ -1072,7 +1103,7 @@ function privateDashboard(config: BrowserConfig) {
     values.workstreams = unique("workstream");
     const matches = <T>(entries: { value: T; row: FilterRow }[]) => entries.filter(({ row }) => matchesFilters(row, preferences, currentView)).map(({ value }) => value);
     const visible = matches(sessions);
-    return { ...report, sessions: visible, questions: matches(questions), deliveries: matches(deliveries),
+    return { ...report, sessions: visible, questions: matches(questions), deliveries: matches(deliveries), recordedRuns: matches(runs),
       ...(report.queue ? { queue: matches(tickets) } : {}) };
   }
 
@@ -1103,7 +1134,7 @@ function privateDashboard(config: BrowserConfig) {
     if (retained?.report) renderReport(retained.report);
   }
 
-  function renderReport(original: HubReport) {
+  function renderReport(original: FactoryReport) {
     const [fragment] = window.location.hash.slice(1).split("/");
     currentView = views.find((view) => fragment === view) ?? "overview";
     const focused = document.activeElement;
@@ -1137,7 +1168,7 @@ function privateDashboard(config: BrowserConfig) {
       report.historyRange ? "Incomplete history · " + report.historyRange.start + " to " + report.historyRange.end :
       report.historyCoverage === "unknown" ? "Incomplete history · Coverage unknown" : "Incomplete history";
     metrics(report);
-    renderQuestions(report);
+    renderQuestions(report, original);
     renderQueue(report, false);
     items = workItems(report);
     renderOverview(original);
