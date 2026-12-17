@@ -145,7 +145,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         group === "Dependencies" ? caption : "";
       const rows = groups.get(group) ?? [];
       rows.push(`<li><button type="button" class="explorer-relation" data-canvas-action="${rowAction}" data-canvas-id="${escape(membership ? peer.id : edge.id)}"${membership ? "" : ` aria-pressed="${selectedEdge === edge.id}"`}
-        aria-label="${rowLabel}"${detail ? ` aria-description="${detail}"` : ""}>
+        aria-label="${rowLabel}" title="${title(peer)}"${detail ? ` aria-description="${detail}"` : ""}>
         ${glyph(nodeIcon(peer))}<span><strong>${title(peer)}</strong>${detail ? `<small data-state="${edge.state ?? ""}">${detail}</small>` : ""}</span>${glyph("chevron")}</button></li>`);
       groups.set(group, rows);
     }
@@ -290,7 +290,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
           const tone = node.status === "blocked" ? "blocked" : node.status === "awaiting-owner" ? "attention" : node.row.kind;
           const state = escape(nodeState[node.status] ?? node.status);
           return `<foreignObject x="${point.x - 88}" y="${point.y - 42}" width="176" height="124"><button class="explorer-node" data-canvas-id="${escape(node.id)}" data-canvas-action="node" tabindex="${active ? "0" : "-1"}"
-            data-tone="${tone}" data-kind="${node.row.kind}" aria-pressed="${active}" aria-label="${state} ${title(node)}" type="button" title="${title(node)}">
+            data-tone="${tone}" data-kind="${node.row.kind}" aria-pressed="${active}" aria-label="${state} ${title(node)}" type="button" title="${categories[node.row.kind]?.label ?? "Work item"} · ${title(node)}">
             <span class="explorer-node-orb">${glyph(nodeIcon(node))}</span><strong>${title(node)}</strong></button></foreignObject>`;
         }).join("")}<g class="explorer-edge-labels" aria-hidden="true">${relationships.map(({ label }) => label).join("")}</g></g></svg>`;
       const mini = pane.querySelector("[data-canvas-minimap]")!;
