@@ -214,8 +214,9 @@ body.cockpit {
 .explorer-scale { bottom: .75rem; left: .75rem; gap: .08rem; padding: .14rem; font-size: .72rem; }
 .explorer-scale output { min-width: 2.55rem; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
 .explorer-scale-hint { position: absolute; bottom: 3.25rem; left: .85rem; color: var(--muted); background: #0c1526ef; border-radius: .25rem; padding: .18rem .32rem; font-size: .71rem; pointer-events: none; }
-.explorer-trace { position: absolute; inset: 3rem .75rem auto; max-width: 39rem; margin: 0; padding: .42rem .55rem;
-  background: #101b2d; border: 1px solid #38577d; border-radius: .36rem; color: #dceaff; font-size: .77rem; pointer-events: none; }
+.explorer-trace { position: absolute; inset: 3rem auto auto .75rem; width: max-content; max-width: min(39rem, 100% - 1.5rem); margin: 0; padding: .42rem .55rem;
+  background: #101b2d; border: 1px solid #38577d; border-radius: .36rem; color: #dceaff; font-size: .77rem; cursor: pointer; text-align: left; }
+.explorer-trace:hover { background: #1a304c; }
 .explorer-scale-divider { height: 1rem; width: 1px; margin-inline: .13rem; background: #273c5a; }
 .explorer-minimap { right: .75rem; bottom: .75rem; padding: .34rem; width: 6.6rem; height: 4.65rem; cursor: crosshair; }
 .explorer-minimap svg { width: 100%; height: 100%; display: block; overflow: clip; }
@@ -260,12 +261,15 @@ body.cockpit {
 .explorer-edge-labels text { fill: #e2edff; font-size: 11.8px; paint-order: stroke; stroke: #0d1728; stroke-width: 5px; cursor: pointer; pointer-events: all; }
 .explorer-edges g[data-incident="false"] .explorer-edge-path { opacity: .43; }
 .explorer-crowded .explorer-edges g[data-incident="false"]:not(.explorer-highlight) .explorer-edge-path { opacity: .2; }
+.explorer-crowded .explorer-edges g:not(.explorer-highlight) .explorer-edge-path { opacity: .32; }
+.explorer-map .explorer-edges .explorer-highlight .explorer-edge-path { stroke: #b6d7fd; stroke-width: 2.4; opacity: 1; }
 .explorer-isolated .explorer-edges g:not(.explorer-highlight), .explorer-isolated .explorer-edge-labels text:not(.explorer-highlight) { visibility: hidden; }
 .explorer-isolated .explorer-edge-hit { pointer-events: none; }
 .explorer-isolated .explorer-node:not(.explorer-highlight) { opacity: .3; }
 .explorer-isolated .explorer-highlight .explorer-edge-path { stroke-width: 2.8; vector-effect: non-scaling-stroke; }
 .explorer-edge-labels text[data-kind="belongs-to"] { visibility: hidden; }
 .explorer-edge-labels text.explorer-highlight { visibility: visible; }
+.explorer-crowded .explorer-edge-labels text { visibility: hidden; }
 .explorer-edges g:is(:hover, .explorer-highlight) .explorer-edge-path { stroke: #b6d7fd; stroke-width: 2.4; opacity: 1; }
 .explorer-overview-map .explorer-edge-labels text, .explorer-overview-map .explorer-node strong { visibility: hidden; }
 .explorer-overview-map .explorer-node[aria-pressed="true"] strong { visibility: visible; }

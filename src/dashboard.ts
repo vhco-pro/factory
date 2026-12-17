@@ -1236,17 +1236,17 @@ function privateDashboard(config: BrowserConfig) {
     const oldFocus = document.activeElement;
     const focused = oldFocus?.closest<HTMLDetailsElement>("details[data-session]")?.dataset.session;
     const focusedUrl = oldFocus instanceof HTMLAnchorElement ? oldFocus.getAttribute("href") : null;
-    const queued = report.queue?.filter(({ sessionId }) => sessionId === null) ?? [];
+    const queued = report.queue ?? [];
     const visible = report.sessions;
     const empty = element("sessions-empty");
     empty.hidden = Boolean(visible.length || queued.length);
     empty.textContent = "No work matches these filters.";
-    const ticketRows = queued.map(({ number, title, next }) => {
+    const ticketRows = queued.map(({ number, title, next, sessionId }) => {
       const label = new RegExp(`#${number}\\b`).test(title) ? title : `#${number} ${title}`;
       const name = referenceRepository ? link(label, referenceUrl(referenceRepository, "issue", number), { kind: "issue", number }) : text(label);
       return `<li class="queued-ticket"><span><strong>${name}</strong>
-        <span class="session-activity">No worker assigned${next ? " · " + forgeText(next) : ""}</span></span>
-        <span class="status unknown">Queued</span></li>`;
+        <span class="session-activity">${sessionId ? "Assigned to a session" : "No worker assigned"}${next ? " · " + forgeText(next) : ""}</span></span>
+        <span class="status unknown">${sessionId ? "Assigned" : "Queued"}</span></li>`;
     });
     sessionsList.innerHTML = visible.map((session) => `<li><details class="session" data-session="${text(session.id)}" ${expanded.has(session.id) ? "open" : ""}>
       <summary><span><span class="session-name"><strong>${sessionName(session)}</strong></span>
@@ -1298,9 +1298,9 @@ function privateDashboard(config: BrowserConfig) {
         lane: session.state === "attention" || session.state === "blocked" || session.state === "failed" ? "waiting" : session.state,
         reference: session.reference,
       })),
-      ...(report.queue ?? []).filter(({ sessionId }) => sessionId === null).map((ticket): WorkItem => ({
+      ...(report.queue ?? []).map((ticket): WorkItem => ({
         kind: "ticket", id: String(ticket.number), title: ticket.title, note: ticket.next ?? "No next step recorded",
-        meta: "No worker assigned", lane: "queued", reference: { kind: "issue", number: ticket.number },
+        meta: ticket.sessionId ? "Assigned to a session" : "No worker assigned", lane: "queued", reference: { kind: "issue", number: ticket.number },
       })),
       ...report.questions.map((question): WorkItem => ({
         kind: "question", id: question.id, title: question.title, note: question.reason,
@@ -1424,16 +1424,16 @@ function privateDashboard(config: BrowserConfig) {
       };
       return [
         ...(source.recordedRuns ?? []).map((run) => ({ id: scope + "/run:" + run.id, kind: "run", title: run.title,
-          status: run.state, time: run.time, evidence: run.evidence, note: run.detail,
+          status: run.state, time: run.time, evidence: run.evidence ?? run.workItem, evidenceLabel: run.evidence ? "Source" : "Work item", note: run.detail,
           observation: source.observations?.[run.id], device: run.device, archived: false,
           finished: run.state === "done" || run.state === "cancelled", scope, observedAt, search: [run.title, run.evidence, ...evidenceKey(run.evidence), ...evidenceKey(run.workItem)] })),
         ...source.deliveries.map((delivery) => ({ id: scope + "/delivery:" + delivery.id, kind: "delivery", title: delivery.title,
           status: "delivered", time: delivery.recordedPrecision === "day" ? delivery.recordedAt.slice(0, 10) : delivery.recordedAt,
-          evidence: delivery.source, note: delivery.detail, observation: source.observations?.[delivery.id],
+          evidence: delivery.source, evidenceLabel: "Source", note: delivery.detail, observation: source.observations?.[delivery.id],
           device: undefined, archived: false, finished: true, scope, observedAt, search: [delivery.title, delivery.source, ...evidenceKey(delivery.source)] })),
         ...source.sessions.filter(isArchived).map((session) => ({ id: scope + "/session:" + session.id, kind: "session",
           title: session.name, status: session.state, time: session.checkedAt ?? undefined, evidence: session.reference && repository
-            ? referenceUrl(repository, session.reference.kind, session.reference.number) : undefined, note: session.activity,
+            ? referenceUrl(repository, session.reference.kind, session.reference.number) : undefined, evidenceLabel: "Source", note: session.activity,
           observation: undefined, device: session.host, archived: true, finished: session.state === "done", scope, observedAt,
           search: [session.name, session.activity, session.next, session.harness, session.host, ...forgeSearchKeys(repository, session.reference?.number)] })),
       ];
@@ -1448,17 +1448,17 @@ function privateDashboard(config: BrowserConfig) {
     const timeline = historyTimeline(rows, new Set(selected), candidates);
     const date = (value: string | undefined) => !value ? "Date not recorded" :
       /^\d{4}-\d{2}-\d{2}$/.test(value) ? ledgerDate.format(new Date(value)) : deliveryTime.format(new Date(value));
-    const historyEvidence = (address?: string) => {
+    const historyEvidence = (address: string | undefined, label: string) => {
       if (!address) return "";
       const target = URL.parse(address);
-      return target?.protocol === "https:" && !target.username && !target.password ? link("Source", target.href, referenceAt(config.repository, target.href)) : "";
+      return target?.protocol === "https:" && !target.username && !target.password ? link(label, target.href, referenceAt(config.repository, target.href)) : "";
     };
     const display = timeline.map(({ row: entry, note }) => `<div class="history-group" data-history-row="${text(entry.id)}"><article class="history-row">
       <span class="history-kind">${entry.kind === "run" ? "Run" : entry.kind === "delivery" ? "Delivery" : "Archived session"}</span>
       <div class="history-name"><strong>${forgeText(entry.title)}</strong><span class="history-status">${text(statusLabels[entry.status] ?? entry.status)}
       ${selected.length > 1 ? ` · ${text(entry.scope)}` : ""}${entry.device && !unreported(entry.device) ? ` · ${text(entry.device)}` : ""}</span></div>
       <div class="history-evidence"><time>${text(date(entry.time))}</time>
-      ${historyEvidence(entry.evidence)}</div>${!entry.observation && entry.note ? `<details class="entry-note"${expanded.get(entry.id)?.has("entry-note") ? " open" : ""}><summary>Source note</summary><p>${forgeText(entry.note)}</p></details>` : ""}</article>
+      ${historyEvidence(entry.evidence, entry.evidenceLabel)}</div>${!entry.observation && entry.note ? `<details class="entry-note"${expanded.get(entry.id)?.has("entry-note") ? " open" : ""}><summary>Source note</summary><p>${forgeText(entry.note)}</p></details>` : ""}</article>
       ${note ? `<details class="shared-note"${expanded.get(entry.id)?.has("shared-note") ? " open" : ""}><summary>Shared source note</summary><p>${forgeText(note)}</p></details>` : ""}</div>`).join("");
     pane.innerHTML = viewHeader("runs", "Run history", "Recorded runs, deliveries and archived sessions.") +
       `<section class="panel cockpit-content"><h3>History <span>${rows.length}</span></h3>
@@ -1530,11 +1530,12 @@ function privateDashboard(config: BrowserConfig) {
       return;
     }
     const session = item.kind === "session" && retained.report.sessions.find(({ id }) => id === item.id);
+    const ticket = item.kind === "ticket" && retained.report.queue?.find(({ number }) => String(number) === item.id);
     element("cockpit-detail-type").textContent = lanes.find(({ key }) => key === item.lane)!.label;
     element("cockpit-detail-title").innerHTML = session ? sessionName(session) : text(item.title);
     const pending = session ? retained.report.questions.filter(({ sessionId }) => sessionId === session.id) : [];
     element("cockpit-detail-body").innerHTML = `<p class="detail-note">${forgeText(item.note)}</p>` +
-      (session ? sessionDetails(session) : `<p>No worker assigned. ${itemReference(item)}</p>`) +
+      (session ? sessionDetails(session) : `<p>${ticket && ticket.sessionId ? "Assigned to a session." : "No worker assigned."} ${itemReference(item)}</p>`) +
       (pending.length ? `<ul class="detail-questions">${pending.map((question) =>
         `<li><a href="#decisions/${text(question.id)}">${text(cardLabel(question.title))}</a></li>`).join("")}</ul>` : "");
     if (!detail.open) detail.showModal();

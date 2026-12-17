@@ -298,7 +298,8 @@ test("the Canvas inspector reaches dependencies beyond the graph cap with the ke
     await expect(pane.locator(".explorer-isolated .explorer-edges .explorer-highlight")).toHaveCount(1);
     await expect(pane.locator("[data-canvas-trace]")).toContainText("Cycle partner");
     await details.getByRole("button", { name: "Show all paths" }).press("Enter");
-    await expect(pane.locator("[data-canvas-trace]")).toBeHidden();
+    await expect(pane.locator(".explorer-isolated")).toHaveCount(0);
+    await expect(pane.locator("[data-canvas-trace]")).toContainText("Cycle partner");
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => document.documentElement.clientWidth));
 });
@@ -482,29 +483,45 @@ test("Runs clears revoked sibling history and keeps its authorized local source"
 });
 
 test("Canvas keeps Graph focus on refresh and returns from a search result to the selected List row", async ({ page, browserName }) => {
-  let renamed = false;
+  let title = "Scratch worker";
   await page.route("**/api/v1/triage/session-navigation/view", async (route) => {
     const response = await route.fetch();
     const body = await response.json();
-    if (renamed) body.context.canvas.nodes.find(({ id }: { id: string }) => id === "session:scratch-worker").title = "Renamed scratch worker";
+    body.context.canvas.nodes.find(({ id }: { id: string }) => id === "session:scratch-worker").title = title;
     await route.fulfill({ response, json: body });
   });
   await page.goto("/?workspace=triage&workstream=session-navigation#canvas/session%3Ascratch-worker");
   const canvas = page.locator("#cockpit-canvas");
   const node = canvas.locator('.explorer-node[data-canvas-id="session:scratch-worker"]');
   await node.focus();
-  renamed = true;
+  title = "Renamed scratch worker";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(node).toHaveAccessibleName(/Renamed scratch worker/);
   await expect(node).toBeFocused();
+  await canvas.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "List", exact: true }).click();
+  const row = canvas.locator("[data-canvas-list]").getByRole("button", { name: "Renamed scratch worker", exact: true });
+  await row.focus();
+  title = "Latest scratch worker";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(canvas.locator("[data-canvas-list]").getByRole("button", { name: title, exact: true })).toBeFocused();
   if (browserName === "firefox") {
-    await canvas.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "List", exact: true }).click();
     await canvas.getByRole("searchbox", { name: "Search" }).fill("Scratch placement");
     await canvas.locator("[data-canvas-results]").getByRole("button", { name: "Scratch placement", exact: true }).press("Enter");
     const drawer = canvas.getByRole("dialog", { name: "Canvas inspector" });
     await drawer.getByRole("button", { name: "Close details" }).press("Enter");
     await expect(canvas.locator("[data-canvas-list]").getByRole("button", { name: "Scratch placement", exact: true })).toBeFocused();
   }
+});
+
+test("assigned issues and linked runs remain useful across work views", async ({ page }) => {
+  await page.goto("/?workspace=triage&workstream=session-navigation#board");
+  await page.getByRole("searchbox", { name: "Search" }).fill("Check assigned placement");
+  await expect(page.locator("#cockpit-board").getByRole("button", { name: /Check assigned placement/ })).toBeVisible();
+  await page.getByRole("navigation", { name: "Workstream views" }).getByRole("link", { name: "List", exact: true }).click();
+  await expect(page.locator("#sessions").getByRole("link", { name: /Check assigned placement/ })).toBeVisible();
+  await page.goto("/#runs");
+  const run = page.locator("#cockpit-runs article").filter({ hasText: "Issue-linked run" });
+  await expect(run.getByRole("link", { name: "Work item" })).toHaveAttribute("href", "https://github.com/example/work/issues/42");
 });
 
 test("the sample receiver acknowledges a chosen reply without changing the workstream", async ({ page }) => {

@@ -173,6 +173,8 @@ Restored private reads require current membership and revocation state verified 
 
 **Implementation review evidence.** R-12 verified AC-02 at `98f3f5d9`. It returned AC-01, AC-04 and AC-07 through AC-09 as not met, AC-05 as not verified, and AC-03 and AC-06 as untested.
 
+R-13 confirmed the scoped refresh, Graph focus and narrow drawer fixes. The follow-up tests cover assigned work in Board and List, Runs with only a work-item source, duplicate observations and replacement aliases, List focus after a title refresh, and dependency paths at the mounting budget. The browser delivery test opens the exact confirmation from Canvas and receives a receipt from the local recording adapter.
+
 ## Test Plan
 
 | Criterion | Proof |

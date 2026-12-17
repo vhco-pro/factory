@@ -64,6 +64,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   let graphShown = false;
   let geometryKey = "";
   let coordinates = new Map<string, Point>();
+  let visibleEdges: CanvasEdge[] = [];
+  let highlighted = "";
   let bounds = mapBounds([]);
   let expanded = new Set<string>();
   let slots = new Map<string, number>();
@@ -90,7 +92,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     ${actionIcon("out", "Zoom out", "minus")}<output data-canvas-zoom>100%</output>${actionIcon("in", "Zoom in", "plus")}
     <span class="explorer-scale-divider" aria-hidden="true"></span>${actionIcon("fit", "Fit", "fit")}${actionIcon("reset", "Center", "center")}</div>
     <small class="explorer-scale-hint" data-canvas-overview title="Zoom in or use List to read labels" hidden>Overview scale</small>
-    <p class="explorer-trace" data-canvas-trace role="status" hidden></p>
+    <button type="button" class="explorer-trace" data-canvas-trace data-canvas-action="edge" hidden></button>
     <button class="explorer-minimap" data-canvas-action="minimap" aria-label="Overview map. Click to center this area" type="button"><svg data-canvas-minimap aria-hidden="true"></svg></button>
     <div class="explorer-list" data-canvas-list hidden></div></div>
     <aside class="explorer-inspector" aria-label="Canvas inspector"><div data-canvas-inspector></div>${decisionPanel}</aside></div>
@@ -235,6 +237,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     area?.setAttribute("y", String(-camera.y / camera.scale));
     area?.setAttribute("width", String(size.x / camera.scale));
     area?.setAttribute("height", String(size.y / camera.scale));
+    drawPath();
   }
 
   function recenter(all = false) {
@@ -256,6 +259,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   function drawGraph(visible: Set<string>) {
     if (!graph) return;
     const neighborhood = neighborhoodFor(visible);
+    visibleEdges = neighborhood.edges;
     const key = JSON.stringify([selected, layoutFocus, neighborhood.nodes.map(({ id, title, status }) => [id, title, status]),
       neighborhood.edges.map(({ id, state }) => [id, state])]);
     const adjacency = canvasRelationships(graph, selected).filter(({ from, to }) => visible.has(from === selected ? to : from));
@@ -267,6 +271,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       const focusedNode = document.activeElement?.closest<HTMLElement>(".explorer-node");
       const focusedId = focusedNode && paneGraph.contains(focusedNode) ? focusedNode.dataset.canvasId : "";
       geometryKey = key;
+      highlighted = "";
       const displayed = new Set(neighborhood.nodes.map(({ id }) => id));
       for (const edge of adjacency) {
         const id = edge.from === selected ? edge.to : edge.from;
@@ -318,15 +323,31 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       if (focusedId) paneGraph.querySelector<HTMLElement>(`.explorer-node[data-canvas-id="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
       scale();
     }
-    const edge = graph.edges.find(({ id }) => id === selectedEdge);
-    for (const item of paneGraph.querySelectorAll<HTMLElement>("[data-canvas-id]")) {
-      const id = item.dataset.canvasId;
-      item.classList.toggle("explorer-highlight", Boolean(edge && (edge.id === id || edge.from === id || edge.to === id)));
+    drawPath();
+  }
+
+  function drawPath() {
+    const showCaption = Boolean(traceCamera) || visibleEdges.length > 32 || camera.scale < .63;
+    const selectedPath = visibleEdges.find(({ id }) => id === selectedEdge);
+    const path = selectedPath ?? (showCaption ? visibleEdges.find(({ from, kind }) => from === selected && kind === "depends-on") ??
+      visibleEdges.find(({ kind }) => kind === "depends-on") : undefined);
+    const next = path?.id ?? "";
+    if (highlighted !== next) {
+      for (const item of paneGraph.querySelectorAll<HTMLElement>("[data-canvas-id]")) {
+        const id = item.dataset.canvasId;
+        item.classList.toggle("explorer-highlight", Boolean(path && (path.id === id || path.from === id || path.to === id)));
+      }
+      highlighted = next;
     }
-    paneGraph.querySelector("svg")?.classList.toggle("explorer-isolated", Boolean(traceCamera && edge));
+    paneGraph.querySelector("svg")?.classList.toggle("explorer-isolated", Boolean(traceCamera && selectedPath));
     const trace = one("[data-canvas-trace]");
-    trace.hidden = listMode || !traceCamera || !edge;
-    trace.textContent = !trace.hidden && edge ? `${name(nodes.get(edge.from)!)} → ${relation(edge, edge.from).toLowerCase()} → ${name(nodes.get(edge.to)!)}` : "";
+    const from = path && nodes.get(path.from);
+    const to = path && nodes.get(path.to);
+    trace.hidden = listMode || !showCaption || !path || !from || !to;
+    trace.dataset.canvasId = next;
+    const caption = from && to && path && !trace.hidden ? `${name(from)} ${relation(path, path.from).toLowerCase()} ${name(to)}` : "";
+    if (trace.textContent !== caption) trace.textContent = caption;
+    trace.title = caption ? "Read relationship evidence" : "";
   }
 
   function draw(focusHeading = false) {
@@ -334,6 +355,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     if (!graph || !focused) {
       results.hidden = true;
       paneGraph.replaceChildren();
+      visibleEdges = [];
+      highlighted = "";
       paneList.replaceChildren();
       closeDecision();
       inspectorBody.replaceChildren();
@@ -368,6 +391,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         recenter(shownCount() <= (narrow.matches ? 5 : 16));
       });
     }
+    const listActive = listMode && document.activeElement instanceof HTMLElement && paneList.contains(document.activeElement) ? document.activeElement : undefined;
     if (listMode) {
       const page = neighborhoodFor(visible);
       const neighboring = page.edges.filter((edge) => edge.from !== selected && edge.to !== selected);
@@ -375,6 +399,10 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         ${neighboring.length ? `<h3>Relationships between neighbors</h3><ul>${neighboring.map((edge) =>
           `<li><button type="button" class="explorer-entry" data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" aria-pressed="${selectedEdge === edge.id}">
             ${glyph("branch")}<strong>${title(nodes.get(edge.from)!)} · ${relation(edge, edge.from)} ${title(nodes.get(edge.to)!)}</strong>${glyph("chevron")}</button></li>`).join("")}</ul>` : ""}`;
+      if (!focusHeading && listActive?.dataset.canvasId && listActive.dataset.canvasAction) {
+        paneList.querySelector<HTMLElement>(`[data-canvas-action="${CSS.escape(listActive.dataset.canvasAction)}"][data-canvas-id="${CSS.escape(listActive.dataset.canvasId)}"]`)
+          ?.focus({ preventScroll: true });
+      }
     }
     const markup = inspectMarkup(focused, relationships);
     const active = document.activeElement as HTMLElement | null;

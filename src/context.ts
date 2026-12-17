@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { acceptanceDraft } from "./decision-draft";
+import { acceptanceDraft, holdAcceptanceDraft } from "./decision-draft";
 import { referenceAt, referenceUrl } from "./forge";
 import type { HubReport } from "./ledger";
 
@@ -136,13 +136,31 @@ function applies(ruling: Target, open: Target) {
   return ruling.subject === open.subject && ruling.key === open.key && (ruling.revision === "standing" || ruling.revision === open.revision);
 }
 
+function uniqueRulings(inventory: ContextInventory, report: HubReport, membership: Set<string>) {
+  const allowed = inventory.rulings.flatMap((ruling) => {
+    const source = localEvidence(ruling.source, report.workstreamId, membership);
+    return source ? [{ ...ruling, source, scope: ruling.source.scope.toSorted() }] : [];
+  });
+  const targetKey = (target: Target | undefined) => target && [target.subject, target.key, target.revision];
+  const observations = new Map(allowed.map((row) => [row.id, JSON.stringify([targetKey(row), row.title, targetKey(row.relatedTo),
+    row.source.kind, row.source.url, row.source.digest, row.source.excerpt, row.scope])]));
+  const records = new Map<string, typeof allowed[number]>();
+  const aliases = new Map<string, string>();
+  for (const row of allowed) {
+    const key = JSON.stringify([observations.get(row.id), row.replaces && (observations.get(row.replaces) ?? row.replaces)]);
+    const previous = records.get(key);
+    aliases.set(row.id, previous?.id ?? row.id);
+    if (!previous || Date.parse(row.source.checkedAt) > Date.parse(previous.source.checkedAt)) {
+      records.set(key, { ...row, id: previous?.id ?? row.id });
+    }
+  }
+  return [...records.values()].map(({ replaces, ...row }) => ({ ...row, replaces: replaces && (aliases.get(replaces) ?? replaces) }));
+}
+
 function rowsFor(open: Target | undefined, inventory: ContextInventory, report: HubReport, now: number, membership: Set<string>, bindingCurrent = true): DecisionEvidence {
   const result: DecisionEvidence = { rows: [], coverage: report.historyCoverage };
   if (!open) return result;
-  const known = inventory.rulings.flatMap((ruling) => {
-    const evidence = localEvidence(ruling.source, report.workstreamId, membership);
-    return evidence ? [{ ...ruling, source: evidence }] : [];
-  });
+  const known = uniqueRulings(inventory, report, membership);
   const matching = known.filter((ruling) => applies(ruling, open));
   const byId = new Map(matching.map((ruling) => [ruling.id, ruling]));
   const replacedBy = new Map<string, string[]>();
@@ -198,7 +216,7 @@ export function decisionEvidence(report: HubReport, inventory: ContextInventory,
   const holds = Object.fromEntries((report.queue ?? []).flatMap((hold) => {
     if (!repository || !hold.next) return [];
     const subject = referenceUrl(repository, "issue", hold.number);
-    const draft = acceptanceDraft({ id: String(hold.number), sessionId: hold.sessionId, title: hold.title, reason: hold.next,
+    const draft = holdAcceptanceDraft(hold, repository) ?? acceptanceDraft({ id: String(hold.number), sessionId: hold.sessionId, title: hold.title, reason: hold.next,
       source: subject, target: null, channel: null, options: [] }, repository);
     const digest = createHash("sha256").update(JSON.stringify([hold.title, hold.next])).digest("hex");
     const binding = inventory.holdBindings.find((entry) => entry.issueNumber === hold.number && entry.subject === workItem(subject) &&

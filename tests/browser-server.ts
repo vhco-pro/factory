@@ -29,7 +29,8 @@ if (import.meta.main) {
       { id: "shared-mac", title: "Mac deployment", recordedAt: observedAt, source: "https://github.com/example/work/pull/45" },
     ], decisions: [], observations: { delivery: { id: "fixture-delivery", workstreams: ["mac"], note: "Published the exact build" }, "shared-mac": shared },
     recordedRuns: [{ id: "run", title: "CI run #44", state: "done", time: observedAt,
-      device: "Fedora", evidence: "https://github.com/example/work/actions/runs/44" }],
+      device: "Fedora", evidence: "https://github.com/example/work/actions/runs/44" },
+      { id: "linked-run", title: "Issue-linked run", state: "active", time: observedAt, workItem: "https://github.com/example/work/issues/42" }],
   };
   const { recordedRuns, observations, ...legacyReport } = report;
   const triageContext = (workstream: string) => {
@@ -69,7 +70,10 @@ if (import.meta.main) {
     const source = workspace === "triage" ? { ...legacyReport, sessions: workstream === "session-navigation" ? [{ ...session, id: "scratch-worker", name: "Scratch worker",
       state: "active", reference: { kind: "issue", number: 318, state: "open" } }] : [], queue: [{ number: 318, title: "Scratch placement",
       next: "Reviewed scope awaits acceptance at local `90e3aa78`.", sessionId: null }, { number: 319, title: "Cycle partner", next: "Review reciprocal links", sessionId: null },
-      ...(workstream === "session-navigation" ? [{ number: 168, title: "Search measurement", next: "Reviewed draft 89e772f6 awaits acceptance.", sessionId: null }] : [])],
+      ...(workstream === "session-navigation" ? [
+        { number: 168, title: "Search measurement", next: "Reviewed draft 89e772f6 awaits acceptance.", sessionId: null },
+        { number: 320, title: "Check assigned placement", sessionId: "scratch-worker" },
+      ] : [])],
       questions: [{ id: "question-1", sessionId: null, title: "Scratch placement awaits acceptance at local `90e3aa78`.",
         reason: "Reviewed scope awaits acceptance at local `90e3aa78`.", source: "https://github.com/example/work/issues/318", options: [] }],
     } : workstream === "fedora" ? { ...legacyReport, referenceRepository: "https://github.com/example/fedora",

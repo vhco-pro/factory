@@ -45,6 +45,17 @@ test("recognizes only scoped and revision-exact authority and handles replacemen
   expect(view([{ ...ruling, revision: "99e311aa" }]).rows).toEqual([]);
 });
 
+test("replayed observations share one ruling for a question and hold, including replacement aliases", () => {
+  const duplicate = { ...ruling, id: "repeat" };
+  const view = (rulings: unknown[]) => decisionEvidence(report, readContext({ rulings }, "mac"), Date.parse(checkedAt));
+  const current = view([ruling, duplicate]);
+  expect(current.questions.hold.rows.map(({ state }) => state)).toEqual(["current"]);
+  expect(current.holds[318].rows.map(({ state }) => state)).toEqual(["current"]);
+  const replacement = { ...ruling, id: "replacement", replaces: duplicate.id, source: { ...source, digest: "c".repeat(64) } };
+  expect(view([ruling, duplicate, replacement]).questions.hold.rows.map(({ state }) => state)).toEqual(["current", "superseded"]);
+  expect(view([ruling, { ...replacement, replaces: undefined }]).holds[318].rows.map(({ state }) => state)).toEqual(["conflict", "conflict"]);
+});
+
 test("projects a recorded dependency with evidence and bounds a large neighborhood", () => {
   const dependencies = Array.from({ length: 170 }, (_, index) => ({
     from: subject, to: repository + `/pull/${500 + index}`, title: `Dependency ${index}`,
