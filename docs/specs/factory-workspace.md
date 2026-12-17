@@ -228,6 +228,7 @@ None. The Fedora target, public source repository and private deployment are the
 | 2026-12-16 | R-8 | spec | `a9bdd3edf7c7dd9fbe5aebb9b234bbe8d7acebab` | n/a | n/a | accepted by owner |
 | 2026-12-16 | R-9 | implementation | `e1bbb9a1a32eb8cd210e206effa83471bd0721c0` | gpt-6.2-sol | procedural | 1 met, 4 not met, 2 not verified, 2 untested |
 | 2026-12-16 | R-10 | implementation | `bf5b5db3fec2dce5a813a441f3905764cf84b50f` | gpt-6.2-sol | procedural | 1 met, 4 not met, 2 not verified, 2 untested |
+| 2026-12-17 | R-11 | implementation | `27cbcc3e2bd91ce160fa53511aad8d65d51c5314` | gpt-6.2-sol | procedural | 2 met, 4 not met, 1 not verified, 2 untested |
 
 ### R-1
 
@@ -653,6 +654,44 @@ EVIDENCE: On `bf5b5db3`, the checked-in dependency and beyond-cap keyboard journ
 CRITERION: AC-09 Initial Canvas neighborhoods and expansions stay within the mounting budgets. An unchanged node keeps its position across selection and ordinary refresh. Labels and direction remain readable for the representative path, high fan-out and cycle fixtures. In production builds at the stated budgets, selecting a shown node or toggling Graph/List updates the inspector within 100 ms p95 on the desktop reference and 200 ms p95 on the narrow reference. A same-origin expansion of data already received paints within 300 ms p95 on both.
 VERDICT: not met
 EVIDENCE: On `bf5b5db3`, the built high fan-out fixture mounted 30 nodes and 30 edges initially and 80 nodes and 80 edges after expansion. At the initial cap, Fit made the relationship labels roughly 2.4 CSS pixels high in Chromium and 4.9 in Firefox. At 80 nodes, Chromium Fit reduced them to about 1.1 CSS pixels and the labels were unreadable. The checked-in selection coordinate checks passed. I did not measure the full 160-edge case or the required latency distributions.
+
+### R-11
+
+CRITERION: AC-01 Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
+VERDICT: not met
+EVIDENCE: `bun run check` and an independent Playwright probe at the target commit. The archive, finished-work and Needs you tests passed. In both 1280-pixel Chromium and 390-pixel Firefox, a published run linked to issue 318 appeared in Canvas when searched by title. The query `example/work#318` found that run in Runs and omitted it from Canvas. Runs indexes `run.workItem` at `src/dashboard.ts:1280`. The Canvas run projection at `src/canvas-projection.ts:73` uses it for the relationship but leaves it out of the node's search fields.
+
+CRITERION: AC-02 An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
+VERDICT: met
+EVIDENCE: `bun run check` and an independent private API fixture at the target commit. The browser suite showed both choices and destinations, found authorized sibling decisions from an empty workstream, and opened confirmation with the exact reply and destination. The API probe observed no offer before device liveness, a 403 for viewer confirmation, a 422 for a missing binding, and 409 responses for an incomplete reply declaration and an expired confirmation. The scoped read tests withheld sibling records and links. These checks used synthetic accounts and a local recording adapter.
+
+CRITERION: AC-03 A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
+VERDICT: untested
+EVIDENCE: `bun run check` at the target commit passed the recording-adapter and journal checks. The provider-named cases in `tests/dispatch.test.ts` use a local transport that calls the API handler directly. `scripts/rehearse-codex.ts` provides a native Codex rehearsal, which was not run here. I found no adequate check for real Claude delivery or for restoring a stale backup and verifying that accepted and unconfirmed replies stay ineligible after reconnection.
+
+CRITERION: AC-04 Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+VERDICT: met
+EVIDENCE: `bun run check` at the target commit. The Playwright Runs checks exercised a reported run, a separate delivery and an archived session with their original evidence links. The shared note appeared once with both workstreams selected and was withheld when one was excluded, while the remaining delivery link stayed visible. The store tests confirmed that a scoped API response preserves the permitted link and omits the mixed-scope note and sibling name. The history tests checked chronological ordering and note corrections.
+
+CRITERION: AC-05 The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
+VERDICT: not verified
+EVIDENCE: `bun run check` passed against the built app at the target commit. `scripts/build-adapter.sh` produced the exact-revision archive in a clean scratch clone and its SHA-256 verified. `scripts/build-candidate.sh` stopped with `podman: command not found`. The release image smoke check and staged artifact comparison could not run here. The incumbent vh-adlc workflow and matched Mac stores were outside the supplied fixture.
+
+CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history, enforce current access and prevent duplicate dispatch.
+VERDICT: untested
+EVIDENCE: `bun run check` at the target commit passed local access and journal checks. `deploy/README.md` describes staging restart and restoring the previous image selection. I found no executable rehearsal or complete procedure for restoring a pre-revocation backup, reopening private reads using current access state, and checking for duplicate dispatch. The Fedora service, independent tailnet client and offline recovery material were unavailable in this review.
+
+CRITERION: AC-07 Before choosing a reply, an owner can read a verified applicable prior decision and its exact evidence from a question or hold. Current, superseded, conflicting, unresolved and stale records are distinguishable. Workstream access protects records, excerpts, links, metadata and indirect discovery. Reading or changing evidence grants no reply authority.
+VERDICT: not met
+EVIDENCE: `bun run check` and an independent private API probe at the target commit. The browser tests passed the stale badge transition on a simulated 503. In the API probe, an exact applicable ruling appeared as Current when its source was scoped to the opened workstream. When the operator approved that source for two workstreams, the owner with membership in both received an empty evidence list, just like the viewer with membership in only one. `src/context.ts:126` rejects every multiple-workstream source before it can account for the reader's memberships.
+
+CRITERION: AC-08 Desktop and narrow Canvas users can find a work item, identify its blockers, follow a labelled dependency and read its source with a synchronized selection in Graph, List and inspector. Keyboard-only operation reaches the same evidence and controls as pointer operation. Only authorized, evidenced nodes and relationships appear.
+VERDICT: not met
+EVIDENCE: `bun run check` and an independent keyboard probe at the target commit. The shipped test restored focus after opening a narrow drawer from a List node. In 390-pixel Firefox and Chromium, opening the same drawer with Enter from a neighboring relationship row and then closing it moved focus to Details. `src/canvas.ts:319` passes the generic Details button as the opener for relationship rows. The qualified search probe also showed that Canvas omits a run linked to the queried issue even though it can find the run by title.
+
+CRITERION: AC-09 Initial Canvas neighborhoods and expansions stay within the mounting budgets. An unchanged node keeps its position across selection and ordinary refresh. Labels and direction remain readable for the representative path, high fan-out and cycle fixtures. In production builds at the stated budgets, selecting a shown node or toggling Graph/List updates the inspector within 100 ms p95 on the desktop reference and 200 ms p95 on the narrow reference. A same-origin expansion of data already received paints within 300 ms p95 on both.
+VERDICT: not met
+EVIDENCE: Independent Playwright measurements and screenshot inspection of the production bundle at the target commit. The high fan-out fixture reached 80 nodes and 80 edges. Selection, Graph/List and expansion p95s were 32.5, 31.6 and 23.4 ms in desktop Chromium, 11, 13 and 14 ms in narrow Firefox, and 42.1, 27.1 and 33.5 ms in narrow Chromium at 4× CPU throttling. At 100% zoom, later-drawn dependency strokes crossed and obscured earlier labels. At Fit, the fixture rendered at 17% with labels hidden and the paths bunched into one band. The benchmark did not reach 160 mounted edges. Firefox ran with its browser subprocess sandboxes disabled for the isolated loopback fixture after the default launch failed.
 
 ## Sources
 
