@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { decisionEvidence, readContext } from "../src/context";
-import { canvasNeighborhood } from "../src/canvas-model";
+import { canvasNeighborhood, type CanvasEdge } from "../src/canvas-model";
 import { projectCanvas } from "../src/canvas-projection";
 import { validateHubReport } from "../src/ledger";
 import { reportStore } from "../src/store";
@@ -63,6 +63,26 @@ test("projects a recorded dependency with evidence and bounds a large neighborho
   expect(grown.nodes).toHaveLength(80);
   expect(grown.edges.length).toBeLessThanOrEqual(160);
   expect(graph.nodes.some(({ title }) => title === "Dependency 169")).toBe(true);
+});
+
+test("Canvas keeps focused and explicitly selected paths within the dense edge budget", () => {
+  const graph = projectCanvas(report, readContext({}, "mac"), Date.parse(checkedAt));
+  const focus = graph.nodes.find(({ id }) => id === "ticket:318")!;
+  const peers = Array.from({ length: 79 }, (_, index) => ({ ...focus, id: "peer:" + index }));
+  const edges: CanvasEdge[] = [
+    ...peers.map(({ id }) => ({ id: "from-focus:" + id, from: focus.id, to: id, kind: "depends-on", state: "blocked" }) as const),
+    ...peers.flatMap(({ id }, index) => [1, 2, 3].map((step) => ({
+      id: "between:" + id + ":" + step, from: id, to: peers[(index + step) % peers.length].id, kind: "depends-on", state: "blocked",
+    }) as const)),
+  ];
+  const planned = { root: graph.root, nodes: [focus, ...peers], edges };
+  const visible = new Set(planned.nodes.map(({ id }) => id));
+  const selected = edges.at(-1)!;
+  const mounted = canvasNeighborhood(planned, focus.id, visible, new Set(peers.map(({ id }) => id)), 30, selected.id);
+  expect(mounted.nodes).toHaveLength(80);
+  expect(mounted.edges).toHaveLength(160);
+  expect(mounted.edges.filter(({ from }) => from === focus.id)).toHaveLength(79);
+  expect(mounted.edges).toContain(selected);
 });
 
 test("Canvas connects a session only to its exact recorded work item", () => {

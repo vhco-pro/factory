@@ -26,7 +26,7 @@ export function canvasRelationships(graph: CanvasGraph, focus: string) {
   return graph.edges.filter(({ from, to }) => from === focus || to === focus).sort((a, b) => priority(a) - priority(b) || a.id.localeCompare(b.id));
 }
 
-export function canvasNeighborhood(graph: CanvasGraph, focus: string, visible: ReadonlySet<string>, expanded: ReadonlySet<string>, initialLimit = 30) {
+export function canvasNeighborhood(graph: CanvasGraph, focus: string, visible: ReadonlySet<string>, expanded: ReadonlySet<string>, initialLimit = 30, selectedEdge?: string) {
   const ids = new Set([focus]);
   const adjacent = canvasRelationships(graph, focus);
   if (focus === graph.root) {
@@ -49,7 +49,13 @@ export function canvasNeighborhood(graph: CanvasGraph, focus: string, visible: R
     if (visible.has(id)) ids.add(id);
   }
   const edgeLimit = expanded.size ? 160 : 60;
+  const touchesFocus = (edge: CanvasEdge) => Number(edge.from === focus || edge.to === focus);
   const neighbors = graph.edges.filter((edge) => ids.has(edge.from) && ids.has(edge.to))
-    .sort((a, b) => priority(a) - priority(b) || a.id.localeCompare(b.id));
-  return { nodes: graph.nodes.filter(({ id }) => ids.has(id)), edges: neighbors.slice(0, edgeLimit) };
+    .sort((a, b) => touchesFocus(b) - touchesFocus(a) || priority(a) - priority(b) || a.id.localeCompare(b.id));
+  const edges = neighbors.slice(0, edgeLimit);
+  if (selectedEdge && !edges.some(({ id }) => id === selectedEdge)) {
+    const selected = neighbors.find(({ id }) => id === selectedEdge);
+    if (selected) edges[edges.length - 1] = selected;
+  }
+  return { nodes: graph.nodes.filter(({ id }) => ids.has(id)), edges };
 }

@@ -250,7 +250,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   }
 
   function neighborhoodFor(visible: Set<string>) {
-    return canvasNeighborhood(graph!, selected, visible, expanded, selected === graph!.root ? 13 : 30);
+    return canvasNeighborhood(graph!, selected, visible, expanded, selected === graph!.root ? 13 : 30, selectedEdge);
   }
 
   function drawGraph(visible: Set<string>) {

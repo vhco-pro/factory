@@ -23,7 +23,7 @@ The compact selection list borrows Uzi’s separation of a decision from its sur
 
 On a session, offer **View work item** when its structured GitHub reference exactly matches a queue item in the same report. The graph shows the association as **Tracks**, with **Sessions** on the issue’s inspector. The issue keeps its own dependencies and decisions. A shared title or number in prose cannot create the association.
 
-Open a dependency’s evidence and choose **Isolate path** to dim unrelated nodes and show only the selected arrow. Fit the camera to its two endpoints and keep a readable direction label above the map even at overview zoom. **Show all paths** restores the previous camera. The list and inspector keep their authorized relationships during the trace.
+Open a dependency’s evidence and choose **Isolate path** to dim unrelated nodes and show only the selected arrow. Fit the camera to its two endpoints and keep a readable direction label above the map even at overview zoom. **Show all paths** restores the previous camera. Direct relationships get space before the surrounding links. If a selected relationship was outside the drawing budget and both endpoints are visible, give it one slot. The list and inspector keep their authorized relationships during the trace.
 
 On narrow screens the map and list share the same selection and open the same bottom inspector. Closing it returns focus to the control that opened it. Controls remain reachable at 390 CSS pixels. An unavailable relationship source is stated only when inspecting that relationship.
 
