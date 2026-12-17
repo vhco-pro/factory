@@ -26,10 +26,21 @@ export function canvasRelationships(graph: CanvasGraph, focus: string) {
   return graph.edges.filter(({ from, to }) => from === focus || to === focus).sort((a, b) => priority(a) - priority(b) || a.id.localeCompare(b.id));
 }
 
-export function canvasNeighborhood(graph: CanvasGraph, focus: string, visible: ReadonlySet<string>, expanded: ReadonlySet<string>) {
+export function canvasNeighborhood(graph: CanvasGraph, focus: string, visible: ReadonlySet<string>, expanded: ReadonlySet<string>, initialLimit = 30) {
   const ids = new Set([focus]);
-  for (const edge of canvasRelationships(graph, focus)) {
-    if (ids.size >= 30) break;
+  const adjacent = canvasRelationships(graph, focus);
+  if (focus === graph.root) {
+    const peers = new Map(graph.nodes.map((node) => [node.id, node]));
+    const rank = (id: string) => {
+      const peer = peers.get(id);
+      return peer?.row.kind === "question" && peer.status === "open" ? 0 : peer?.status === "blocked" ? 1 :
+        peer?.hold ? 2 : peer?.row.kind === "ticket" ? 3 : peer?.status === "active" ? 4 : 5;
+    };
+    const peer = (edge: CanvasEdge) => edge.from === focus ? edge.to : edge.from;
+    adjacent.sort((a, b) => rank(peer(a)) - rank(peer(b)));
+  }
+  for (const edge of adjacent) {
+    if (ids.size >= initialLimit) break;
     const id = edge.from === focus ? edge.to : edge.from;
     if (visible.has(id)) ids.add(id);
   }

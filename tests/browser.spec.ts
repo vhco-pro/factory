@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { owner, viewer, publisher, deliveryCredential, deliveryScopes, fixtureThread } from "./browser-fixture";
+import { url, owner, viewer, publisher, deliveryCredential, deliveryScopes, fixtureThread } from "./browser-fixture";
 import type { FactoryReport } from "../src/view";
 
 test.use({ httpCredentials: { username: "owner", password: owner } });
@@ -149,6 +149,45 @@ test("the Canvas follows a dependency and the inbox shows related evidence befor
   await expect(question.getByRole("group", { name: "Acceptance choices for 90e3aa78" }).getByRole("radio")).toHaveCount(3);
 });
 
+test("the Canvas camera supports direct zoom, drag, overview navigation and expansion", async ({ page, browserName }) => {
+  test.skip(browserName === "firefox", "This checks pointer and wheel input in the desktop fixture");
+  await page.goto("/?workspace=triage&workstream=acceptance-desktop#canvas/ticket%3A318");
+  const pane = page.locator("#cockpit-canvas");
+  const graph = pane.getByRole("region", { name: "Workstream graph" });
+  const scene = graph.locator("[data-canvas-scene]");
+  await expect(scene).toHaveAttribute("transform", /scale\(/u);
+  const bounds = await graph.boundingBox();
+  if (!bounds) throw new Error("Graph is not visible");
+  const expand = pane.getByRole("button", { name: "Expand neighbors" });
+  await expect(expand).toBeVisible();
+  const start = await scene.getAttribute("transform");
+  await page.mouse.move(bounds.x + 120, bounds.y + 240);
+  await page.mouse.wheel(0, -180);
+  await expect(scene).not.toHaveAttribute("transform", start!);
+  const zoomed = await scene.getAttribute("transform");
+  const blank = await graph.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    for (const fraction of [.45, .55, .4, .6, .35]) {
+      const point = { x: rect.left + 18, y: rect.top + rect.height * fraction };
+      const hit = document.elementFromPoint(point.x, point.y);
+      if (hit && element.contains(hit) && !hit.closest("[data-canvas-action]")) return point;
+    }
+    return undefined;
+  });
+  if (!blank) throw new Error("No graph background is visible for dragging");
+  await page.mouse.move(blank.x, blank.y);
+  await page.mouse.down();
+  await page.mouse.move(blank.x + 75, blank.y + 32, { steps: 4 });
+  await page.mouse.up();
+  await expect(scene).not.toHaveAttribute("transform", zoomed!);
+  const panned = await scene.getAttribute("transform");
+  await pane.getByRole("button", { name: /Overview map/ }).click({ position: { x: 13, y: 12 } });
+  await expect(scene).not.toHaveAttribute("transform", panned!);
+  await expand.click();
+  await expect(pane.locator(".explorer-node")).toHaveCount(42);
+  await expect(pane.getByRole("complementary", { name: "Canvas inspector" }).getByRole("heading", { name: "Scratch placement", exact: true })).toBeVisible();
+});
+
 test("the Canvas inspector reaches dependencies beyond the graph cap with the keyboard", async ({ page, browserName }) => {
   const narrow = browserName === "firefox";
   const workstream = narrow ? "acceptance-phone" : "acceptance-desktop";
@@ -174,7 +213,7 @@ test("the Canvas inspector reaches dependencies beyond the graph cap with the ke
   if (!narrow) {
     await pane.getByRole("button", { name: "Fit", exact: true }).click();
     await expect(pane.getByText("Overview scale. Read labels in List or Details.")).toBeVisible();
-    await expect(pane.locator(".explorer-edges text").first()).toHaveCSS("visibility", "hidden");
+    await expect(pane.locator(".explorer-edge-labels text").first()).toHaveCSS("visibility", "hidden");
     await expect(details.getByRole("button", { name: /Depends on .*Cycle partner/ })).toBeVisible();
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => document.documentElement.clientWidth));
@@ -192,13 +231,22 @@ test("linked issues are searchable across views and neighboring cycle edges reta
     await canvas.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "Graph", exact: true }).click();
     await canvas.getByRole("button", { name: "Zoom in", exact: true }).click({ clickCount: 2 });
   }
-  const pair = canvas.locator('.explorer-edges g[data-canvas-id^="depends-on:ticket:"]');
+  const pair = canvas.locator('.explorer-edge-labels text[data-canvas-id^="depends-on:ticket:"]');
   await expect(pair).toHaveCount(2);
-  const labels = await pair.locator("text").evaluateAll((texts) => texts.map((label) => `${label.getAttribute("x")},${label.getAttribute("y")}`));
+  const labels = await pair.evaluateAll((texts) => texts.map((label) => `${label.getAttribute("x")},${label.getAttribute("y")}`));
   expect(new Set(labels).size).toBe(2);
-  await pair.first().locator("text").click();
+  await pair.first().click();
   const inspector = canvas.getByRole(browserName === "firefox" ? "dialog" : "complementary", { name: "Canvas inspector" });
   await expect(inspector.getByRole("link", { name: "Dependency source" })).toBeVisible();
+  if (browserName === "firefox") {
+    await inspector.getByRole("button", { name: "Close details" }).click();
+    await canvas.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "List", exact: true }).click();
+    const opener = canvas.locator("[data-canvas-list]").getByRole("button", { name: "Scratch placement · Depends on Cycle partner", exact: true });
+    await opener.press("Enter");
+    await expect(inspector.getByRole("link", { name: "Dependency source" })).toBeVisible();
+    await inspector.getByRole("button", { name: "Close details" }).press("Enter");
+    await expect(opener).toBeFocused();
+  }
 });
 
 test("an unavailable refresh keeps the prior evidence and clears its current badge", async ({ page, browserName }) => {
@@ -341,13 +389,13 @@ test("owner and viewer see every allowed choice and a separate queue hold", asyn
   const reader = await browser.newContext({ httpCredentials: { username: "viewer", password: viewer } });
   try {
     const viewerPage = await reader.newPage();
-    await viewerPage.goto("http://127.0.0.1:4330/#decisions");
+    await viewerPage.goto(`${url}/#decisions`);
     await expect(viewerPage.getByRole("heading", { name: "Which build should ship?" })).toBeVisible();
     await expect(viewerPage.getByRole("link", { name: "Verify the Fedora result?" })).toHaveCount(0);
     await expect(viewerPage.getByText("Planner on Mac", { exact: true })).toHaveCount(0);
-    const denied = await reader.request.post("http://127.0.0.1:4330/api/v1/test/mac/reports", { data: {} });
+    const denied = await reader.request.post(`${url}/api/v1/test/mac/reports`, { data: {} });
     expect(denied.status()).toBe(401);
-    const foreign = await reader.request.get("http://127.0.0.1:4330/api/v1/test/other/view");
+    const foreign = await reader.request.get(`${url}/api/v1/test/other/view`);
     expect(foreign.status()).toBe(404);
   } finally {
     await reader.close();

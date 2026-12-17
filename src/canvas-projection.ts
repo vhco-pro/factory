@@ -6,7 +6,8 @@ import { reportDevice, type FilterRow } from "./filters";
 import type { FactoryReport } from "./view";
 import type { CanvasNode, CanvasEdge, CanvasGraph } from "./canvas-model";
 
-export function projectCanvas(report: FactoryReport, context: ContextInventory, now: number, ledgerUrl?: string): CanvasGraph {
+export function projectCanvas(report: FactoryReport, context: ContextInventory, now: number, ledgerUrl?: string,
+    membership = new Set([report.workstreamId])): CanvasGraph {
   const { workstreamId: workstream, referenceRepository: repository } = report;
   const root = `workstream:${workstream}`;
   const nodes = new Map<string, CanvasNode>();
@@ -72,14 +73,14 @@ export function projectCanvas(report: FactoryReport, context: ContextInventory, 
   }
   for (const run of report.recordedRuns ?? []) {
     const key = `run:${run.id}`;
-    node(key, run.title, run.state, "run", { source: evidenceUrl(run.evidence), note: run.detail },
-      { device: reportDevice(run.device), finished: run.state === "done" || run.state === "cancelled" });
     const target = sameRepository(run.workItem);
+    node(key, run.title, run.state, "run", { source: evidenceUrl(run.evidence), note: run.detail, target },
+      { device: reportDevice(run.device), finished: run.state === "done" || run.state === "cancelled" });
     const item = target && issueNodes.get(target);
     edge(key, item || root, item ? "run-for" : "belongs-to");
   }
   for (const dependency of context.dependencies) {
-    const source = localEvidence(dependency.source, workstream);
+    const source = localEvidence(dependency.source, workstream, membership);
     const from = issueNodes.get(dependency.from);
     if (!source || !from) continue;
     const state = observationCurrent(source, now) ? dependency.state : "unverified";

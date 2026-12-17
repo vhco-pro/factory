@@ -1,5 +1,6 @@
 import { canvasLabel, canvasNeighborhood, canvasRelationships, type CanvasEdge, type CanvasGraph, type CanvasNode } from "./canvas-model";
 import { facets, matchesFilters, readFilters, type Filters } from "./filters";
+import { cameraAt, centered, mapBounds, relationshipCurve, ringPoint, zoomAt, type Camera, type Point } from "./canvas-layout";
 
 const escape = (value: string) => value.replace(/[&<>"']/gu, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 const name = (node: CanvasNode) => canvasLabel(node.title) || node.title;
@@ -13,8 +14,13 @@ const relation = (edge: CanvasEdge, focus: string) => edge.kind === "depends-on"
   edge.kind === "run-for" ? edge.from === focus ? "Run for" : "Run" : edge.from === focus ? "Belongs to" : "Work item";
 const link = (label: string, href: string) => `<a href="${escape(href)}" target="_blank" rel="noreferrer">${label}</a>`;
 const mobileWidth = "(max-width: 959px)";
-const spacing = 115;
-const box = 205;
+const glyph = (type: string) => `<svg class="explorer-glyph" aria-hidden="true"><use href="#icon-${type}"></use></svg>`;
+const categories: Record<string, { label: string; icon: string }> = {
+  workstream: { label: "Workstream", icon: "canvas" }, ticket: { label: "Work item", icon: "issue-open" },
+  session: { label: "Session", icon: "terminal" }, question: { label: "Decision", icon: "message-circle-question-mark" },
+  run: { label: "Run", icon: "circle-play" },
+};
+const radius = (node: CanvasNode, selected: boolean) => node.row.kind === "workstream" ? 35 : selected ? 33 : 25;
 
 type Options = {
   scope: string;
@@ -29,32 +35,35 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   let selected = "";
   let layoutFocus = "";
   let selectedEdge = "";
-  let listMode = matchMedia(mobileWidth).matches;
+  let listMode = false;
   let relationshipLimit = 12;
   let searchLimit = 20;
-  let zoom = 100;
+  let camera: Camera = { x: 0, y: 0, scale: 1 };
   let preset = "";
   let graphShown = false;
   let geometryKey = "";
-  const width = 935;
-  let height = 480;
+  let coordinates = new Map<string, Point>();
+  let bounds = mapBounds([]);
   let expanded = new Set<string>();
-  let slots = new Map<string, { side: number; row: number }>();
+  let slots = new Map<string, number>();
   let returnTo: (() => HTMLElement | null) | undefined;
   let back: { id: string; filters: Filters }[] = [];
-  let drag: { pointer: number; x: number; y: number; left: number; top: number } | undefined;
+  const pointers = new Map<number, Point>();
   const narrow = matchMedia(mobileWidth);
 
-  pane.innerHTML = `<header class="explorer-heading"><div><p data-canvas-crumb class="explorer-crumb"></p><h2 id="canvas-title" tabindex="-1">Dependency explorer</h2></div>
-    <div class="explorer-controls"><button class="cockpit-button" data-canvas-action="root">Workstream view</button>
+  pane.innerHTML = `<header class="explorer-heading"><div><h2 id="canvas-title" tabindex="-1">Dependency explorer</h2><p data-canvas-crumb class="explorer-crumb"></p></div>
+    <div class="explorer-controls"><button class="cockpit-button" data-canvas-action="root">${glyph("canvas")} Workstream view</button>
     <div role="group" aria-label="Canvas view"><button class="cockpit-button" data-canvas-action="graph">Graph</button><button class="cockpit-button" data-canvas-action="list">List</button></div>
     <button class="cockpit-button explorer-details" data-canvas-action="details" aria-haspopup="dialog">Details</button></div></header>
     <div data-canvas-results class="explorer-search-results" hidden></div>
-    <div class="explorer-frame"><div class="explorer-body"><div class="explorer-scale" role="group" aria-label="Canvas zoom">
+    <div class="explorer-frame"><div class="explorer-body"><div class="explorer-viewport" tabindex="0" role="region" aria-label="Workstream graph"><div data-canvas-graph></div></div>
+    <div class="explorer-map-header"><span data-canvas-count></span><button class="cockpit-button" data-canvas-action="expand-nearby" hidden>Expand neighbors</button></div>
+    <div class="explorer-scale" role="group" aria-label="Canvas zoom">
     <button class="cockpit-button" data-canvas-action="out" aria-label="Zoom out">−</button><output data-canvas-zoom>100%</output>
     <button class="cockpit-button" data-canvas-action="in" aria-label="Zoom in">+</button><button class="cockpit-button" data-canvas-action="fit">Fit</button>
-    <button class="cockpit-button" data-canvas-action="reset">Reset view</button><small data-canvas-overview hidden>Overview scale. Read labels in List or Details.</small></div>
-    <div class="explorer-viewport" tabindex="0" role="region" aria-label="Workstream graph"><div data-canvas-graph></div></div><div class="explorer-list" data-canvas-list hidden></div></div>
+    <button class="cockpit-button" data-canvas-action="reset" title="Center the selected item">Center</button><small data-canvas-overview hidden>Overview scale. Read labels in List or Details.</small></div>
+    <button class="explorer-minimap" data-canvas-action="minimap" aria-label="Overview map. Click to center this area" type="button"><svg data-canvas-minimap aria-hidden="true"></svg></button>
+    <div class="explorer-list" data-canvas-list hidden></div></div>
     <aside class="explorer-inspector" aria-label="Canvas inspector"></aside></div>
     <p class="sr-only" data-canvas-status role="status"></p>
     <dialog class="explorer-drawer" aria-label="Canvas inspector"><button class="cockpit-button" data-canvas-action="close" autofocus>Close details</button><div data-canvas-drawer></div></dialog>`;
@@ -118,7 +127,10 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     const question = focused.questionId ?? decisionPeers[0]?.questionId;
     const decisionLink = question ? `<a href="#decisions/${encodeURIComponent(question)}">Open decision</a>` :
       focused.hold ? `<a href="#decisions/hold-${focused.hold}">Open decision</a>` : "";
-    return `${last ? button(last, `Back to ${name(last)}`, "back") : ""}<h3 tabindex="-1" data-canvas-heading>${title(focused)}</h3>
+    const category = categories[focused.row.kind] ?? categories.ticket;
+    const itemKey = focused.target?.match(/\/(issues|pull)\/([1-9]\d*)$/u);
+    return `${last ? button(last, `Back to ${name(last)}`, "back") : ""}<div class="explorer-inspector-type">${glyph(category.icon)} ${itemKey ? `${itemKey[1] === "pull" ? "Pull request" : "Issue"} #${itemKey[2]}` : category.label}</div>
+      <h3 tabindex="-1" data-canvas-heading>${title(focused)}</h3>
       <p class="explorer-node-status" data-state="${escape(focused.status)}">${escape(nodeState[focused.status] ?? focused.status)}</p>
       ${focused.note ? `<p class="explorer-note">${escape(canvasLabel(focused.note))}</p>` : ""}
       ${decisionLink ? `<p>${decisionLink}</p>` : ""}${options.evidence(focused)}
@@ -128,65 +140,96 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       ${focused.source ? `<p class="explorer-source">${link("Open source", focused.source)}</p>` : ""}`;
   }
 
-  function position(node: CanvasNode, focus: string, edges: CanvasEdge[]) {
-    if (node.id === layoutFocus) return { x: 355, y: 58 };
-    let slot = slots.get(node.id);
-    if (!slot) {
-      const role = edges.find(({ from, to, kind }) => kind === "depends-on" && (from === focus && to === node.id || to === focus && from === node.id));
-      const side = role?.from === focus ? 0 : 1;
-      const used = new Set([...slots.values()].filter((value) => value.side === side).map(({ row }) => row));
-      let row = 0;
-      while (used.has(row)) row++;
-      slot = { side, row };
-      slots.set(node.id, slot);
-    }
-    return { x: slot.side === 0 ? 20 : 705, y: 58 + slot.row * spacing };
+  function position(id: string) {
+    if (id === layoutFocus) return centered;
+    if (!slots.has(id)) slots.set(id, slots.size);
+    return ringPoint(slots.get(id)!);
   }
 
+  const viewportSize = () => ({ x: viewport.clientWidth, y: viewport.clientHeight });
+
   function scale() {
-    const svg = paneGraph.querySelector("svg");
-    svg?.setAttribute("width", String(Math.round(width * zoom / 100)));
-    svg?.setAttribute("height", String(Math.round(height * zoom / 100)));
-    svg?.classList.toggle("explorer-overview-map", zoom < 66);
-    one("[data-canvas-overview]").hidden = zoom >= 66;
-    one("[data-canvas-zoom]").textContent = `${zoom}%`;
+    const scene = paneGraph.querySelector("[data-canvas-scene]");
+    scene?.setAttribute("transform", `translate(${camera.x} ${camera.y}) scale(${camera.scale})`);
+    viewport.style.setProperty("--graph-grid-x", `${camera.x}px`);
+    viewport.style.setProperty("--graph-grid-y", `${camera.y}px`);
+    const overview = camera.scale < .63;
+    paneGraph.querySelector("svg")?.classList.toggle("explorer-overview-map", overview);
+    one("[data-canvas-overview]").hidden = !overview;
+    one("[data-canvas-zoom]").textContent = `${Math.round(camera.scale * 100)}%`;
+    const area = pane.querySelector("[data-minimap-view]");
+    const size = viewportSize();
+    area?.setAttribute("x", String(-camera.x / camera.scale));
+    area?.setAttribute("y", String(-camera.y / camera.scale));
+    area?.setAttribute("width", String(size.x / camera.scale));
+    area?.setAttribute("height", String(size.y / camera.scale));
+  }
+
+  function recenter(all = false) {
+    const size = viewportSize();
+    if (!size.x || !size.y) return;
+    const selectedPoint = coordinates.get(selected) ?? centered;
+    if (all) {
+      const target = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+      const fit = Math.max(.12, Math.min(1.16, (size.x - 26) / bounds.width, (size.y - 56) / bounds.height));
+      camera = cameraAt(target, size, fit);
+    } else camera = cameraAt(selectedPoint, size, 1);
+    scale();
+  }
+
+  function neighborhoodFor(visible: Set<string>) {
+    return canvasNeighborhood(graph!, selected, visible, expanded, selected === graph!.root ? 13 : 30);
   }
 
   function drawGraph(visible: Set<string>) {
     if (!graph) return;
-    const neighborhood = canvasNeighborhood(graph, selected, visible, expanded);
-    const key = `${selected}/${[...expanded].join("/")}/${neighborhood.nodes.map(({ id, title, status }) => `${id}/${title}/${status}`).join("/")}/${neighborhood.edges.map(({ id, state }) => `${id}/${state}`).join("/")}`;
+    const neighborhood = neighborhoodFor(visible);
+    const key = JSON.stringify([selected, layoutFocus, neighborhood.nodes.map(({ id, title, status }) => [id, title, status]),
+      neighborhood.edges.map(({ id, state }) => [id, state])]);
+    const adjacency = canvasRelationships(graph, selected).filter(({ from, to }) => visible.has(from === selected ? to : from));
+    const available = new Set(adjacency.map(({ from, to }) => from === selected ? to : from)).size + 1;
+    const shown = neighborhood.nodes.length;
+    one("[data-canvas-count]").textContent = `${shown} shown${available > shown ? ` of ${available} nearby` : ""}`;
+    one('[data-canvas-action="expand-nearby"]').hidden = available <= shown || shown >= 80;
     if (geometryKey !== key) {
       geometryKey = key;
-      const coordinates = new Map(neighborhood.nodes.map((node) => [node.id, position(node, selected, neighborhood.edges)]));
-      height = Math.max(435, ...[...coordinates.values()].map(({ y }) => y + spacing));
-      const pair = new Set(neighborhood.edges.map(({ from, to }) => `${from}\n${to}`));
-      const lines = neighborhood.edges.map((edge) => {
+      const displayed = new Set(neighborhood.nodes.map(({ id }) => id));
+      for (const edge of adjacency) {
+        const id = edge.from === selected ? edge.to : edge.from;
+        if (displayed.has(id)) position(id);
+      }
+      coordinates = new Map(neighborhood.nodes.map(({ id }) => [id, position(id)]));
+      bounds = mapBounds([...coordinates.values()]);
+      const pairs = new Set(neighborhood.edges.map(({ from, to }) => `${from}\n${to}`));
+      const relationships = neighborhood.edges.map((edge) => {
         const from = coordinates.get(edge.from)!;
         const to = coordinates.get(edge.to)!;
-        const right = from.x < to.x;
-        const sameColumn = from.x === to.x;
-        const reciprocal = pair.has(`${edge.to}\n${edge.from}`);
-        const clockwise = edge.from < edge.to;
-        const rightSide = !reciprocal || clockwise;
-        const x1 = from.x + (sameColumn ? rightSide ? box : 0 : right ? box : 0);
-        const x2 = to.x + (sameColumn ? rightSide ? box : 0 : right ? 0 : box);
-        const offset = reciprocal && !sameColumn ? clockwise ? 15 : -15 : 0;
-        const y1 = from.y + 38 + offset;
-        const y2 = to.y + 38 + offset;
-        const bend = sameColumn ? x1 + (rightSide ? 16 : -16) : (x1 + x2) / 2;
-        const label = edge.kind === "depends-on" ? "Depends on" : edge.kind === "decision-for" ? "Decision for" : edge.kind === "run-for" ? "Run for" : "Belongs to";
-        return `<g data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" data-incident="${edge.from === selected || edge.to === selected}">
-          <path d="M${x1} ${y1} C${bend} ${y1},${bend} ${y2},${x2} ${y2}" marker-end="url(#explorer-arrow)"/>
-          <text x="${sameColumn ? rightSide ? bend - 3 : bend + 3 : bend}" y="${(y1+y2)/2 - 7}" text-anchor="${sameColumn ? rightSide ? "end" : "start" : "middle"}">${label}</text></g>`;
+        const bend = pairs.has(`${edge.to}\n${edge.from}`) ? 34 : edge.kind === "belongs-to" ? 0 : 11;
+        const { path, label } = relationshipCurve(from, to, radius(nodes.get(edge.from)!, edge.from === selected) + 2,
+          radius(nodes.get(edge.to)!, edge.to === selected) + 5, bend);
+        const attrs = `data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" data-kind="${edge.kind}" data-state="${edge.state ?? ""}" data-incident="${edge.from === selected || edge.to === selected}"`;
+        return { line: `<g ${attrs}><path class="explorer-edge-hit" d="${path}"/><path class="explorer-edge-path" d="${path}" marker-end="url(#explorer-arrow)"/></g>`,
+          label: `<text ${attrs} x="${label.x}" y="${label.y}" text-anchor="middle">${relation(edge, edge.from)}</text>` };
       });
-      paneGraph.innerHTML = `<svg class="explorer-map" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
-        <defs><marker id="explorer-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z"/></marker></defs>
-        <g class="explorer-edges" aria-hidden="true">${lines.join("")}</g>${neighborhood.nodes.map((node) => {
+      paneGraph.innerHTML = `<svg class="explorer-map" width="100%" height="100%" aria-label="Workstream map">
+        <defs><marker id="explorer-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z"/></marker></defs>
+        <g data-canvas-scene><g class="explorer-edges" aria-hidden="true">${relationships.map(({ line }) => line).join("")}</g>${neighborhood.nodes.map((node) => {
           const point = coordinates.get(node.id)!;
-          return `<foreignObject x="${point.x}" y="${point.y}" width="${box}" height="76"><button class="explorer-node" data-canvas-id="${escape(node.id)}" data-canvas-action="node" tabindex="${node.id === selected ? "0" : "-1"}"
-            aria-pressed="${node.id === selected}" aria-label="${escape(nodeState[node.status] ?? node.status)} ${title(node)}" type="button" title="${title(node)}"><span>${escape(nodeState[node.status] ?? node.status)}</span><strong>${title(node)}</strong></button></foreignObject>`;
-        }).join("")}</svg>`;
+          const active = node.id === selected;
+          const group = categories[node.row.kind] ?? categories.ticket;
+          const tone = node.status === "blocked" ? "blocked" : node.status === "awaiting-owner" ? "attention" : node.row.kind;
+          const state = escape(nodeState[node.status] ?? node.status);
+          return `<foreignObject x="${point.x - 88}" y="${point.y - 42}" width="176" height="124"><button class="explorer-node" data-canvas-id="${escape(node.id)}" data-canvas-action="node" tabindex="${active ? "0" : "-1"}"
+            data-tone="${tone}" data-kind="${node.row.kind}" aria-pressed="${active}" aria-label="${state} ${title(node)}" type="button" title="${title(node)}">
+            <span class="explorer-node-orb">${glyph(group.icon)}</span><strong>${title(node)}</strong></button></foreignObject>`;
+        }).join("")}<g class="explorer-edge-labels" aria-hidden="true">${relationships.map(({ label }) => label).join("")}</g></g></svg>`;
+      const mini = pane.querySelector("[data-canvas-minimap]")!;
+      mini.setAttribute("viewBox", `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
+      mini.setAttribute("preserveAspectRatio", "none");
+      mini.innerHTML = neighborhood.nodes.map(({ id, row }) => {
+        const point = coordinates.get(id)!;
+        return `<circle cx="${point.x}" cy="${point.y}" r="${id === selected ? 15 : 10}" data-kind="${row.kind}"${id === selected ? ' class="selected"' : ""}/>`;
+      }).join("") + '<rect data-minimap-view rx="6" />';
       scale();
     }
     const edge = graph.edges.find(({ id }) => id === selectedEdge);
@@ -215,6 +258,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     viewport.hidden = listMode;
     paneList.hidden = !listMode;
     one(".explorer-scale").hidden = listMode;
+    one(".explorer-map-header").hidden = listMode;
+    one(".explorer-minimap").hidden = listMode;
     one('[data-canvas-action="graph"]').setAttribute("aria-pressed", String(!listMode));
     one('[data-canvas-action="list"]').setAttribute("aria-pressed", String(listMode));
     drawGraph(visible);
@@ -222,13 +267,11 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       graphShown = true;
       requestAnimationFrame(() => {
         if (pane.hidden || viewport.hidden) { graphShown = false; return; }
-        zoom = Math.min(100, Math.max(50, Math.floor(viewport.clientWidth / width * 100)));
-        scale();
-        viewport.scrollLeft = Math.max(0, (355 + box / 2) * zoom / 100 - viewport.clientWidth / 2);
+        recenter(shownCount() <= (narrow.matches ? 5 : 16));
       });
     }
     if (listMode) {
-      const page = canvasNeighborhood(graph, selected, visible, expanded);
+      const page = neighborhoodFor(visible);
       const neighboring = page.edges.filter((edge) => edge.from !== selected && edge.to !== selected);
       paneList.innerHTML = `<h3>Shown work items</h3><ul>${page.nodes.map((node) => `<li>${button(node)}<small>${escape(nodeState[node.status] ?? node.status)}</small></li>`).join("")}</ul>
         ${neighboring.length ? `<h3>Relationships between neighbors</h3><ul>${neighboring.map((edge) =>
@@ -254,6 +297,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     }
   }
 
+  const shownCount = () => coordinates.size;
+
   function focus(id: string, push = true) {
     if (!nodes.has(id) || id === selected) return;
     if (push && selected) back.push({ id: selected, filters });
@@ -274,6 +319,13 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     if (push) history.pushState(state, "", `#canvas/${encodeURIComponent(id)}`);
     else history.replaceState(state, "", `#canvas/${encodeURIComponent(id)}`);
     draw(true);
+    const point = coordinates.get(id);
+    const size = viewportSize();
+    if (point && !listMode && (camera.x + point.x * camera.scale < 45 || camera.x + point.x * camera.scale > size.x - 45 ||
+        camera.y + point.y * camera.scale < 45 || camera.y + point.y * camera.scale > size.y - 65)) {
+      camera = cameraAt(point, size, Math.max(.73, camera.scale));
+      scale();
+    }
     status.textContent = `Selected ${name(nodes.get(id)!)}`;
   }
 
@@ -316,9 +368,13 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         focus(last.id, false);
       }
     } else if (action === "edge" && id) {
+      const zone = trigger.closest<HTMLElement>("[data-canvas-list]");
       selectedEdge = id;
       draw();
-      if (narrow.matches && !dialog.open) openDetails(one('[data-canvas-action="details"]'));
+      if (narrow.matches && !dialog.open) {
+        const opener = zone?.querySelector<HTMLElement>(`[data-canvas-action="edge"][data-canvas-id="${CSS.escape(id)}"]`);
+        openDetails(opener ?? one('[data-canvas-action="details"]'));
+      }
       const area = dialog.open ? dialog : inspector;
       area.querySelector<HTMLElement>(".explorer-evidence button")?.focus({ preventScroll: true });
     } else if (action === "expand" && node) {
@@ -333,16 +389,30 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       draw();
       (dialog.open ? dialog : inspector).querySelectorAll<HTMLElement>(".explorer-relation")[old]?.focus({ preventScroll: true });
     } else if (action === "more-results") { searchLimit += 20; draw(); }
-    else if (action === "root") focus(graph.root);
+    else if (action === "expand-nearby") {
+      const hidden = canvasRelationships(graph, selected).map(({ from, to }) => from === selected ? to : from)
+        .filter((id) => !coordinates.has(id) && rowMatches(nodes.get(id)!));
+      for (const id of new Set(hidden.slice(0, Math.min(12, 80 - shownCount())))) expanded.add(id);
+      draw();
+      status.textContent = `${shownCount()} items shown in the graph`;
+    }
+    else if (action === "root") { focus(graph.root); recenter(true); }
     else if (action === "graph" || action === "list") { listMode = action === "list"; draw(); }
     else if (action === "details") openDetails(trigger);
     else if (action === "close") dialog.close();
-    else if (action === "fit" || action === "reset" || action === "in" || action === "out") {
-      if (action === "fit") zoom = Math.min(100, Math.max(1, Math.floor(Math.min(viewport.clientWidth / width, viewport.clientHeight / height) * 100)));
-      else if (action === "reset") zoom = 100;
-      else zoom = Math.min(175, Math.max(25, zoom + (action === "in" ? 15 : -15)));
+    else if (action === "minimap") {
+      if (event.detail === 0) { recenter(); return; }
+      const map = pane.querySelector("[data-canvas-minimap]")!.getBoundingClientRect();
+      const point = { x: bounds.x + (event.clientX - map.left) / map.width * bounds.width,
+        y: bounds.y + (event.clientY - map.top) / map.height * bounds.height };
+      camera = cameraAt(point, viewportSize(), camera.scale);
       scale();
-      if (action === "fit" || action === "reset") viewport.scrollTo(Math.max(0, (355 + box / 2) * zoom / 100 - viewport.clientWidth / 2), 0);
+    }
+    else if (action === "fit" || action === "reset") recenter(action === "fit");
+    else if (action === "in" || action === "out") {
+      const size = viewportSize();
+      camera = zoomAt(camera, { x: size.x / 2, y: size.y / 2 }, camera.scale * (action === "in" ? 1.28 : 1 / 1.28));
+      scale();
     }
   });
 
@@ -356,7 +426,11 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     const delta = keys[event.key as keyof typeof keys];
     if (!delta) return;
     event.preventDefault();
-    if (event.target === viewport) { viewport.scrollBy(delta[0] * 60, delta[1] * 60); return; }
+    if (event.target === viewport) {
+      camera = { ...camera, x: camera.x - delta[0] * 60, y: camera.y - delta[1] * 60 };
+      scale();
+      return;
+    }
     const before = (event.target as Element).getBoundingClientRect();
     const candidates = [...paneGraph.querySelectorAll<HTMLButtonElement>(".explorer-node")].flatMap((element) => {
       const after = element.getBoundingClientRect();
@@ -367,15 +441,50 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     }).sort((a, b) => a.distance - b.distance);
     candidates[0]?.element.focus();
   });
+  function localPoint(event: MouseEvent) {
+    const rect = viewport.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+  viewport.addEventListener("wheel", (event) => {
+    if (!graph) return;
+    event.preventDefault();
+    const delta = event.deltaY * (event.deltaMode ? 22 : 1);
+    camera = zoomAt(camera, localPoint(event), camera.scale * Math.exp(-delta * .0025));
+    scale();
+  }, { passive: false });
   viewport.addEventListener("pointerdown", (event) => {
-    if (event.pointerType !== "mouse" || event.button !== 0 || (event.target as Element).closest("[data-canvas-action]")) return;
-    drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
+    if (event.button !== 0 || (event.target as Element).closest("[data-canvas-action]")) return;
+    if (pointers.size >= 2) return;
+    pointers.set(event.pointerId, localPoint(event));
     viewport.setPointerCapture(event.pointerId);
+    viewport.dataset.dragging = "";
   });
   viewport.addEventListener("pointermove", (event) => {
-    if (drag?.pointer === event.pointerId) viewport.scrollTo(drag.left + drag.x - event.clientX, drag.top + drag.y - event.clientY);
+    const before = pointers.get(event.pointerId);
+    if (!before) return;
+    const next = localPoint(event);
+    const other = [...pointers.entries()].find(([id]) => id !== event.pointerId)?.[1];
+    if (other) {
+      const previousDistance = Math.hypot(before.x - other.x, before.y - other.y);
+      const distance = Math.hypot(next.x - other.x, next.y - other.y);
+      if (previousDistance > 1) camera = zoomAt(camera, { x: (before.x + other.x) / 2, y: (before.y + other.y) / 2 }, camera.scale * distance / previousDistance);
+      camera = { ...camera, x: camera.x + (next.x - before.x) / 2, y: camera.y + (next.y - before.y) / 2 };
+    } else camera = { ...camera, x: camera.x + next.x - before.x, y: camera.y + next.y - before.y };
+    pointers.set(event.pointerId, next);
+    scale();
   });
-  viewport.addEventListener("lostpointercapture", () => { drag = undefined; });
+  viewport.addEventListener("lostpointercapture", (event) => {
+    pointers.delete(event.pointerId);
+    if (!pointers.size) delete viewport.dataset.dragging;
+  });
+  let lastSize: Point | undefined;
+  new ResizeObserver(() => {
+    const size = viewportSize();
+    if (!size.x || !size.y) return;
+    if (lastSize) camera = { ...camera, x: camera.x + (size.x - lastSize.x) / 2, y: camera.y + (size.y - lastSize.y) / 2 };
+    lastSize = size;
+    scale();
+  }).observe(viewport);
 
   return {
     render(next: CanvasGraph | undefined, currentFilters: Filters) {
@@ -397,6 +506,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         expanded = new Set();
         selectedEdge = "";
         relationshipLimit = 12;
+        graphShown = false;
       }
       draw();
     },

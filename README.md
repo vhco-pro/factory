@@ -14,6 +14,8 @@ On **Decisions**, a same-repository acceptance hold with an explicit revision of
 
 **Prior decision** shows checked rulings and evidence above the choices. **Canvas** opens a focused dependency neighborhood with Graph and List views and the same inspector in both. Use the shared search and filters to find work. Follow a relationship row in the inspector to read its source or focus the other item. Reports with no checked evidence still show their original questions, sessions and queue items.
 
+Drag the Canvas background to pan, then scroll or pinch to zoom. **Fit** brings the displayed neighborhood into view and **Center** returns to the selected item. On desktop, click the overview map to move the camera. **Expand neighbors** opens another group around the current item. At low zoom, use **List** or **Details** to read relationship labels and evidence.
+
 For a public-ledger preview, a trusted operator may set `FACTORY_PUBLIC_CONTEXT_FILE` to a read-only JSON file containing observations from the configured public repository. In a private deployment, set `context` on the corresponding workstream in `FACTORY_ACCESS_FILE`. These observations use the read projection only. Report publishers cannot submit one by adding a context field to a report. See the [context and reply adapter contract](docs/decision-adapter.md#decision-evidence-and-canvas-observations).
 
 Run `bun install --frozen-lockfile` and `bunx playwright install --only-shell chromium firefox` for a new development checkout. The browser check uses the pinned Playwright version and starts its own disposable local Factory server. Existing installations of the matching browser versions can run `bun run check` directly.

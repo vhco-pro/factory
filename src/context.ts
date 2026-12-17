@@ -122,9 +122,8 @@ export function readContext(input: unknown, scope: string): ContextInventory {
   return { rulings, bindings, holdBindings, dependencies };
 }
 
-// The current view is one workstream. Unknown and sibling scope have no observable effect.
-export function localEvidence(source: ScopedSource, workstream: string): SourceEvidence | undefined {
-  if (source.scope.length !== 1 || source.scope[0] !== workstream) return;
+export function localEvidence(source: ScopedSource, workstream: string, membership = new Set([workstream])): SourceEvidence | undefined {
+  if (!source.scope.includes(workstream) || !source.scope.every((scope) => membership.has(scope))) return;
   const { scope: _scope, ...evidence } = source;
   return evidence;
 }
@@ -137,11 +136,11 @@ function applies(ruling: Target, open: Target) {
   return ruling.subject === open.subject && ruling.key === open.key && (ruling.revision === "standing" || ruling.revision === open.revision);
 }
 
-function rowsFor(open: Target | undefined, inventory: ContextInventory, report: HubReport, now: number, bindingCurrent = true): DecisionEvidence {
+function rowsFor(open: Target | undefined, inventory: ContextInventory, report: HubReport, now: number, membership: Set<string>, bindingCurrent = true): DecisionEvidence {
   const result: DecisionEvidence = { rows: [], coverage: report.historyCoverage };
   if (!open) return result;
   const known = inventory.rulings.flatMap((ruling) => {
-    const evidence = localEvidence(ruling.source, report.workstreamId);
+    const evidence = localEvidence(ruling.source, report.workstreamId, membership);
     return evidence ? [{ ...ruling, source: evidence }] : [];
   });
   const matching = known.filter((ruling) => applies(ruling, open));
@@ -184,17 +183,17 @@ function rowsFor(open: Target | undefined, inventory: ContextInventory, report: 
   return result;
 }
 
-export function decisionEvidence(report: HubReport, inventory: ContextInventory, now: number) {
+export function decisionEvidence(report: HubReport, inventory: ContextInventory, now: number, membership = new Set([report.workstreamId])) {
   const repository = report.referenceRepository;
   const lookup = (subject: string, revision: string): Target => ({ subject: workItem(subject), key: "revision-acceptance", revision });
   const questions = Object.fromEntries(report.questions.map((question) => {
     const digest = createHash("sha256").update(JSON.stringify(question)).digest("hex");
     const binding = inventory.bindings.find((binding) => binding.questionId === question.id && binding.questionDigest === digest &&
-      localEvidence(binding.source, report.workstreamId));
+      localEvidence(binding.source, report.workstreamId, membership));
     const draft = acceptanceDraft(question, repository);
     const reference = draft && referenceAt(repository, draft.address);
     const inferred = draft && reference && repository ? lookup(referenceUrl(repository, "issue", reference.number), draft.revision) : undefined;
-    return [question.id, rowsFor(binding ?? inferred, inventory, report, now, !binding || observationCurrent(binding.source, now))];
+    return [question.id, rowsFor(binding ?? inferred, inventory, report, now, membership, !binding || observationCurrent(binding.source, now))];
   }));
   const holds = Object.fromEntries((report.queue ?? []).flatMap((hold) => {
     if (!repository || !hold.next) return [];
@@ -203,9 +202,9 @@ export function decisionEvidence(report: HubReport, inventory: ContextInventory,
       source: subject, target: null, channel: null, options: [] }, repository);
     const digest = createHash("sha256").update(JSON.stringify([hold.title, hold.next])).digest("hex");
     const binding = inventory.holdBindings.find((entry) => entry.issueNumber === hold.number && entry.subject === workItem(subject) &&
-      entry.holdDigest === digest && localEvidence(entry.source, report.workstreamId));
+      entry.holdDigest === digest && localEvidence(entry.source, report.workstreamId, membership));
     const open = binding ?? (draft && lookup(subject, draft.revision));
-    return open ? [[hold.number, rowsFor(open, inventory, report, now, !binding || observationCurrent(binding.source, now))]] : [];
+    return open ? [[hold.number, rowsFor(open, inventory, report, now, membership, !binding || observationCurrent(binding.source, now))]] : [];
   }));
   return { questions, holds };
 }

@@ -298,11 +298,15 @@ export function privateWorkspace(store: ReturnType<typeof reportStore>, config: 
       }
       const scoped = entry ? scopedHistory(entry.report) : null;
       const inventory = stream.context ?? readContext(undefined, workstream);
+      const evidenceMembership = new Set(membership.filter((entry) => entry.workspace === workspace).map((entry) => entry.workstream));
       const result: PrivateView = { schemaVersion: 1, revision: entry?.revision ?? 0, report: scoped,
         storeId, state: remainingMs ? "fresh" : entry ? "stale" : "empty",
         grantId: pairings.length ? stream.epoch : null, pairings: pairings.map(({ id, questionId, provider, choiceId, label }) =>
           ({ pairingId: id, questionId, provider, choiceId, label })), remainingMs,
-        ...(scoped ? { context: { ...decisionEvidence(scoped, inventory, now()), canvas: projectCanvas(scoped, inventory, now()) } } : {}),
+        ...(scoped ? { context: {
+          ...decisionEvidence(scoped, inventory, now(), evidenceMembership),
+          canvas: projectCanvas(scoped, inventory, now(), undefined, evidenceMembership),
+        } } : {}),
         ...(delivery && owner && entry ? { delivery: delivery.view(stream, entry.report.questions) } : {}) };
       return json(result, 200);
     }

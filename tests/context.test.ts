@@ -75,7 +75,7 @@ test("the private read projection conceals mixed evidence and ignores publisher-
     const streams = streamConfig([{ workspace: "local", workstream: "mac", epoch: "current", owner, viewer, publisher,
       context: { rulings: [ruling, { ...ruling, id: "mixed", title: "Disallowed ruling", source: { ...source,
         scope: ["mac", "hidden"], excerpt: "Disallowed excerpt", url: "https://github.com/example/private/issues/8" } }] } },
-    { workspace: "local", workstream: "hidden", epoch: "current", owner: "different-owner-for-hidden", publisher: "different-publisher-for-hidden" }]);
+    { workspace: "local", workstream: "hidden", epoch: "current", owner, publisher: "different-publisher-for-hidden" }]);
     const api = privateWorkspace(store, { origin, streams, clock: () => Date.parse(checkedAt) + 1_000 });
     const publish = (incoming: unknown) => api(new Request(origin + "/api/v1/local/mac/reports", { method: "POST",
       headers: { authorization: `Bearer ${publisher}`, "content-type": "application/json" },
@@ -92,10 +92,21 @@ test("the private read projection conceals mixed evidence and ignores publisher-
     expect(body).not.toContain("Disallowed");
     expect(body).not.toContain("example/private");
     expect(body).not.toContain("\"hidden\"");
+    const both = await api(new Request(`${origin}/api/v1/local/mac/view`, { headers: { authorization: `Basic ${btoa(`owner:${owner}`)}` } }));
+    expect((await both.json()).context.questions.hold.rows).toContainEqual(expect.objectContaining({ title: "Disallowed ruling",
+      source: expect.objectContaining({ excerpt: "Disallowed excerpt" }) }));
     const hidden = await read("hidden");
     const absent = await read("absent");
     expect([hidden.status, await hidden.text()]).toEqual([absent.status, await absent.text()]);
   } finally { store.close(); }
+});
+
+test("runs use their evidenced work item for qualified Canvas search", () => {
+  const graph = projectCanvas({ ...report, recordedRuns: [{ id: "live-run", title: "Focused verification", state: "active", workItem: subject }] },
+    readContext(undefined, "mac"), Date.parse(checkedAt));
+  const run = graph.nodes.find(({ id }) => id === "run:live-run");
+  expect(run?.row.search).toContain("example/work#318");
+  expect(graph.edges.find(({ from }) => from === "run:live-run")).toMatchObject({ kind: "run-for", to: "ticket:318" });
 });
 
 test("an authorization hold shows earlier acceptance only while its reviewed hold binding matches", () => {
