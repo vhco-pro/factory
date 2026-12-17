@@ -239,6 +239,8 @@ None. The Fedora target, public source repository and private deployment are the
 
 | 2026-12-17 | R-12 | implementation | `98f3f5d9f9816215f0582bc26019241d36a1d657` | gpt-6.2-sol | procedural | 1 met, 5 not met, 1 not verified, 2 untested |
 
+| 2026-12-17 | R-13 | implementation | `d230611f672217b4529a6c2e404ab24876d0e536` | gpt-6.2-sol | procedural | 1 met, 5 not met, 1 not verified, 2 untested |
+
 ### R-1
 
 FINDING: F-01
@@ -739,6 +741,44 @@ EVIDENCE: The built-app dependency and keyboard pagination journeys passed, incl
 CRITERION: AC-09 Initial Canvas neighborhoods and expansions stay within the mounting budgets. An unchanged node keeps its position across selection and ordinary refresh. Labels and direction remain readable for the representative path, high fan-out and cycle fixtures. In production builds at the stated budgets, selecting a shown node or toggling Graph/List updates the inspector within 100 ms p95 on the desktop reference and 200 ms p95 on the narrow reference. A same-origin expansion of data already received paints within 300 ms p95 on both.
 VERDICT: not met
 EVIDENCE: An independent Playwright benchmark on the production bundle reached 80 nodes and 160 edges from a 30-node neighborhood. Over 30 warmed keyboard inputs per interaction, selection, Graph/List and expansion p95s were 31.8, 29.7 and 30.5 ms in 1280-pixel Chromium, 38.0, 22.0 and 33.0 ms in 390-pixel Firefox, and 72.6, 57.9 and 40.8 ms in 390-pixel Chromium with fourfold CPU throttling. The tracked coordinates held across selection, expansion and a report refresh. At 100% on the dense fixture, several crossing paths were hard to associate with their labels. At Fit, both reference viewports hid every edge label and the paths converged around the hubs. List and inspector evidence remained available.
+
+### R-13
+
+CRITERION: AC-01 Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
+VERDICT: not met
+EVIDENCE: The built-app Playwright cases passed the finished, archive and Needs you journeys in desktop Chromium and narrow Firefox. In a separate probe, I published an ordinary queue item assigned to an active session. Searching for the item's exact title found it in Canvas and returned no matching item on Board in both browsers. `src/dashboard.ts:1301` excludes assigned queue items from Board even when the shared filter matches them. The Firefox run used a disposable loopback fixture with subprocess sandboxes disabled after the default launch failed.
+
+CRITERION: AC-02 An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
+VERDICT: met
+EVIDENCE: The built-app Playwright cases showed both choices, the recommendation, each destination and the exact confirmation text. The inbox also showed authorized sibling decisions when the selected stream had no report. Private API checks returned 403 for viewer confirmation, 422 for a missing binding and 409 for stale confirmation. An incomplete reply produced no offers even with matching pairings. Unauthorized and absent sibling reads returned the same response, and scoped history and attention omitted sibling content. The checks used synthetic accounts, a local recording adapter and a fixture Claude handoff URL.
+
+CRITERION: AC-03 A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
+VERDICT: untested
+EVIDENCE: `bun test tests/dispatch.test.ts` passed the synthetic exact-gate, sibling isolation, closure-before-take and journal recovery checks. The browser receipt cases also used a recording adapter. The tree has a native Codex rehearsal. I found no equivalent native Claude rehearsal or end-to-end check that restores a backup predating both an accepted and an unconfirmed reply and then reconnects the adapters.
+
+CRITERION: AC-04 Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+VERDICT: not met
+EVIDENCE: The built-app checks distinguished all three row kinds and showed the shared note once. Selecting either workstream alone retained its delivery source and withheld the note. In both browsers, a run with a valid `workItem` issue URL and no separate run URL was searchable in Runs, but its row showed no source link. `src/dashboard.ts:1426` uses the issue for search and omits it from the evidence rendered at `src/dashboard.ts:1460`.
+
+CRITERION: AC-05 The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
+VERDICT: not verified
+EVIDENCE: The authorized ingestion, older replacement refusal, stale report and retained history checks passed locally. `sh scripts/build-adapter.sh` built the exact-commit archive in a clean scratch checkout, and its SHA-256 verified. `sh scripts/build-candidate.sh` stopped at `podman: command not found`, so the OCI archive and release smoke check could not run. With Factory stopped, 66 incumbent CLI, preparation and store tests passed at export commit `662582e169af8626ac07803c72b9851fbccc48e5`. The matched Mac installations and their retained stores were unavailable.
+
+CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history, enforce current access and prevent duplicate dispatch.
+VERDICT: untested
+EVIDENCE: The local private API and journal checks passed, including denial of sibling reads and refusal of an older journal. `deploy/README.md` describes a staging restart and restoring the previous image selection. I found no adequate procedure that restores a backup taken before an access revocation, resumes private reads under current membership, and verifies that a reply cannot replay. The stable-hostname and offline Fedora paths were unexercised.
+
+CRITERION: AC-07 Before choosing a reply, an owner can read a verified applicable prior decision and its exact evidence from a question or hold. Current, superseded, conflicting, unresolved and stale records are distinguishable. Workstream access protects records, excerpts, links, metadata and indirect discovery. Reading or changing evidence grants no reply authority.
+VERDICT: not met
+EVIDENCE: The exact-revision, scoped evidence, stale source and open hold refresh checks passed. In a separate private API probe, one checked issue comment produced `current` for both the question and hold. Loading the same ruling and observation again under a second inventory ID, with identical subject, decision key, revision, URL, digest, scope and excerpt, produced two `conflict` rows in both views. `src/context.ts:140` through `src/context.ts:178` treats the duplicate observation as a competing ruling.
+
+CRITERION: AC-08 Desktop and narrow Canvas users can find a work item, identify its blockers, follow a labelled dependency and read its source with a synchronized selection in Graph, List and inspector. Keyboard-only operation reaches the same evidence and controls as pointer operation. Only authorized, evidenced nodes and relationships appear.
+VERDICT: not met
+EVIDENCE: The built-app dependency and keyboard pagination cases passed, as did the Graph refresh and narrow drawer focus fixes. In a separate probe, I focused a Canvas List row and republished the same selected work item with a changed title. Both Chromium and Firefox moved focus to the Canvas navigation link even though the same row remained selected and visible. `src/canvas.ts:371` rebuilds the list before capturing focus. The probe used keyboard interaction and did not include a screen reader.
+
+CRITERION: AC-09 Initial Canvas neighborhoods and expansions stay within the mounting budgets. An unchanged node keeps its position across selection and ordinary refresh. Labels and direction remain readable for the representative path, high fan-out and cycle fixtures. In production builds at the stated budgets, selecting a shown node or toggling Graph/List updates the inspector within 100 ms p95 on the desktop reference and 200 ms p95 on the narrow reference. A same-origin expansion of data already received paints within 300 ms p95 on both.
+VERDICT: not met
+EVIDENCE: A synthetic high fan-out fixture with a reciprocal cycle grew from 30 nodes and 57 edges to 80 nodes and 157 edges. The tracked node kept its coordinates across expansion and refresh. Over 30 warmed keyboard inputs per interaction, p95 selection, Graph/List and expansion times were 27.0, 29.6 and 32.2 ms in 1280-pixel Chromium, 21.0, 10.0 and 14.0 ms in 390-pixel Firefox, and 59.2, 38.5 and 29.2 ms in 390-pixel Chromium at 4× CPU throttling. At 100% in both reference viewports, repeated labels and crossing paths made it hard to tell which arrow a label described near the cycle. Fit hid all dependency labels. The isolated path and List still exposed the evidence.
 
 ## Sources
 
