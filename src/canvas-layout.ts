@@ -15,7 +15,9 @@ export function ringPoint(index: number): Point {
   }
   const half = capacity / 2;
   const spoke = index < half ? index * 2 : (index - half) * 2 + 1;
-  const angle = -Math.PI / 2 + spoke * 2 * Math.PI / capacity;
+  // Stagger the outer rings so their first spokes do not run through inner nodes.
+  const phase = radius === 150 ? 0 : Math.PI / capacity;
+  const angle = -Math.PI / 2 + phase + spoke * 2 * Math.PI / capacity;
   return { x: Math.round(Math.cos(angle) * radius * 1.28), y: Math.round(Math.sin(angle) * radius) };
 }
 

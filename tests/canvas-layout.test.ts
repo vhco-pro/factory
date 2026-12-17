@@ -5,6 +5,10 @@ test("radial slots spread early nodes and remain distinct through the full graph
   const points = Array.from({ length: 80 }, (_, index) => ringPoint(index));
   expect(new Set(points.map(({ x, y }) => `${x}/${y}`)).size).toBe(80);
   expect(points.slice(0, 3).map(({ x }) => Math.sign(x))).toEqual([0, 1, -1]);
+  expect(points.slice(6, 12).every((point) => points.slice(0, 6).every((inner) => {
+    const distanceToSpoke = Math.abs(point.x * inner.y - point.y * inner.x) / Math.hypot(point.x, point.y);
+    return distanceToSpoke > 32;
+  }))).toBe(true);
   const bounds = mapBounds(points);
   expect(points.every(({ x, y }) => x > bounds.x && x < bounds.x + bounds.width && y > bounds.y && y < bounds.y + bounds.height)).toBe(true);
 });

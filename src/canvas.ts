@@ -100,9 +100,11 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   function inspectMarkup(focused: CanvasNode, relationships: CanvasEdge[]) {
     const previous = back.at(-1);
     const last = previous && nodes.get(previous.id);
-    const rows = relationships.slice(0, relationshipLimit).map((edge) => {
+    const peers = relationships.map((edge) => {
       const peer = nodes.get(edge.from === selected ? edge.to : edge.from)!;
-      const blocked = blockingFilters(peer);
+      return { edge, peer, blocked: blockingFilters(peer) };
+    }).sort((a, b) => Number(a.blocked.length > 0) - Number(b.blocked.length > 0));
+    const rows = peers.slice(0, relationshipLimit).map(({ edge, peer, blocked }) => {
       return `<li><button type="button" class="explorer-relation" data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" aria-pressed="${selectedEdge === edge.id}">
         <span>${relation(edge, selected)}</span><strong>${title(peer)}</strong></button>${blocked.length ? `<small>Hidden by ${escape(blocked.join(", "))}</small>` : ""}</li>`;
     }).join("");
