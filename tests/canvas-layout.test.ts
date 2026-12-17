@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cameraAt, mapBounds, relationshipCurve, ringPoint, zoomAt } from "../src/canvas-layout";
+import { cameraAt, mapBounds, placeRelationshipLabel, relationshipCurve, ringPoint, zoomAt } from "../src/canvas-layout";
 
 test("radial slots spread early nodes and remain distinct through the full graph budget", () => {
   const points = Array.from({ length: 80 }, (_, index) => ringPoint(index));
@@ -18,4 +18,16 @@ test("zoom preserves the world point under the pointer and reciprocal labels rem
   const left = { x: -130, y: 85 };
   const right = { x: 160, y: -18 };
   expect(relationshipCurve(left, right, 30, 30, 34).label).not.toEqual(relationshipCurve(right, left, 30, 30, 34).label);
+});
+
+test("relationship labels clear node titles or defer to the inspector when space runs out", () => {
+  const { label } = relationshipCurve({ x: 0, y: 0 }, { x: 0, y: -150 }, 35, 30, 11);
+  const title = { x: -79, y: -120, width: 158, height: 36 };
+  const placed = placeRelationshipLabel(label, 77, [title]);
+  expect(placed?.point).not.toEqual(label);
+  expect(placed?.box.y).toBeGreaterThanOrEqual(title.y + title.height);
+  const next = placeRelationshipLabel(label, 77, [title, placed!.box]);
+  expect(next).toBeUndefined();
+  const crowded = { x: -200, y: -250, width: 400, height: 500 };
+  expect(placeRelationshipLabel(label, 77, [crowded])).toBeUndefined();
 });

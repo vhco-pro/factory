@@ -1,6 +1,6 @@
 import { canvasLabel, canvasNeighborhood, canvasRelationships, type CanvasEdge, type CanvasGraph, type CanvasNode } from "./canvas-model";
 import { facets, matchesFilters, readFilters, type Filters } from "./filters";
-import { cameraAt, centered, mapBounds, relationshipCurve, ringPoint, zoomAt, type Camera, type Point } from "./canvas-layout";
+import { cameraAt, centered, mapBounds, placeRelationshipLabel, relationshipCurve, ringPoint, zoomAt, type Camera, type Point } from "./canvas-layout";
 
 const escape = (value: string) => value.replace(/[&<>"']/gu, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 const name = (node: CanvasNode) => canvasLabel(node.title) || node.title;
@@ -201,15 +201,27 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       coordinates = new Map(neighborhood.nodes.map(({ id }) => [id, position(id)]));
       bounds = mapBounds([...coordinates.values()]);
       const pairs = new Set(neighborhood.edges.map(({ from, to }) => `${from}\n${to}`));
-      const relationships = neighborhood.edges.map((edge) => {
+      const occupied = neighborhood.nodes.flatMap((node) => {
+        const { x, y } = coordinates.get(node.id)!;
+        const r = radius(node, node.id === selected);
+        return [
+          { x: x - r - 3, y: y - r - 3, width: r * 2 + 6, height: r * 2 + 6 },
+          { x: x - 79, y: y + r + 5, width: 158, height: 36 },
+        ];
+      });
+      const labelPriority = (edge: CanvasEdge) => edge.kind === "belongs-to" ? 2 : edge.from === selected || edge.to === selected ? 0 : 1;
+      const relationships = [...neighborhood.edges].sort((a, b) => labelPriority(a) - labelPriority(b)).map((edge) => {
         const from = coordinates.get(edge.from)!;
         const to = coordinates.get(edge.to)!;
         const bend = pairs.has(`${edge.to}\n${edge.from}`) ? 34 : edge.kind === "belongs-to" ? 0 : 11;
         const { path, label } = relationshipCurve(from, to, radius(nodes.get(edge.from)!, edge.from === selected) + 2,
           radius(nodes.get(edge.to)!, edge.to === selected) + 5, bend);
         const attrs = `data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" data-kind="${edge.kind}" data-state="${edge.state ?? ""}" data-incident="${edge.from === selected || edge.to === selected}"`;
+        const caption = relation(edge, edge.from);
+        const placement = placeRelationshipLabel(label, caption.length * 7, occupied);
+        if (placement && edge.kind !== "belongs-to") occupied.push(placement.box);
         return { line: `<g ${attrs}><path class="explorer-edge-hit" d="${path}"/><path class="explorer-edge-path" d="${path}" marker-end="url(#explorer-arrow)"/></g>`,
-          label: `<text ${attrs} x="${label.x}" y="${label.y}" text-anchor="middle">${relation(edge, edge.from)}</text>` };
+          label: placement ? `<text ${attrs} x="${placement.point.x}" y="${placement.point.y}" text-anchor="middle">${caption}</text>` : "" };
       });
       paneGraph.innerHTML = `<svg class="explorer-map" width="100%" height="100%" aria-label="Workstream map">
         <defs><marker id="explorer-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z"/></marker></defs>

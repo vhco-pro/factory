@@ -37,6 +37,16 @@ export function zoomAt(camera: Camera, point: Point, desired: number): Camera {
   return { x: point.x + (camera.x - point.x) * factor, y: point.y + (camera.y - point.y) * factor, scale };
 }
 
+export function placeRelationshipLabel(anchor: Point, width: number, occupied: Bounds[]) {
+  for (const [dx, dy] of [[0, 0], [0, 16], [0, -16], [24, 0], [-24, 0], [32, 16], [-32, 16], [32, -16], [-32, -16]]) {
+    const point = { x: anchor.x + dx, y: anchor.y + dy };
+    const box = { x: point.x - width / 2 - 4, y: point.y - 14, width: width + 8, height: 20 };
+    const overlaps = occupied.some((other) => box.x < other.x + other.width && box.x + box.width > other.x &&
+      box.y < other.y + other.height && box.y + box.height > other.y);
+    if (!overlaps) return { point, box };
+  }
+}
+
 export function relationshipCurve(from: Point, to: Point, startRadius: number, endRadius: number, bend: number) {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
