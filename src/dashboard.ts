@@ -537,6 +537,11 @@ function privateDashboard(config: BrowserConfig) {
   const filterKey = "factory.filters:" + config.scope;
   const draftSelections = new Map<string, DraftChoice>();
   const filterBar = element("factory-filters");
+  const filterHome = document.createComment("shared work filters");
+  filterBar.before(filterHome);
+  const canvasFilters = element("cockpit-canvas");
+  const filterToggle = element("canvas-filter-toggle");
+  const filterCount = element("canvas-filter-count");
   const facetControls = element("filter-facets");
   const chips = element("filter-chips");
   const search = element("filter-search") as HTMLInputElement;
@@ -572,6 +577,7 @@ function privateDashboard(config: BrowserConfig) {
   filters[0]?.parentElement?.setAttribute("aria-label", "Filter workstream queue");
   const canvas = setupCanvas(element("cockpit-canvas"), {
     scope: config.scope,
+    formatNote: forgeText,
     setFilters(next) { preferences = next; search.value = next.query; saveFilters(); },
     evidence(node) {
       const projection = retained?.context;
@@ -580,10 +586,30 @@ function privateDashboard(config: BrowserConfig) {
       return prior ? renderDecisionEvidence(prior) : "";
     },
   });
+  filterToggle.addEventListener("click", () => {
+    const open = filterToggle.getAttribute("aria-expanded") !== "true";
+    filterToggle.setAttribute("aria-expanded", String(open));
+    if (open) canvas.dismissSearch();
+  });
+  canvasFilters.addEventListener("pointerdown", (event) => {
+    if (event.target instanceof Element && !event.target.closest("#factory-filters")) filterToggle.setAttribute("aria-expanded", "false");
+  });
+  filterBar.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || currentView !== "canvas" || filterToggle.getAttribute("aria-expanded") !== "true") return;
+    event.preventDefault();
+    filterToggle.setAttribute("aria-expanded", "false");
+    filterToggle.focus();
+  });
 
   function applyView(focus = false) {
     const [fragment, questionId] = window.location.hash.slice(1).split("/");
     currentView = views.find((view) => fragment === view) ?? "overview";
+    const filterSlot = canvasFilters.querySelector("[data-canvas-filter-slot]")!;
+    if (currentView === "canvas" && filterBar.parentElement !== filterSlot) filterSlot.append(filterBar);
+    else if (currentView !== "canvas" && filterBar.parentElement === filterSlot) {
+      filterToggle.setAttribute("aria-expanded", "false");
+      filterHome.after(filterBar);
+    }
     for (const link of nav.querySelectorAll<HTMLAnchorElement>("[data-view]")) {
       if (link.dataset.view === currentView) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
@@ -1443,6 +1469,9 @@ function privateDashboard(config: BrowserConfig) {
       return `<button type="button" data-clear-facet="${facet}" aria-label="Remove ${names[facet]} filter">${label} ×</button>`;
     }).join("");
     chips.hidden = !chips.childElementCount;
+    const changed = chips.childElementCount + Number(preferences.archive !== "current") + Number(preferences.hideFinished === false);
+    filterCount.hidden = !changed;
+    filterCount.textContent = String(changed);
     if (focused && focused.id.startsWith("facet-") && !focused.isConnected) document.getElementById(focused.id)?.focus();
   }
 
@@ -1616,6 +1645,8 @@ function privateDashboard(config: BrowserConfig) {
     document.getElementById("facet-" + facet)?.focus();
   });
   search.addEventListener("input", () => { preferences.query = search.value; saveFilters(); });
+  search.addEventListener("click", () => canvas.openSearch());
+  search.addEventListener("focus", () => canvas.openSearch());
   hideFinished.addEventListener("change", () => { preferences.hideFinished = hideFinished.checked; saveFilters(); });
   archive.addEventListener("change", () => {
     if (archive.value === "all" || archive.value === "archived" || archive.value === "current") preferences.archive = archive.value;

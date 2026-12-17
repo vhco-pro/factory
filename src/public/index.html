@@ -80,6 +80,16 @@ SOFTWARE.
     <symbol id="icon-device" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 20h20"/></symbol>
     <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
     <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="icon-fit" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+    <symbol id="icon-center" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="1.25"/></symbol>
+    <symbol id="icon-external" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-9 9m7-1v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="icon-side-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+    <symbol id="icon-branch" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="M6 8v8m12-8c0 3-3 5-6 5H6"/></symbol>
     <symbol id="icon-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 2.5 6.2M3 6v6h6m3-4v4l3 2"/></symbol>
     <symbol id="icon-list-todo" viewBox="0 0 24 24">
       <path d="M13 5h8" />
@@ -170,11 +180,14 @@ SOFTWARE.
     <p class="read-status" id="read-status" role="status">Reading workstream…</p>
     <div id="workstream-view" hidden>
       <section id="factory-filters" class="panel factory-filters" aria-label="Work filters" hidden>
-        <label class="filter-search">Search <input id="filter-search" type="search" placeholder="Name or #issue" maxlength="200"></label>
-        <label class="filter-switch"><input id="filter-finished" type="checkbox"> Hide finished</label>
-        <label class="filter-archive">Archive <select id="filter-archive" aria-label="Archive"><option value="current">Current only</option><option value="all">Include archived</option><option value="archived">Archived only</option></select></label>
-        <div id="filter-facets" class="filter-facets"></div>
-        <button id="filter-reset" type="button" class="cockpit-button">Reset filters</button>
+        <label class="filter-search"><span>Search</span><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-search"/></svg><input id="filter-search" type="search" placeholder="Name or #issue" maxlength="200"></label>
+        <button id="canvas-filter-toggle" type="button" aria-expanded="false" aria-controls="factory-filter-options"><svg class="inline-icon outline" aria-hidden="true"><use href="#icon-settings"/></svg>Filters <span id="canvas-filter-count" aria-hidden="true" hidden></span></button>
+        <div id="factory-filter-options">
+          <label class="filter-switch"><input id="filter-finished" type="checkbox"> Hide finished</label>
+          <label class="filter-archive">Archive <select id="filter-archive" aria-label="Archive"><option value="current">Current only</option><option value="all">Include archived</option><option value="archived">Archived only</option></select></label>
+          <div id="filter-facets" class="filter-facets"></div>
+          <button id="filter-reset" type="button" class="cockpit-button">Reset filters</button>
+        </div>
         <div id="filter-chips" class="filter-chips" aria-label="Active filters" hidden></div>
       </section>
       <div id="cockpit-overview" hidden></div>

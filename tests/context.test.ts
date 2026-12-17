@@ -65,6 +65,21 @@ test("projects a recorded dependency with evidence and bounds a large neighborho
   expect(graph.nodes.some(({ title }) => title === "Dependency 169")).toBe(true);
 });
 
+test("Canvas connects a session only to its exact recorded work item", () => {
+  const session = { name: "Scratch placement", state: "active", activity: "Working", blockers: [],
+    next: "Verify the candidate", owner: "Owner", host: "Fedora", harness: "Codex", checkedAt };
+  const project = (sessions: unknown[]) => projectCanvas(validateHubReport({ ...report, sessions }), readContext({}, "mac"), Date.parse(checkedAt));
+  const graph = project([{ ...session, id: "issue", reference: { kind: "issue", number: 318, state: "open" } }]);
+  const associations = graph.edges.filter(({ kind }) => kind === "session-for");
+  expect(associations.map(({ from, to }) => [from, to])).toEqual([["session:issue", "ticket:318"]]);
+  expect(graph.edges.some(({ from, kind }) => from === "session:issue" && kind === "depends-on")).toBe(false);
+  const alternative = project([
+    { ...session, id: "pull", reference: { kind: "pull-request", number: 319, state: "open" } },
+    { ...session, id: "unbound", name: "#318 Scratch placement" },
+  ]);
+  expect(alternative.edges.filter(({ kind }) => kind === "session-for")).toEqual([]);
+});
+
 test("the private read projection conceals mixed evidence and ignores publisher-supplied authority", async () => {
   const store = reportStore(":memory:");
   try {

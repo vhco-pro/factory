@@ -54,7 +54,7 @@ if (import.meta.main) {
   const streams = [{ workspace: "test", workstream: "mac", epoch: "fixture", publisher, owner, viewer, pairings: [...pairings] },
     { workspace: "test", workstream: "fedora", epoch: "fixture", publisher, owner },
     { workspace: "test", workstream: "empty", epoch: "fixture", publisher, owner },
-    ...["acceptance-desktop", "acceptance-phone"].map((workstream) => ({ workspace: "triage", workstream, epoch: "fixture", publisher, owner })),
+    ...["acceptance-desktop", "acceptance-phone", "session-navigation"].map((workstream) => ({ workspace: "triage", workstream, epoch: "fixture", publisher, owner })),
     ...Object.values(deliveryScopes).map((workstream) => ({
       workspace: "rehearsal", workstream, epoch: "fixture", publisher, owner, viewer, pairings: [...pairings],
       delivery: [{ id: "fixture-device", device: "Test device", account: "fixture", session: fixtureThread, nativeQuestion: "pending-ship",
@@ -66,7 +66,8 @@ if (import.meta.main) {
   const api = privateWorkspace(store, { origin: url, streams: streamConfig(configured), journal: dispatchJournal(":memory:", true) });
   for (const { workspace, workstream } of streams) {
     if (workstream === "empty") continue;
-    const source = workspace === "triage" ? { ...legacyReport, sessions: [], queue: [{ number: 318, title: "Scratch placement",
+    const source = workspace === "triage" ? { ...legacyReport, sessions: workstream === "session-navigation" ? [{ ...session, id: "scratch-worker", name: "Scratch worker",
+      state: "active", reference: { kind: "issue", number: 318, state: "open" } }] : [], queue: [{ number: 318, title: "Scratch placement",
       next: "Reviewed scope awaits acceptance at local `90e3aa78`.", sessionId: null }, { number: 319, title: "Cycle partner", sessionId: null }],
       questions: [{ id: "question-1", sessionId: null, title: "Scratch placement awaits acceptance at local `90e3aa78`.",
         reason: "Reviewed scope awaits acceptance at local `90e3aa78`.", source: "https://github.com/example/work/issues/318", options: [] }],

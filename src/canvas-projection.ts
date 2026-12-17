@@ -49,6 +49,8 @@ export function projectCanvas(report: FactoryReport, context: ContextInventory, 
     node(key, session.name, session.state, "session", { note: session.activity, source: target ?? evidenceUrl(ledgerUrl), target,
       blockers: session.blockers.filter(({ id }) => !sessions.has(id) || /^\d+$/u.test(id)).map(({ label }) => label) },
     { device: reportDevice(session.host), archived: session.archived ?? archivedActivity(session.activity), finished: session.state === "done" });
+    const ticket = target && issueNodes.get(target);
+    if (ticket?.startsWith("ticket:")) edge(key, ticket, "session-for");
     if (target && !issueNodes.has(target)) issueNodes.set(target, key);
     edge(key, root, "belongs-to");
   }

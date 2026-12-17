@@ -4,7 +4,7 @@ import type { FilterRow } from "./filters";
 
 export type CanvasNode = { id: string; title: string; status: string; note?: string; source?: string;
   target?: string; questionId?: string; hold?: number; blockers?: string[]; row: FilterRow };
-export type CanvasEdge = { id: string; from: string; to: string; kind: "depends-on" | "decision-for" | "run-for" | "belongs-to";
+export type CanvasEdge = { id: string; from: string; to: string; kind: "depends-on" | "decision-for" | "run-for" | "session-for" | "belongs-to";
   state?: "blocked" | "base-available" | "satisfied" | "unverified" | "conflict";
   source?: SourceEvidence; otherSources?: SourceEvidence[] };
 export type CanvasGraph = { root: string; nodes: CanvasNode[]; edges: CanvasEdge[] };

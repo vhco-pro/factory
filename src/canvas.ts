@@ -5,27 +5,46 @@ import { cameraAt, centered, mapBounds, placeRelationshipLabel, relationshipCurv
 const escape = (value: string) => value.replace(/[&<>"']/gu, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 const name = (node: CanvasNode) => canvasLabel(node.title) || node.title;
 const title = (node: CanvasNode) => escape(name(node));
+const reference = (node: CanvasNode) => node.target?.match(/\/(issues|pull)\/([1-9]\d*)$/u);
 const edgeState = { blocked: "Blocking", "base-available": "Base available", satisfied: "Satisfied",
   unverified: "Status unverified", conflict: "Conflicting records" };
 const nodeState: Record<string, string> = { "awaiting-owner": "Awaiting owner", done: "Finished", active: "In progress",
-  open: "Open decision", workstream: "Workstream", reference: "Referenced work item", unknown: "Status unknown" };
+  open: "Open decision", workstream: "Workstream", reference: "Referenced work item", unknown: "Status unknown",
+  queued: "Queued", blocked: "Blocked", recorded: "Recorded", cancelled: "Cancelled" };
 const relation = (edge: CanvasEdge, focus: string) => edge.kind === "depends-on" ? edge.from === focus ? "Depends on" :
   edge.state === "blocked" ? "Blocks" : "Prerequisite for" : edge.kind === "decision-for" ? edge.from === focus ? "Decision for" : "Decision" :
-  edge.kind === "run-for" ? edge.from === focus ? "Run for" : "Run" : edge.from === focus ? "Belongs to" : "Work item";
+  edge.kind === "run-for" ? edge.from === focus ? "Run for" : "Run" :
+  edge.kind === "session-for" ? edge.from === focus ? "Tracks" : "Session for" : edge.from === focus ? "Belongs to" : "Work item";
 const link = (label: string, href: string) => `<a href="${escape(href)}" target="_blank" rel="noreferrer">${label}</a>`;
 const mobileWidth = "(max-width: 959px)";
 const glyph = (type: string) => `<svg class="explorer-glyph" aria-hidden="true"><use href="#icon-${type}"></use></svg>`;
+const actionIcon = (action: string, label: string, icon: string, extraClass = "") =>
+  `<button type="button" class="explorer-icon ${extraClass}" data-canvas-action="${action}" aria-label="${label}" title="${label}">${glyph(icon)}</button>`;
 const categories: Record<string, { label: string; icon: string }> = {
   workstream: { label: "Workstream", icon: "canvas" }, ticket: { label: "Work item", icon: "issue-open" },
   session: { label: "Session", icon: "terminal" }, question: { label: "Decision", icon: "message-circle-question-mark" },
   run: { label: "Run", icon: "circle-play" },
 };
+function nodeIcon(node: CanvasNode) {
+  if (node.row.kind === "ticket" && reference(node)?.[1] === "pull") return "branch";
+  return categories[node.row.kind]?.icon ?? "issue-open";
+}
 const radius = (node: CanvasNode, selected: boolean) => node.row.kind === "workstream" ? 35 : selected ? 33 : 25;
+const relationshipGroups = ["Blocked by", "Blocks", "Dependencies", "Decisions", "Work item", "Sessions", "Runs", "Workstream", "Work in this stream", "Hidden by filters"];
+
+function relationshipGroup(edge: CanvasEdge, peer: CanvasNode, focus: string) {
+  if (edge.kind === "depends-on") return edge.state === "blocked" ? edge.from === focus ? "Blocked by" : "Blocks" : "Dependencies";
+  if (edge.kind === "session-for") return edge.from === focus ? "Work item" : "Sessions";
+  if (edge.kind === "decision-for" || peer.row.kind === "question" || peer.hold) return "Decisions";
+  if (edge.kind === "run-for" || peer.row.kind === "run") return "Runs";
+  return peer.row.kind === "workstream" ? "Workstream" : "Work in this stream";
+}
 
 type Options = {
   scope: string;
   setFilters(filters: Filters): void;
   evidence(node: CanvasNode): string;
+  formatNote(note: string): string;
 };
 
 export function setupCanvas(pane: HTMLElement, options: Options) {
@@ -38,6 +57,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   let listMode = false;
   let relationshipLimit = 12;
   let searchLimit = 20;
+  let searchOpen = true;
   let camera: Camera = { x: 0, y: 0, scale: 1 };
   let preset = "";
   let graphShown = false;
@@ -51,22 +71,25 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   const pointers = new Map<number, Point>();
   const narrow = matchMedia(mobileWidth);
 
-  pane.innerHTML = `<header class="explorer-heading"><div><h2 id="canvas-title" tabindex="-1">Dependency explorer</h2><p data-canvas-crumb class="explorer-crumb"></p></div>
-    <div class="explorer-controls"><button class="cockpit-button" data-canvas-action="root">${glyph("canvas")} Workstream view</button>
-    <div role="group" aria-label="Canvas view"><button class="cockpit-button" data-canvas-action="graph">Graph</button><button class="cockpit-button" data-canvas-action="list">List</button></div>
-    <button class="cockpit-button explorer-details" data-canvas-action="details" aria-haspopup="dialog">Details</button></div></header>
-    <div data-canvas-results class="explorer-search-results" hidden></div>
+  pane.innerHTML = `<header class="explorer-heading"><div class="explorer-location"><h2 id="canvas-title" class="sr-only" tabindex="-1">Dependency explorer</h2>
+    ${actionIcon("root", "Workstream view", "canvas")}<span data-canvas-crumb class="explorer-crumb"></span><span data-canvas-item class="explorer-crumb-item" hidden>${glyph("chevron")}<span></span></span></div>
+    <div class="explorer-controls"><div role="group" aria-label="Canvas view">${actionIcon("graph", "Graph", "canvas")}${actionIcon("list", "List", "list-todo")}</div>
+    <button type="button" class="explorer-details" data-canvas-action="details" aria-haspopup="dialog">${glyph("side-panel")} Details</button></div></header>
+    <div data-canvas-filter-slot></div>
+    <div class="explorer-search-anchor"><div data-canvas-results class="explorer-search-results" hidden></div></div>
     <div class="explorer-frame"><div class="explorer-body"><div class="explorer-viewport" tabindex="0" role="region" aria-label="Workstream graph"><div data-canvas-graph></div></div>
-    <div class="explorer-map-header"><span data-canvas-count></span><button class="cockpit-button" data-canvas-action="expand-nearby" hidden>Expand neighbors</button></div>
+    <div class="explorer-map-header"><div class="explorer-neighborhood"><span data-canvas-count></span>
+    <button type="button" class="explorer-icon" data-canvas-action="expand-nearby" aria-label="Expand neighbors" title="Expand neighbors" hidden>${glyph("plus")}</button></div></div>
     <div class="explorer-scale" role="group" aria-label="Canvas zoom">
-    <button class="cockpit-button" data-canvas-action="out" aria-label="Zoom out">−</button><output data-canvas-zoom>100%</output>
-    <button class="cockpit-button" data-canvas-action="in" aria-label="Zoom in">+</button><button class="cockpit-button" data-canvas-action="fit">Fit</button>
-    <button class="cockpit-button" data-canvas-action="reset" title="Center the selected item">Center</button><small data-canvas-overview hidden>Overview scale. Read labels in List or Details.</small></div>
+    ${actionIcon("out", "Zoom out", "minus")}<output data-canvas-zoom>100%</output>${actionIcon("in", "Zoom in", "plus")}
+    <span class="explorer-scale-divider" aria-hidden="true"></span>${actionIcon("fit", "Fit", "fit")}${actionIcon("reset", "Center", "center")}</div>
+    <small class="explorer-scale-hint" data-canvas-overview title="Zoom in or use List to read labels" hidden>Overview scale</small>
     <button class="explorer-minimap" data-canvas-action="minimap" aria-label="Overview map. Click to center this area" type="button"><svg data-canvas-minimap aria-hidden="true"></svg></button>
     <div class="explorer-list" data-canvas-list hidden></div></div>
     <aside class="explorer-inspector" aria-label="Canvas inspector"></aside></div>
     <p class="sr-only" data-canvas-status role="status"></p>
-    <dialog class="explorer-drawer" aria-label="Canvas inspector"><button class="cockpit-button" data-canvas-action="close" autofocus>Close details</button><div data-canvas-drawer></div></dialog>`;
+    <dialog class="explorer-drawer" aria-label="Canvas inspector"><div class="explorer-drawer-controls">
+      <button type="button" class="explorer-icon explorer-close" data-canvas-action="close" aria-label="Close details" title="Close details" autofocus>${glyph("close")}</button></div><div data-canvas-drawer></div></dialog>`;
   const one = <T extends HTMLElement>(selector: string) => pane.querySelector<T>(selector)!;
   const viewport = one(".explorer-viewport");
   const paneGraph = one("[data-canvas-graph]");
@@ -77,8 +100,11 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   const status = one("[data-canvas-status]");
 
   const rowMatches = (node: CanvasNode, query = "") => node.id === graph?.root || matchesFilters(node.row, { ...filters, query }, "canvas");
-  const button = (node: CanvasNode, label = name(node), action = "node") =>
-    `<button type="button" class="cockpit-button" data-canvas-action="${action}" data-canvas-id="${escape(node.id)}"${action === "node" ? ` aria-pressed="${node.id === selected}"` : ""}>${escape(label)}</button>`;
+  const entryButton = (node: CanvasNode) => {
+    const state = escape(nodeState[node.status] ?? node.status);
+    return `<button type="button" class="explorer-entry" data-canvas-id="${escape(node.id)}" data-canvas-action="node" aria-pressed="${node.id === selected}"
+      aria-label="${title(node)}" aria-description="${state}">${glyph(nodeIcon(node))}<strong>${title(node)}</strong><small>${state}</small>${glyph("chevron")}</button>`;
+  };
 
   function blockingFilters(node: CanvasNode) {
     const fields = { kinds: node.row.kind, statuses: node.row.status, workstreams: node.row.workstream, devices: node.row.device };
@@ -102,12 +128,29 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     const last = previous && nodes.get(previous.id);
     const peers = relationships.map((edge) => {
       const peer = nodes.get(edge.from === selected ? edge.to : edge.from)!;
-      return { edge, peer, blocked: blockingFilters(peer) };
-    }).sort((a, b) => Number(a.blocked.length > 0) - Number(b.blocked.length > 0));
-    const rows = peers.slice(0, relationshipLimit).map(({ edge, peer, blocked }) => {
-      return `<li><button type="button" class="explorer-relation" data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" aria-pressed="${selectedEdge === edge.id}">
-        <span>${relation(edge, selected)}</span><strong>${title(peer)}</strong></button>${blocked.length ? `<small>Hidden by ${escape(blocked.join(", "))}</small>` : ""}</li>`;
-    }).join("");
+      const blocked = blockingFilters(peer);
+      return { edge, peer, blocked, group: blocked.length ? "Hidden by filters" : relationshipGroup(edge, peer, selected) };
+    }).sort((a, b) => relationshipGroups.indexOf(a.group) - relationshipGroups.indexOf(b.group));
+    const counts = new Map<string, number>();
+    for (const { group } of peers) counts.set(group, (counts.get(group) ?? 0) + 1);
+    const groups = new Map<string, string[]>();
+    for (const { edge, peer, blocked, group } of peers.slice(0, relationshipLimit)) {
+      const caption = relation(edge, selected);
+      const membership = edge.kind === "belongs-to" || edge.kind === "session-for";
+      const rowAction = membership ? blocked.length ? "reveal" : "node" : "edge";
+      const rowLabel = rowAction === "reveal" ? `Clear blocking filters and focus ${title(peer)}` : membership ? `View ${title(peer)}` : `${caption} ${title(peer)}`;
+      const state = edge.state && edgeState[edge.state];
+      const detail = blocked.length ? `Hidden by ${escape(blocked.join(", "))}` :
+        state && group !== "Blocked by" && group !== "Blocks" ? state :
+        group === "Dependencies" ? caption : "";
+      const rows = groups.get(group) ?? [];
+      rows.push(`<li><button type="button" class="explorer-relation" data-canvas-action="${rowAction}" data-canvas-id="${escape(membership ? peer.id : edge.id)}"${membership ? "" : ` aria-pressed="${selectedEdge === edge.id}"`}
+        aria-label="${rowLabel}"${detail ? ` aria-description="${detail}"` : ""}>
+        ${glyph(nodeIcon(peer))}<span><strong>${title(peer)}</strong>${detail ? `<small data-state="${edge.state ?? ""}">${detail}</small>` : ""}</span>${glyph("chevron")}</button></li>`);
+      groups.set(group, rows);
+    }
+    const rows = [...groups].map(([group, entries]) => `<section class="explorer-group"><h4>${group} <span aria-label="${counts.get(group)} relationships">${counts.get(group)}</span></h4>
+      <ul class="explorer-relationships">${entries.join("")}</ul></section>`).join("");
     const active = graph?.edges.find(({ id }) => id === selectedEdge);
     let evidence = "";
     if (active) {
@@ -115,31 +158,45 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       const sources = active.source ? [active.source, ...active.otherSources ?? []] : [];
       const neighboring = active.from !== selected && active.to !== selected;
       const from = nodes.get(active.from)!;
-      evidence = `<section class="explorer-evidence"><h4>${neighboring ? `${title(from)} · ` : ""}${relation(active, neighboring ? active.from : selected)} ${title(peer)}</h4>
-        ${active.state ? `<p>${edgeState[active.state]}</p>` : ""}
-        ${sources.map((source, index) => `<p>${escape(source.excerpt)}</p><p>${link(index === 0 ? "Dependency source" : "Other recorded source", source.url)}</p>`).join("")}
-        ${!sources.length && from.source ? `<p>${link("Work item source", from.source)}</p>` : ""}
-        ${button(peer, rowMatches(peer) ? `Focus ${name(peer)}` : `Clear blocking filters and focus ${name(peer)}`, rowMatches(peer) ? "node" : "reveal")}
-        ${rowMatches(peer) ? button(peer, `Show ${name(peer)} in graph`, "expand") : ""}</section>`;
+      const canFocus = rowMatches(peer);
+      const focusLabel = canFocus ? `Focus ${name(peer)}` : `Clear blocking filters and focus ${name(peer)}`;
+      const focusText = canFocus ? "Focus item" : "Clear filters and focus";
+      evidence = `<section class="explorer-evidence"><div class="explorer-evidence-top">${glyph("branch")}
+        <h4>${neighboring ? `${title(from)} · ` : ""}${relation(active, neighboring ? active.from : selected)} ${title(peer)}</h4></div>
+        ${active.state ? `<p class="explorer-status" data-state="${active.state}">${edgeState[active.state]}</p>` : ""}
+        ${sources.map((source, index) => `<figure><blockquote>${escape(source.excerpt)}</blockquote><figcaption>
+          ${link(index === 0 ? "Dependency source" : "Other recorded source", source.url)}<time datetime="${escape(source.checkedAt)}">Checked ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(source.checkedAt))}</time></figcaption></figure>`).join("")}
+        ${!sources.length ? `<p class="explorer-muted">No separate relationship source recorded.${from.source ? ` ${link("Work item source", from.source)}` : ""}</p>` : ""}
+        <div class="explorer-actions"><button type="button" class="explorer-action" data-canvas-action="${canFocus ? "node" : "reveal"}" data-canvas-id="${escape(peer.id)}"
+          aria-label="${escape(focusLabel)}">${focusText} ${glyph("arrow")}</button>${canFocus && !coordinates.has(peer.id) ?
+            `<button type="button" class="explorer-action" data-canvas-action="expand" data-canvas-id="${escape(peer.id)}" aria-label="Show ${title(peer)} in graph">Add to graph ${glyph("plus")}</button>` : ""}</div></section>`;
     }
     const decisionPeers = relationships.filter((edge) => edge.kind === "decision-for").flatMap((edge) => {
       const node = nodes.get(edge.from);
       return node?.questionId && node.id !== selected ? [node] : [];
     });
     const question = focused.questionId ?? decisionPeers[0]?.questionId;
-    const decisionLink = question ? `<a href="#decisions/${encodeURIComponent(question)}">Open decision</a>` :
-      focused.hold ? `<a href="#decisions/hold-${focused.hold}">Open decision</a>` : "";
+    const inboxId = question ?? (focused.hold ? `hold-${focused.hold}` : "");
+    const decisionLink = inboxId ? `<a class="explorer-action" href="#decisions/${encodeURIComponent(inboxId)}">${glyph("message-circle-question-mark")} Open decision</a>` : "";
     const category = categories[focused.row.kind] ?? categories.ticket;
-    const itemKey = focused.target?.match(/\/(issues|pull)\/([1-9]\d*)$/u);
-    return `${last ? button(last, `Back to ${name(last)}`, "back") : ""}<div class="explorer-inspector-type">${glyph(category.icon)} ${itemKey ? `${itemKey[1] === "pull" ? "Pull request" : "Issue"} #${itemKey[2]}` : category.label}</div>
-      <h3 tabindex="-1" data-canvas-heading>${title(focused)}</h3>
-      <p class="explorer-node-status" data-state="${escape(focused.status)}">${escape(nodeState[focused.status] ?? focused.status)}</p>
-      ${focused.note ? `<p class="explorer-note">${escape(canvasLabel(focused.note))}</p>` : ""}
-      ${decisionLink ? `<p>${decisionLink}</p>` : ""}${options.evidence(focused)}
-      ${evidence}${focused.blockers?.length ? `<section><h4>Reported blockers</h4><ul>${focused.blockers.map((label) => `<li>${escape(canvasLabel(label))}</li>`).join("")}</ul></section>` : ""}
-      ${rows ? `<section><h4>Relationships</h4><ul class="explorer-relationships">${rows}</ul>
-        ${relationships.length > relationshipLimit ? `<button type="button" class="cockpit-button" data-canvas-action="more">Show more relationships</button>` : ""}</section>` : ""}
-      ${focused.source ? `<p class="explorer-source">${link("Open source", focused.source)}</p>` : ""}`;
+    const itemKey = reference(focused);
+    const itemLabel = itemKey ? `${itemKey[1] === "pull" ? "PR" : "Issue"} #${itemKey[2]}` : "";
+    const sourceLabel = itemLabel && focused.source === focused.target ? itemLabel : focused.row.kind === "workstream" ? "Open ledger" : "Open source";
+    const tracked = peers.find(({ edge, blocked }) => edge.kind === "session-for" && edge.from === selected && !blocked.length)?.peer;
+    const trackedLink = tracked ? `<button type="button" class="explorer-action" data-canvas-action="node" data-canvas-id="${escape(tracked.id)}">View work item ${glyph("arrow")}</button>` : "";
+    const activeNote = (dialog.open ? dialog : inspector).querySelector<HTMLDetailsElement>(".explorer-note[open]");
+    const root = focused.id === graph?.root;
+    return `<header class="explorer-inspector-head">${last ? `<button type="button" class="explorer-back" data-canvas-action="back"
+      data-canvas-id="${escape(last.id)}" aria-label="Back to ${title(last)}" title="Back to ${title(last)}">${glyph("arrow")}</button>` : ""}
+      <div class="explorer-inspector-type">${glyph(nodeIcon(focused))} ${category.label}</div>
+      <h3 tabindex="-1" data-canvas-heading>${root ? escape(name(focused).replace(/^Workstream:\s*/iu, "")) : title(focused)}</h3>
+      <div class="explorer-meta">${root ? "" : `<span class="explorer-status" data-state="${escape(focused.status)}">${escape(nodeState[focused.status] ?? focused.status)}</span>`}
+        ${focused.source ? `<a class="explorer-source" href="${escape(focused.source)}" target="_blank" rel="noreferrer">${sourceLabel} ${glyph("external")}</a>` : ""}</div></header>
+      ${decisionLink || trackedLink ? `<div class="explorer-actions">${decisionLink}${trackedLink}</div>` : ""}
+      ${evidence}${focused.blockers?.length ? `<section class="explorer-unresolved"><h4>Reported blockers</h4><ul>${focused.blockers.map((label) => `<li>${options.formatNote(label)}</li>`).join("")}</ul></section>` : ""}
+      ${options.evidence(focused)}${rows}${relationships.length > relationshipLimit ? `<button type="button" class="explorer-action" data-canvas-action="more">Show more relationships ${glyph("plus")}</button>` : ""}
+      ${focused.note ? `<details class="explorer-note" data-note-id="${escape(focused.id)}"${activeNote?.dataset.noteId === focused.id ? " open" : ""}>
+        <summary>${glyph("history")} Reported update</summary><p>${options.formatNote(focused.note)}</p></details>` : ""}`;
   }
 
   function position(id: string) {
@@ -230,12 +287,11 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         <g data-canvas-scene><g class="explorer-edges" aria-hidden="true">${relationships.map(({ line }) => line).join("")}</g>${neighborhood.nodes.map((node) => {
           const point = coordinates.get(node.id)!;
           const active = node.id === selected;
-          const group = categories[node.row.kind] ?? categories.ticket;
           const tone = node.status === "blocked" ? "blocked" : node.status === "awaiting-owner" ? "attention" : node.row.kind;
           const state = escape(nodeState[node.status] ?? node.status);
           return `<foreignObject x="${point.x - 88}" y="${point.y - 42}" width="176" height="124"><button class="explorer-node" data-canvas-id="${escape(node.id)}" data-canvas-action="node" tabindex="${active ? "0" : "-1"}"
             data-tone="${tone}" data-kind="${node.row.kind}" aria-pressed="${active}" aria-label="${state} ${title(node)}" type="button" title="${title(node)}">
-            <span class="explorer-node-orb">${glyph(group.icon)}</span><strong>${title(node)}</strong></button></foreignObject>`;
+            <span class="explorer-node-orb">${glyph(nodeIcon(node))}</span><strong>${title(node)}</strong></button></foreignObject>`;
         }).join("")}<g class="explorer-edge-labels" aria-hidden="true">${relationships.map(({ label }) => label).join("")}</g></g></svg>`;
       const mini = pane.querySelector("[data-canvas-minimap]")!;
       mini.setAttribute("viewBox", `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
@@ -266,7 +322,14 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       return;
     }
     const root = nodes.get(graph.root);
-    one("[data-canvas-crumb]").textContent = `Workstreams / ${root?.title ?? "Workstream"}${focused.id !== graph.root ? ` / ${name(focused)}` : ""}`;
+    const workstream = root ? name(root).replace(/^Workstream:\s*/iu, "") : "Workstream";
+    const crumb = one("[data-canvas-crumb]");
+    crumb.textContent = workstream;
+    crumb.title = workstream;
+    const item = one("[data-canvas-item]");
+    item.hidden = focused.id === graph.root;
+    item.lastElementChild!.textContent = name(focused);
+    item.title = name(focused);
     const visible = new Set(graph.nodes.filter((node) => rowMatches(node)).map(({ id }) => id));
     const relationships = canvasRelationships(graph, selected);
     viewport.hidden = listMode;
@@ -287,9 +350,10 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     if (listMode) {
       const page = neighborhoodFor(visible);
       const neighboring = page.edges.filter((edge) => edge.from !== selected && edge.to !== selected);
-      paneList.innerHTML = `<h3>Shown work items</h3><ul>${page.nodes.map((node) => `<li>${button(node)}<small>${escape(nodeState[node.status] ?? node.status)}</small></li>`).join("")}</ul>
+      paneList.innerHTML = `<h3>Work in view</h3><ul>${page.nodes.map((node) => `<li>${entryButton(node)}</li>`).join("")}</ul>
         ${neighboring.length ? `<h3>Relationships between neighbors</h3><ul>${neighboring.map((edge) =>
-          `<li><button class="cockpit-button" data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" aria-pressed="${selectedEdge === edge.id}">${title(nodes.get(edge.from)!)} · ${relation(edge, edge.from)} ${title(nodes.get(edge.to)!)}</button></li>`).join("")}</ul>` : ""}`;
+          `<li><button type="button" class="explorer-entry" data-canvas-action="edge" data-canvas-id="${escape(edge.id)}" aria-pressed="${selectedEdge === edge.id}">
+            ${glyph("branch")}<strong>${title(nodes.get(edge.from)!)} · ${relation(edge, edge.from)} ${title(nodes.get(edge.to)!)}</strong>${glyph("chevron")}</button></li>`).join("")}</ul>` : ""}`;
     }
     const markup = inspectMarkup(focused, relationships);
     const active = document.activeElement as HTMLElement | null;
@@ -297,24 +361,45 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     if (inspector.innerHTML !== markup) inspector.innerHTML = markup;
     const drawer = one("[data-canvas-drawer]");
     if (dialog.open && drawer.innerHTML !== markup) drawer.innerHTML = markup;
-    const matches = filters.query.trim() ? graph.nodes.filter((node) => node.id !== graph!.root &&
-      matchesFilters(node.row, { ...filters, kinds: null, statuses: null, workstreams: null, devices: null, archive: "all", hideFinished: false }, "canvas")) : [];
-    results.hidden = !filters.query.trim();
-    results.innerHTML = results.hidden ? "" : `<h3>Canvas search results <small>${matches.length}</small></h3>${matches.length ? `<ul>${matches.slice(0, searchLimit).map((node) => {
-      const blocked = blockingFilters(node);
-      return `<li>${rowMatches(node) ? button(node) : `<strong>${title(node)}</strong><small>Hidden by ${escape(blocked.join(", "))}</small>${button(node, `Clear blocking filters and focus ${name(node)}`, "reveal")}`}</li>`;
-    }).join("")}</ul>` : "<p>No work matches this search.</p>"}${matches.length > searchLimit ? '<button class="cockpit-button" data-canvas-action="more-results">Show more results</button>' : ""}`;
+    drawSearch();
     const target = dialog.open ? dialog : inspector;
-    if (focusHeading) target.querySelector<HTMLElement>("[data-canvas-heading]")?.focus({ preventScroll: true });
+    if (focusHeading) {
+      target.scrollTop = 0;
+      target.querySelector<HTMLElement>("[data-canvas-heading]")?.focus({ preventScroll: true });
+    }
     else if (active && !active.isConnected && remembered) {
       target.querySelector<HTMLElement>(`[data-canvas-action="${CSS.escape(remembered[0])}"][data-canvas-id="${CSS.escape(remembered[1])}"]`)?.focus({ preventScroll: true });
     }
+  }
+
+  function drawSearch() {
+    results.hidden = !searchOpen || !filters.query.trim() || !graph;
+    if (results.hidden) { results.replaceChildren(); return; }
+    const active = document.activeElement as HTMLElement | null;
+    const focusedId = active && results.contains(active) ? active.dataset.canvasId : "";
+    const matches = graph!.nodes.filter((node) => node.id !== graph!.root &&
+      matchesFilters(node.row, { ...filters, kinds: null, statuses: null, workstreams: null, devices: null, archive: "all", hideFinished: false }, "canvas"));
+    results.innerHTML = `<div class="explorer-search-head"><h3>Matches <small>${matches.length}</small></h3>${actionIcon("close-search", "Close search results", "close")}</div>
+      ${matches.length ? `<ul>${matches.slice(0, searchLimit).map((node) => {
+        const blocked = blockingFilters(node);
+        return `<li>${rowMatches(node) ? entryButton(node) : `<div class="explorer-excluded"><strong>${title(node)}</strong><small>Hidden by ${escape(blocked.join(", "))}</small>
+          <button type="button" class="explorer-action" data-canvas-action="reveal" data-canvas-id="${escape(node.id)}" aria-label="Clear blocking filters and focus ${title(node)}">Clear filters and focus ${glyph("arrow")}</button></div>`}</li>`;
+      }).join("")}</ul>` : "<p>No work matches this search.</p>"}${matches.length > searchLimit ? '<button type="button" class="explorer-action" data-canvas-action="more-results">Show more results</button>' : ""}`;
+    if (focusedId) results.querySelector<HTMLElement>(`[data-canvas-id="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
+  }
+
+  function closeSearch() {
+    if (results.hidden) return;
+    one<HTMLInputElement>("#filter-search")?.focus({ preventScroll: true });
+    searchOpen = false;
+    drawSearch();
   }
 
   const shownCount = () => coordinates.size;
 
   function focus(id: string, push = true) {
     if (!nodes.has(id) || id === selected) return;
+    searchOpen = false;
     if (push && selected) back.push({ id: selected, filters });
     if (back.length > 50) back.shift();
     selected = id;
@@ -355,13 +440,20 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   }
 
   pane.addEventListener("click", (event) => {
-    const trigger = (event.target as Element).closest<HTMLElement>("[data-canvas-action]");
+    const target = event.target as Element;
+    if (!results.hidden && !target.closest("[data-canvas-results], #factory-filters")) dismissSearch();
+    const trigger = target.closest<HTMLElement>("[data-canvas-action]");
     if (!trigger || !graph) return;
     const { canvasAction: action, canvasId: id } = trigger.dataset;
     const node = id && nodes.get(id);
     if (action === "node" && node) {
       const zone = trigger.closest<HTMLElement>("[data-canvas-list], [data-canvas-results], [data-canvas-graph]");
       focus(node.id);
+      if (zone === results && !results.hidden) {
+        searchOpen = false;
+        drawSearch();
+        if (!narrow.matches) inspector.querySelector<HTMLElement>("[data-canvas-heading]")?.focus({ preventScroll: true });
+      }
       if (narrow.matches && !dialog.open) {
         const opener = trigger.isConnected ? trigger : zone?.querySelector<HTMLElement>(`[data-canvas-action="node"][data-canvas-id="${CSS.escape(node.id)}"]`);
         openDetails(opener ?? one('[data-canvas-action="details"]'));
@@ -390,19 +482,27 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         openDetails(opener ?? one('[data-canvas-action="details"]'));
       }
       const area = dialog.open ? dialog : inspector;
-      area.querySelector<HTMLElement>(".explorer-evidence button")?.focus({ preventScroll: true });
+      const evidence = area.querySelector<HTMLElement>(".explorer-evidence");
+      evidence?.scrollIntoView({ block: "nearest" });
+      evidence?.querySelector("button")?.focus({ preventScroll: true });
     } else if (action === "expand" && node) {
       expanded.add(node.id);
       draw();
       if (paneGraph.querySelector(`[data-canvas-id="${CSS.escape(node.id)}"]`)) status.textContent = `Showing ${name(node)}`;
       else status.textContent = "Graph capacity reached. Focus this item to show its neighborhood.";
-      (dialog.open ? dialog : inspector).querySelector<HTMLElement>(".explorer-evidence [data-canvas-action=expand]")?.focus({ preventScroll: true });
+      (dialog.open ? dialog : inspector).querySelector<HTMLElement>(".explorer-evidence button")?.focus({ preventScroll: true });
     } else if (action === "more") {
       const old = relationshipLimit;
       relationshipLimit += 12;
       draw();
       (dialog.open ? dialog : inspector).querySelectorAll<HTMLElement>(".explorer-relation")[old]?.focus({ preventScroll: true });
-    } else if (action === "more-results") { searchLimit += 20; draw(); }
+    } else if (action === "more-results") {
+      const old = searchLimit;
+      searchLimit += 20;
+      drawSearch();
+      results.querySelectorAll<HTMLElement>("li button")[old]?.focus({ preventScroll: true });
+    }
+    else if (action === "close-search") closeSearch();
     else if (action === "expand-nearby") {
       const hidden = canvasRelationships(graph, selected).map(({ from, to }) => from === selected ? to : from)
         .filter((id) => !coordinates.has(id) && rowMatches(nodes.get(id)!));
@@ -435,6 +535,11 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     returnTo = undefined;
   });
   narrow.addEventListener("change", () => { if (!narrow.matches && dialog.open) dialog.close(); });
+  pane.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || dialog.open || results.hidden) return;
+    event.preventDefault();
+    closeSearch();
+  });
   viewport.addEventListener("keydown", (event) => {
     const keys = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const;
     const delta = keys[event.key as keyof typeof keys];
@@ -501,9 +606,13 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   }).observe(viewport);
 
   return {
+    dismissSearch,
+    openSearch() {
+      if (!pane.hidden && graph && !searchOpen) { searchOpen = true; drawSearch(); }
+    },
     render(next: CanvasGraph | undefined, currentFilters: Filters) {
       graph = next;
-      if (filters?.query !== currentFilters.query) searchLimit = 20;
+      if (filters?.query !== currentFilters.query) { searchLimit = 20; searchOpen = true; }
       filters = currentFilters;
       nodes = new Map(graph?.nodes.map((node) => [node.id, node]));
       const fragment = window.location.hash.split("/")[1];
@@ -531,4 +640,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     },
     close() { if (dialog.open) dialog.close(); },
   };
+
+  function dismissSearch() {
+    if (!results.hidden) { searchOpen = false; drawSearch(); }
+  }
 }

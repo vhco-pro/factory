@@ -123,11 +123,18 @@ test("the Canvas follows a dependency and the inbox shows related evidence befor
   if (browserName === "firefox") await pane.getByRole("button", { name: "Details", exact: true }).click();
   const inspector = pane.getByRole(browserName === "firefox" ? "dialog" : "complementary", { name: "Canvas inspector" });
   await expect(inspector.getByRole("heading", { name: "Scratch placement", exact: true })).toBeVisible();
+  await expect(inspector.getByRole("heading", { name: /^Blocked by/ })).toBeVisible();
+  await expect(inspector.getByRole("heading", { name: /^Dependencies/ })).toBeVisible();
+  await expect(inspector.getByRole("link", { name: "Issue #318", exact: true })).toHaveAttribute("href", "https://github.com/example/work/issues/318");
+  await expect(inspector.getByText("Reviewed scope awaits acceptance", { exact: false })).toBeHidden();
+  await inspector.getByText("Reported update", { exact: true }).click();
+  await expect(inspector.getByText("Reviewed scope awaits acceptance", { exact: false })).toBeVisible();
   const originalNode = pane.locator('.explorer-node[data-canvas-id="ticket:318"]').locator("..");
   const coordinates = await Promise.all([originalNode.getAttribute("x"), originalNode.getAttribute("y")]);
   await inspector.getByRole("button", { name: "Depends on Cleanup integration base" }).click();
-  await expect(inspector.getByText("Base available", { exact: true })).toBeVisible();
+  await expect(inspector.locator(".explorer-evidence").getByText("Base available", { exact: true })).toBeVisible();
   await expect(inspector.getByRole("link", { name: "Dependency source" })).toHaveAttribute("href", "https://github.com/example/work/issues/318#issuecomment-99");
+  await expect(inspector.locator(".explorer-evidence time")).toHaveCount(1);
   await inspector.getByRole("button", { name: "Focus Cleanup integration base" }).click();
   await expect(inspector.getByRole("heading", { name: "Cleanup integration base", exact: true })).toBeVisible();
   expect(await Promise.all([originalNode.getAttribute("x"), originalNode.getAttribute("y")])).toEqual(coordinates);
@@ -147,6 +154,46 @@ test("the Canvas follows a dependency and the inbox shows related evidence befor
   await expect(question.getByText("Use direct command recovery")).toBeVisible();
   await expect(question.getByText("Related context · applicability unverified", { exact: true })).toBeVisible();
   await expect(question.getByRole("group", { name: "Acceptance choices for 90e3aa78" }).getByRole("radio")).toHaveCount(3);
+});
+
+test("Canvas keeps shared filters in a compact disclosure and preserves selection", async ({ page }) => {
+  await page.goto("/?workspace=triage&workstream=acceptance-desktop#canvas/ticket%3A318");
+  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  const archive = page.getByLabel("Archive", { exact: true });
+  await expect(archive).toBeHidden();
+  await filters.press("Enter");
+  await expect(archive).toBeVisible();
+  await archive.selectOption("all");
+  await expect(filters).toContainText("1");
+  await archive.press("Escape");
+  await expect(archive).toBeHidden();
+  await expect(filters).toBeFocused();
+  await expect(page.locator('.explorer-node[data-canvas-id="ticket:318"]')).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("link", { name: "Runs", exact: true }).click();
+  await expect(archive).toBeVisible();
+  await expect(archive).toHaveValue("all");
+});
+
+test("Canvas searches without moving the map and opens the issue from its recorded session", async ({ page, browserName }) => {
+  await page.goto("/?workspace=triage&workstream=session-navigation#canvas/session%3Ascratch-worker");
+  const narrow = browserName === "firefox";
+  const canvas = page.locator("#cockpit-canvas");
+  const graph = canvas.getByRole("region", { name: "Workstream graph" });
+  const inspector = canvas.getByRole(narrow ? "dialog" : "complementary", { name: "Canvas inspector" });
+  const search = page.getByRole("searchbox", { name: "Search" });
+  const initialBounds = await graph.boundingBox();
+  await search.fill("Scratch");
+  const results = canvas.locator("[data-canvas-results]");
+  await expect(results.getByRole("button", { name: "Scratch worker", exact: true })).toBeVisible();
+  expect(await graph.boundingBox()).toEqual(initialBounds);
+  await search.press("Escape");
+  await expect(results).toBeHidden();
+  await expect(search).toHaveValue("Scratch");
+  if (narrow) await canvas.getByRole("button", { name: "Details" }).click();
+  await inspector.getByRole("button", { name: "View work item" }).click();
+  await expect(inspector.getByRole("heading", { name: "Scratch placement", exact: true })).toBeVisible();
+  await expect(inspector.getByRole("button", { name: "Depends on Cleanup integration base" })).toBeVisible();
+  await expect(page).toHaveURL(/#canvas\/ticket%3A318$/u);
 });
 
 test("the Canvas camera supports direct zoom, drag, overview navigation and expansion", async ({ page, browserName }) => {
@@ -212,7 +259,7 @@ test("the Canvas inspector reaches dependencies beyond the graph cap with the ke
   expect(await pane.locator(".explorer-node").count()).toBeLessThanOrEqual(30);
   if (!narrow) {
     await pane.getByRole("button", { name: "Fit", exact: true }).click();
-    await expect(pane.getByText("Overview scale. Read labels in List or Details.")).toBeVisible();
+    await expect(pane.getByText("Overview scale", { exact: true })).toHaveAttribute("title", "Zoom in or use List to read labels");
     await expect(pane.locator(".explorer-edge-labels text").first()).toHaveCSS("visibility", "hidden");
     await expect(details.getByRole("button", { name: /Depends on .*Cycle partner/ })).toBeVisible();
   }

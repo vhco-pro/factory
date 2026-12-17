@@ -12,7 +12,7 @@ Overview lists the reported **Next steps** and identifies owner holds. Open a ro
 
 On **Decisions**, a same-repository acceptance hold with an explicit revision offers **Accept this revision**, **Request changes**, and **Defer** as browser-local drafts. The draft belongs to that issue, revision and proposal text. The linked issue supplies its evidence. Live delivery uses the producer's recorded reply choices and an enrolled waiting chat.
 
-**Prior decision** shows checked rulings and evidence above the choices. **Canvas** opens a focused dependency neighborhood with Graph and List views and the same inspector in both. Use the shared search and filters to find work. Follow a relationship row in the inspector to read its source or focus the other item. Reports with no checked evidence still show their original questions, sessions and queue items.
+**Prior decision** shows checked rulings and evidence above the choices. **Canvas** opens a focused dependency neighborhood with Graph and List views and the same inspector in both. Search for a work item, or open **Filters** to narrow the view. The inspector groups blockers, dependencies, decisions, and runs. Select a relationship to read its evidence or focus the other item, and expand **Reported update** for the source note. [Canvas interface design](docs/canvas-interface.md)
 
 Drag the Canvas background to pan, then scroll or pinch to zoom. **Fit** brings the displayed neighborhood into view and **Center** returns to the selected item. On desktop, click the overview map to move the camera. **Expand neighbors** opens another group around the current item. At low zoom, use **List** or **Details** to read relationship labels and evidence.
 
