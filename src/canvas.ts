@@ -43,8 +43,9 @@ function relationshipGroup(edge: CanvasEdge, peer: CanvasNode, focus: string) {
 type Options = {
   scope: string;
   setFilters(filters: Filters): void;
-  evidence(node: CanvasNode): string;
   formatNote(note: string): string;
+  mountDecision(id: string, host: HTMLElement): void;
+  unmountDecision(): void;
 };
 
 export function setupCanvas(pane: HTMLElement, options: Options) {
@@ -70,11 +71,16 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   let back: { id: string; filters: Filters }[] = [];
   const pointers = new Map<number, Point>();
   const narrow = matchMedia(mobileWidth);
+  let decisionHost: HTMLElement | undefined;
+  let decisionOpener: HTMLElement | undefined;
+  let traceCamera: Camera | undefined;
+  const decisionPanel = `<div class="explorer-inline" hidden><button type="button" class="explorer-action" data-canvas-action="close-decision">${glyph("arrow")} Back to item</button><div data-canvas-decision></div></div>`;
 
   pane.innerHTML = `<header class="explorer-heading"><div class="explorer-location"><h2 id="canvas-title" class="sr-only" tabindex="-1">Dependency explorer</h2>
     ${actionIcon("root", "Workstream view", "canvas")}<span data-canvas-crumb class="explorer-crumb"></span><span data-canvas-item class="explorer-crumb-item" hidden>${glyph("chevron")}<span></span></span></div>
     <div class="explorer-controls"><div role="group" aria-label="Canvas view">${actionIcon("graph", "Graph", "canvas")}${actionIcon("list", "List", "list-todo")}</div>
     <button type="button" class="explorer-details" data-canvas-action="details" aria-haspopup="dialog">${glyph("side-panel")} Details</button></div></header>
+    <p class="explorer-reply-status" data-canvas-reply role="status" hidden></p>
     <div data-canvas-filter-slot></div>
     <div class="explorer-search-anchor"><div data-canvas-results class="explorer-search-results" hidden></div></div>
     <div class="explorer-frame"><div class="explorer-body"><div class="explorer-viewport" tabindex="0" role="region" aria-label="Workstream graph"><div data-canvas-graph></div></div>
@@ -84,18 +90,20 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     ${actionIcon("out", "Zoom out", "minus")}<output data-canvas-zoom>100%</output>${actionIcon("in", "Zoom in", "plus")}
     <span class="explorer-scale-divider" aria-hidden="true"></span>${actionIcon("fit", "Fit", "fit")}${actionIcon("reset", "Center", "center")}</div>
     <small class="explorer-scale-hint" data-canvas-overview title="Zoom in or use List to read labels" hidden>Overview scale</small>
+    <p class="explorer-trace" data-canvas-trace role="status" hidden></p>
     <button class="explorer-minimap" data-canvas-action="minimap" aria-label="Overview map. Click to center this area" type="button"><svg data-canvas-minimap aria-hidden="true"></svg></button>
     <div class="explorer-list" data-canvas-list hidden></div></div>
-    <aside class="explorer-inspector" aria-label="Canvas inspector"></aside></div>
+    <aside class="explorer-inspector" aria-label="Canvas inspector"><div data-canvas-inspector></div>${decisionPanel}</aside></div>
     <p class="sr-only" data-canvas-status role="status"></p>
     <dialog class="explorer-drawer" aria-label="Canvas inspector"><div class="explorer-drawer-controls">
-      <button type="button" class="explorer-icon explorer-close" data-canvas-action="close" aria-label="Close details" title="Close details" autofocus>${glyph("close")}</button></div><div data-canvas-drawer></div></dialog>`;
+      <button type="button" class="explorer-icon explorer-close" data-canvas-action="close" aria-label="Close details" title="Close details" autofocus>${glyph("close")}</button></div><div data-canvas-drawer></div>${decisionPanel}</dialog>`;
   const one = <T extends HTMLElement>(selector: string) => pane.querySelector<T>(selector)!;
   const viewport = one(".explorer-viewport");
   const paneGraph = one("[data-canvas-graph]");
   const paneList = one("[data-canvas-list]");
   const results = one("[data-canvas-results]");
   const inspector = one("aside");
+  const inspectorBody = one("[data-canvas-inspector]");
   const dialog = one<HTMLDialogElement>("dialog");
   const status = one("[data-canvas-status]");
 
@@ -137,14 +145,15 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     for (const { edge, peer, blocked, group } of peers.slice(0, relationshipLimit)) {
       const caption = relation(edge, selected);
       const membership = edge.kind === "belongs-to" || edge.kind === "session-for";
-      const rowAction = membership ? blocked.length ? "reveal" : "node" : "edge";
+      const decision = !blocked.length && (peer.questionId || (peer.hold && `hold-${peer.hold}`));
+      const rowAction = decision ? "decision" : membership ? blocked.length ? "reveal" : "node" : "edge";
       const rowLabel = rowAction === "reveal" ? `Clear blocking filters and focus ${title(peer)}` : membership ? `View ${title(peer)}` : `${caption} ${title(peer)}`;
       const state = edge.state && edgeState[edge.state];
       const detail = blocked.length ? `Hidden by ${escape(blocked.join(", "))}` :
         state && group !== "Blocked by" && group !== "Blocks" ? state :
         group === "Dependencies" ? caption : "";
       const rows = groups.get(group) ?? [];
-      rows.push(`<li><button type="button" class="explorer-relation" data-canvas-action="${rowAction}" data-canvas-id="${escape(membership ? peer.id : edge.id)}"${membership ? "" : ` aria-pressed="${selectedEdge === edge.id}"`}
+      rows.push(`<li><button type="button" class="explorer-relation" data-canvas-action="${rowAction}" data-canvas-id="${escape(decision || (membership ? peer.id : edge.id))}"${membership || decision ? "" : ` aria-pressed="${selectedEdge === edge.id}"`}
         aria-label="${rowLabel}" title="${title(peer)}"${detail ? ` aria-description="${detail}"` : ""}>
         ${glyph(nodeIcon(peer))}<span><strong>${title(peer)}</strong>${detail ? `<small data-state="${edge.state ?? ""}">${detail}</small>` : ""}</span>${glyph("chevron")}</button></li>`);
       groups.set(group, rows);
@@ -168,7 +177,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
           ${link(index === 0 ? "Dependency source" : "Other recorded source", source.url)}<time datetime="${escape(source.checkedAt)}">Checked ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(source.checkedAt))}</time></figcaption></figure>`).join("")}
         ${!sources.length ? `<p class="explorer-muted">No separate relationship source recorded.${from.source ? ` ${link("Work item source", from.source)}` : ""}</p>` : ""}
         <div class="explorer-actions"><button type="button" class="explorer-action" data-canvas-action="${canFocus ? "node" : "reveal"}" data-canvas-id="${escape(peer.id)}"
-          aria-label="${escape(focusLabel)}">${focusText} ${glyph("arrow")}</button>${canFocus && !coordinates.has(peer.id) ?
+          aria-label="${escape(focusLabel)}">${focusText} ${glyph("arrow")}</button>${!listMode && active.kind === "depends-on" && coordinates.has(active.from) && coordinates.has(active.to) ?
+            `<button type="button" class="explorer-action" data-canvas-action="trace" aria-pressed="${Boolean(traceCamera)}">${traceCamera ? "Show all paths" : "Isolate path"}</button>` : ""}${canFocus && !coordinates.has(peer.id) ?
             `<button type="button" class="explorer-action" data-canvas-action="expand" data-canvas-id="${escape(peer.id)}" aria-label="Show ${title(peer)} in graph">Add to graph ${glyph("plus")}</button>` : ""}</div></section>`;
     }
     const decisionPeers = relationships.filter((edge) => edge.kind === "decision-for").flatMap((edge) => {
@@ -177,7 +187,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     });
     const question = focused.questionId ?? decisionPeers[0]?.questionId;
     const inboxId = question ?? (focused.hold ? `hold-${focused.hold}` : "");
-    const decisionLink = inboxId ? `<a class="explorer-action" href="#decisions/${encodeURIComponent(inboxId)}">${glyph("message-circle-question-mark")} Open decision</a>` : "";
+    const decisionLink = inboxId ? `<button type="button" class="explorer-action explorer-primary" data-canvas-action="decision" data-canvas-id="${escape(inboxId)}">${glyph("message-circle-question-mark")} Review decision</button>` : "";
     const category = categories[focused.row.kind] ?? categories.ticket;
     const itemKey = reference(focused);
     const itemLabel = itemKey ? `${itemKey[1] === "pull" ? "PR" : "Issue"} #${itemKey[2]}` : "";
@@ -186,6 +196,9 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     const trackedLink = tracked ? `<button type="button" class="explorer-action" data-canvas-action="node" data-canvas-id="${escape(tracked.id)}">View work item ${glyph("arrow")}</button>` : "";
     const activeNote = (dialog.open ? dialog : inspector).querySelector<HTMLDetailsElement>(".explorer-note[open]");
     const root = focused.id === graph?.root;
+    const meaningful = (value: string | undefined) => value && !/^(?:unknown|none(?: reported)?|not (?:recorded|reported)|see the open decisions in the ledger)[.!]?$/iu.test(value.trim());
+    const facts = [ ["Next step", focused.next], ["Needs from you", focused.owner] ].flatMap(([label, value]) =>
+      value && meaningful(value) ? [`<div><dt>${label}</dt><dd>${options.formatNote(value)}</dd></div>`] : []);
     return `<header class="explorer-inspector-head">${last ? `<button type="button" class="explorer-back" data-canvas-action="back"
       data-canvas-id="${escape(last.id)}" aria-label="Back to ${title(last)}" title="Back to ${title(last)}">${glyph("arrow")}</button>` : ""}
       <div class="explorer-inspector-type">${glyph(nodeIcon(focused))} ${category.label}</div>
@@ -194,7 +207,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         ${focused.source ? `<a class="explorer-source" href="${escape(focused.source)}" target="_blank" rel="noreferrer">${sourceLabel} ${glyph("external")}</a>` : ""}</div></header>
       ${decisionLink || trackedLink ? `<div class="explorer-actions">${decisionLink}${trackedLink}</div>` : ""}
       ${evidence}${focused.blockers?.length ? `<section class="explorer-unresolved"><h4>Reported blockers</h4><ul>${focused.blockers.map((label) => `<li>${options.formatNote(label)}</li>`).join("")}</ul></section>` : ""}
-      ${options.evidence(focused)}${rows}${relationships.length > relationshipLimit ? `<button type="button" class="explorer-action" data-canvas-action="more">Show more relationships ${glyph("plus")}</button>` : ""}
+      ${facts.length ? `<dl class="explorer-task">${facts.join("")}</dl>` : ""}${rows}${relationships.length > relationshipLimit ? `<button type="button" class="explorer-action" data-canvas-action="more">Show more relationships ${glyph("plus")}</button>` : ""}
       ${focused.note ? `<details class="explorer-note" data-note-id="${escape(focused.id)}"${activeNote?.dataset.noteId === focused.id ? " open" : ""}>
         <summary>${glyph("history")} Reported update</summary><p>${options.formatNote(focused.note)}</p></details>` : ""}`;
   }
@@ -251,6 +264,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     one("[data-canvas-count]").textContent = `${shown} shown${available > shown ? ` of ${available} nearby` : ""}`;
     one('[data-canvas-action="expand-nearby"]').hidden = available <= shown || shown >= 80;
     if (geometryKey !== key) {
+      const focusedNode = document.activeElement?.closest<HTMLElement>(".explorer-node");
+      const focusedId = focusedNode && paneGraph.contains(focusedNode) ? focusedNode.dataset.canvasId : "";
       geometryKey = key;
       const displayed = new Set(neighborhood.nodes.map(({ id }) => id));
       for (const edge of adjacency) {
@@ -282,7 +297,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         return { line: `<g ${attrs}><path class="explorer-edge-hit" d="${path}"/><path class="explorer-edge-path" d="${path}" marker-end="url(#explorer-arrow)"/></g>`,
           label: placement ? `<text ${attrs} x="${placement.point.x}" y="${placement.point.y}" text-anchor="middle">${caption}</text>` : "" };
       });
-      paneGraph.innerHTML = `<svg class="explorer-map" width="100%" height="100%" aria-label="Workstream map">
+      paneGraph.innerHTML = `<svg class="explorer-map${neighborhood.edges.length > 32 ? " explorer-crowded" : ""}" width="100%" height="100%" aria-label="Workstream map">
         <defs><marker id="explorer-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z"/></marker></defs>
         <g data-canvas-scene><g class="explorer-edges" aria-hidden="true">${relationships.map(({ line }) => line).join("")}</g>${neighborhood.nodes.map((node) => {
           const point = coordinates.get(node.id)!;
@@ -300,6 +315,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         const point = coordinates.get(id)!;
         return `<circle cx="${point.x}" cy="${point.y}" r="${id === selected ? 15 : 10}" data-kind="${row.kind}"${id === selected ? ' class="selected"' : ""}/>`;
       }).join("") + '<rect data-minimap-view rx="6" />';
+      if (focusedId) paneGraph.querySelector<HTMLElement>(`.explorer-node[data-canvas-id="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
       scale();
     }
     const edge = graph.edges.find(({ id }) => id === selectedEdge);
@@ -307,6 +323,10 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       const id = item.dataset.canvasId;
       item.classList.toggle("explorer-highlight", Boolean(edge && (edge.id === id || edge.from === id || edge.to === id)));
     }
+    paneGraph.querySelector("svg")?.classList.toggle("explorer-isolated", Boolean(traceCamera && edge));
+    const trace = one("[data-canvas-trace]");
+    trace.hidden = listMode || !traceCamera || !edge;
+    trace.textContent = !trace.hidden && edge ? `${name(nodes.get(edge.from)!)} → ${relation(edge, edge.from).toLowerCase()} → ${name(nodes.get(edge.to)!)}` : "";
   }
 
   function draw(focusHeading = false) {
@@ -315,7 +335,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       results.hidden = true;
       paneGraph.replaceChildren();
       paneList.replaceChildren();
-      inspector.replaceChildren();
+      closeDecision();
+      inspectorBody.replaceChildren();
       one("[data-canvas-drawer]").replaceChildren();
       if (dialog.open) dialog.close();
       geometryKey = "";
@@ -358,7 +379,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     const markup = inspectMarkup(focused, relationships);
     const active = document.activeElement as HTMLElement | null;
     const remembered = active?.dataset.canvasAction && active.dataset.canvasId ? [active.dataset.canvasAction, active.dataset.canvasId] : undefined;
-    if (inspector.innerHTML !== markup) inspector.innerHTML = markup;
+    if (inspectorBody.innerHTML !== markup) inspectorBody.innerHTML = markup;
     const drawer = one("[data-canvas-drawer]");
     if (dialog.open && drawer.innerHTML !== markup) drawer.innerHTML = markup;
     drawSearch();
@@ -399,6 +420,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
 
   function focus(id: string, push = true) {
     if (!nodes.has(id) || id === selected) return;
+    closeDecision();
+    clearTrace();
     searchOpen = false;
     if (push && selected) back.push({ id: selected, filters });
     if (back.length > 50) back.shift();
@@ -434,9 +457,42 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     const id = opener.dataset.canvasId;
     returnTo = () => opener.isConnected && !opener.closest("[hidden]") ? opener :
       (id && zone && !zone.closest("[hidden]") ? zone.querySelector<HTMLElement>(`[data-canvas-id="${CSS.escape(id)}"]`) : null) ??
+      (listMode ? paneList.querySelector<HTMLElement>(`[data-canvas-action="node"][data-canvas-id="${CSS.escape(selected)}"]`) : null) ??
       one('[data-canvas-action="details"]');
     dialog.showModal();
     draw();
+  }
+
+  function openDecision(id: string, trigger: HTMLElement) {
+    if (narrow.matches && !dialog.open) openDetails(trigger);
+    const area = dialog.open ? dialog : inspector;
+    const host = area.querySelector<HTMLElement>("[data-canvas-decision]")!;
+    if (decisionHost !== host) closeDecision();
+    decisionHost = host;
+    decisionOpener = trigger;
+    host.parentElement!.hidden = false;
+    area.querySelector<HTMLElement>("[data-canvas-inspector], [data-canvas-drawer]")!.hidden = true;
+    options.mountDecision(id, host);
+    area.scrollTop = 0;
+    const heading = host.querySelector("h3");
+    heading?.setAttribute("tabindex", "-1");
+    (heading ?? host.parentElement!.querySelector("button"))?.focus({ preventScroll: true });
+  }
+
+  function closeDecision(restore = false) {
+    if (!decisionHost) return;
+    const area = decisionHost.closest("aside, dialog")!;
+    decisionHost.parentElement!.hidden = true;
+    area.querySelector<HTMLElement>("[data-canvas-inspector], [data-canvas-drawer]")!.hidden = false;
+    options.unmountDecision();
+    decisionHost = undefined;
+    if (restore) {
+      const opener = decisionOpener;
+      const replacement = opener?.dataset.canvasId && area.querySelector<HTMLElement>(
+        `[data-canvas-action="decision"][data-canvas-id="${CSS.escape(opener.dataset.canvasId)}"]`);
+      (opener?.isConnected ? opener : replacement || area.querySelector<HTMLElement>("[data-canvas-heading]"))?.focus({ preventScroll: true });
+    }
+    decisionOpener = undefined;
   }
 
   pane.addEventListener("click", (event) => {
@@ -446,7 +502,9 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     if (!trigger || !graph) return;
     const { canvasAction: action, canvasId: id } = trigger.dataset;
     const node = id && nodes.get(id);
-    if (action === "node" && node) {
+    if (action === "decision" && id) openDecision(id, trigger);
+    else if (action === "close-decision") closeDecision(true);
+    else if (action === "node" && node) {
       const zone = trigger.closest<HTMLElement>("[data-canvas-list], [data-canvas-results], [data-canvas-graph]");
       focus(node.id);
       if (zone === results && !results.hidden) {
@@ -455,7 +513,9 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         if (!narrow.matches) inspector.querySelector<HTMLElement>("[data-canvas-heading]")?.focus({ preventScroll: true });
       }
       if (narrow.matches && !dialog.open) {
-        const opener = trigger.isConnected ? trigger : zone?.querySelector<HTMLElement>(`[data-canvas-action="node"][data-canvas-id="${CSS.escape(node.id)}"]`);
+        const selector = `[data-canvas-action="node"][data-canvas-id="${CSS.escape(node.id)}"]`;
+        const opener = trigger.isConnected ? trigger : zone?.querySelector<HTMLElement>(selector) ??
+          (listMode ? paneList.querySelector<HTMLElement>(selector) : null);
         openDetails(opener ?? one('[data-canvas-action="details"]'));
       }
     } else if (action === "reveal" && node) {
@@ -474,6 +534,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         focus(last.id, false);
       }
     } else if (action === "edge" && id) {
+      closeDecision();
+      clearTrace();
       const zone = trigger.closest<HTMLElement>("[data-canvas-list]");
       selectedEdge = id;
       draw();
@@ -485,6 +547,22 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       const evidence = area.querySelector<HTMLElement>(".explorer-evidence");
       evidence?.scrollIntoView({ block: "nearest" });
       evidence?.querySelector("button")?.focus({ preventScroll: true });
+    } else if (action === "trace") {
+      const edge = graph.edges.find((candidate) => candidate.id === selectedEdge);
+      const from = edge && coordinates.get(edge.from);
+      const to = edge && coordinates.get(edge.to);
+      if (!from || !to) return;
+      if (traceCamera) clearTrace();
+      else {
+        traceCamera = camera;
+        const size = viewportSize();
+        const path = mapBounds([from, to]);
+        camera = cameraAt({ x: path.x + path.width / 2, y: path.y + path.height / 2 }, size,
+          Math.max(.12, Math.min(1.16, (size.x - 26) / path.width, (size.y - 56) / path.height)));
+      }
+      draw();
+      scale();
+      (dialog.open ? dialog : inspector).querySelector<HTMLElement>('[data-canvas-action="trace"]')?.focus({ preventScroll: true });
     } else if (action === "expand" && node) {
       expanded.add(node.id);
       draw();
@@ -511,7 +589,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       status.textContent = `${shownCount()} items shown in the graph`;
     }
     else if (action === "root") { focus(graph.root); recenter(true); }
-    else if (action === "graph" || action === "list") { listMode = action === "list"; draw(); }
+    else if (action === "graph" || action === "list") { clearTrace(); listMode = action === "list"; draw(); }
     else if (action === "details") openDetails(trigger);
     else if (action === "close") dialog.close();
     else if (action === "minimap") {
@@ -531,6 +609,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   });
 
   dialog.addEventListener("close", () => {
+    closeDecision();
     if (!pane.hidden) returnTo?.()?.focus();
     returnTo = undefined;
   });
@@ -619,6 +698,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       let requested = "";
       try { requested = fragment ? decodeURIComponent(fragment) : ""; } catch { /* Invalid addresses are treated as absent. */ }
       if (requested !== preset || !nodes.has(selected) || !rowMatches(nodes.get(selected)!)) {
+        closeDecision();
+        clearTrace();
         const nextId = nodes.get(requested);
         if (nextId && rowMatches(nextId)) selected = nextId.id;
         else selected = graph?.root ?? "";
@@ -638,10 +719,17 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
         !("filters" in entry) || !location.hash.startsWith("#canvas")) return;
       options.setFilters(readFilters(JSON.stringify(entry.filters)));
     },
-    close() { if (dialog.open) dialog.close(); },
+    close() { closeDecision(); if (dialog.open) dialog.close(); },
   };
 
   function dismissSearch() {
     if (!results.hidden) { searchOpen = false; drawSearch(); }
+  }
+
+  function clearTrace() {
+    if (!traceCamera) return;
+    camera = traceCamera;
+    traceCamera = undefined;
+    scale();
   }
 }

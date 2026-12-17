@@ -2,7 +2,7 @@ import type { HubReport } from "./ledger";
 import { bareLinks, markdownLinks, referenceAt, referenceUrl, repositoryLink } from "./forge";
 import { archivedActivity, isSessionState, sessionStates, type ForgeReference, type Outcome, type Question, type Session, type SessionState, type Snapshot } from "./ledger";
 import type { AttentionScope, DashboardView, DeliveryOffer, FactoryReport, HistoryReport, PrivateView } from "./view";
-import { acceptanceChoices, acceptanceDraft, draftChoice, type DraftChoice } from "./decision-draft";
+import { acceptanceChoices, acceptanceDraft, draftChoice, holdAcceptanceDraft, type DraftChoice } from "./decision-draft";
 import { defaultFilters, facets, matchesFilters, readFilters, reportDevice, toggleValue, type Facet, type FilterRow } from "./filters";
 import { historyTimeline, ownerHolds } from "./history";
 import { setupCanvas } from "./canvas";
@@ -493,6 +493,10 @@ function privateDashboard(config: BrowserConfig) {
   let references = new Map<number, ForgeReference>();
   let referenceRepository: string | undefined;
   const questions = element("workstream-questions");
+  const inbox = element("workstream-question-list");
+  const inboxIndex = element("decision-inbox-index");
+  const testReceiver = element("decision-test-receiver");
+  let canvasDecision: { id: string; host: HTMLElement; markup?: string } | undefined;
   const sessions = element("sessions-title").closest("section")!;
   const titleBar = sessions.querySelector(".panel-title")!;
   const overview = element("cockpit-overview");
@@ -513,12 +517,14 @@ function privateDashboard(config: BrowserConfig) {
   const sourceLink = element("cockpit-source-link") as HTMLAnchorElement;
   const sourceUrl = config.ledger && repositoryLink(config.repository, config.ledger);
   const detail = element("cockpit-detail") as HTMLDialogElement;
+  let detailEvidenceMarkup = "";
   const confirmDialog = element("factory-confirm") as HTMLDialogElement;
   const send = element("factory-confirm-send") as HTMLButtonElement;
   const cancel = element("factory-confirm-cancel") as HTMLButtonElement;
   let pendingOffer: DeliveryOffer | undefined;
   let pendingSample: NonNullable<BrowserConfig["rehearsal"]>[number] | undefined;
   let rehearsalReceipt = "";
+  let canvasReply: string | undefined;
   let submitting = false;
   element("cockpit-detail-close").addEventListener("click", () => detail.close());
   cancel.addEventListener("click", () => confirmDialog.close());
@@ -554,6 +560,7 @@ function privateDashboard(config: BrowserConfig) {
   const values: Record<Facet, string[]> = { statuses: [], kinds: [], workstreams: [], devices: [] };
   const [, , , workspace, initialWorkstream] = config.scope.split("/");
   let historyWorkstreams = [initialWorkstream];
+  let workstreamsRequest = 0;
   let sharedHistory: { key: string; receivedAt: number; reports: HistoryReport[] } | undefined;
   let pendingHistory = "";
   let attention: AttentionScope[] | undefined;
@@ -579,23 +586,24 @@ function privateDashboard(config: BrowserConfig) {
     scope: config.scope,
     formatNote: forgeText,
     setFilters(next) { preferences = next; search.value = next.query; saveFilters(); },
-    evidence(node) {
-      const projection = retained?.context;
-      const prior = (node.questionId && projection?.questions[node.questionId]) ||
-        (node.hold ? projection?.holds[node.hold] : undefined);
-      return prior ? renderDecisionEvidence(prior) : "";
+    mountDecision(id, host) {
+      canvasDecision = { id, host };
+      if (retained?.report) renderQuestions(filterReport(retained.report), retained.report);
     },
+    unmountDecision() { canvasDecision?.host.replaceChildren(); canvasDecision = undefined; },
   });
   filterToggle.addEventListener("click", () => {
     const open = filterToggle.getAttribute("aria-expanded") !== "true";
     filterToggle.setAttribute("aria-expanded", String(open));
     if (open) canvas.dismissSearch();
   });
-  canvasFilters.addEventListener("pointerdown", (event) => {
-    if (event.target instanceof Element && !event.target.closest("#factory-filters")) filterToggle.setAttribute("aria-expanded", "false");
+  document.addEventListener("pointerdown", (event) => {
+    if (filterToggle.getAttribute("aria-expanded") === "true" && event.target instanceof Element && !event.target.closest("#factory-filters")) {
+      filterToggle.setAttribute("aria-expanded", "false");
+    }
   });
   filterBar.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || currentView !== "canvas" || filterToggle.getAttribute("aria-expanded") !== "true") return;
+    if (event.key !== "Escape" || filterToggle.getAttribute("aria-expanded") !== "true") return;
     event.preventDefault();
     filterToggle.setAttribute("aria-expanded", "false");
     filterToggle.focus();
@@ -604,9 +612,12 @@ function privateDashboard(config: BrowserConfig) {
   function applyView(focus = false) {
     const [fragment, questionId] = window.location.hash.slice(1).split("/");
     currentView = views.find((view) => fragment === view) ?? "overview";
-    const filterSlot = canvasFilters.querySelector("[data-canvas-filter-slot]")!;
-    if (currentView === "canvas" && filterBar.parentElement !== filterSlot) filterSlot.append(filterBar);
-    else if (currentView !== "canvas" && filterBar.parentElement === filterSlot) {
+    const filterSlot = currentView === "canvas" ? canvasFilters.querySelector("[data-canvas-filter-slot]") :
+      currentView === "decisions" ? questions.querySelector("[data-decision-filter-slot]") : undefined;
+    if (filterSlot && filterBar.parentElement !== filterSlot) {
+      filterToggle.setAttribute("aria-expanded", "false");
+      filterSlot.append(filterBar);
+    } else if (!filterSlot && filterBar.previousSibling !== filterHome) {
       filterToggle.setAttribute("aria-expanded", "false");
       filterHome.after(filterBar);
     }
@@ -620,6 +631,8 @@ function privateDashboard(config: BrowserConfig) {
     sessions.hidden = !["overview", "list", "decisions"].includes(currentView);
     decisions.hidden = currentView !== "decisions" && currentView !== "overview";
     const onlyDecisions = currentView === "decisions";
+    testReceiver.hidden = !onlyDecisions || !config.rehearsal?.length;
+    element("workstream-questions-title").textContent = onlyDecisions ? "Decisions" : "Workstream questions";
     titleBar.toggleAttribute("hidden", onlyDecisions);
     filterBar.hidden = currentView === "settings";
     questions.hidden = !onlyDecisions && currentView !== "overview";
@@ -631,19 +644,40 @@ function privateDashboard(config: BrowserConfig) {
       breadcrumb.focus({ preventScroll: true });
       window.scrollTo({ top: 0 });
     }
-    if (currentView === "decisions" && questionId) {
-      let id = "";
-      try { id = decodeURIComponent(questionId); } catch { /* Invalid addresses are treated as absent. */ }
-      const card = [...questions.querySelectorAll<HTMLElement>("[data-hub-question], [data-owner-hold]")]
-        .find((card) => card.dataset.hubQuestion === id || (card.dataset.ownerHold && `hold-${card.dataset.ownerHold}` === id));
-      const heading = card?.querySelector("h3");
-      if (heading) {
-        if (card instanceof HTMLDetailsElement) card.open = true;
-        heading.tabIndex = -1;
-        if (focus) heading.focus();
-      }
-    }
+    arrangeInbox(onlyDecisions, questionId, focus);
     updateAttention();
+  }
+
+  function decisionId(card: HTMLElement) {
+    return card.dataset.hubQuestion ?? `hold-${card.dataset.ownerHold}`;
+  }
+
+  function arrangeInbox(active: boolean, requested: string | undefined, focus: boolean) {
+    const cards = [...inbox.querySelectorAll<HTMLElement>("[data-hub-question], [data-owner-hold]")];
+    let id = "";
+    try { id = requested ? decodeURIComponent(requested) : ""; } catch { /* Invalid addresses are treated as absent. */ }
+    const selected = cards.find((card) => decisionId(card) === id) ?? cards[0];
+    inboxIndex.hidden = !active || !cards.length;
+    for (const card of cards) {
+      card.hidden = active && card !== selected;
+      if (active && card === selected && card instanceof HTMLDetailsElement) card.open = true;
+    }
+    const holds = inbox.querySelector<HTMLElement>(".owner-holds");
+    if (holds) holds.hidden = active && !selected?.dataset.ownerHold;
+    const empty = inbox.querySelector<HTMLElement>(":scope > .empty");
+    if (empty) empty.hidden = active && cards.length > 0;
+    if (active && cards.length) {
+      const groups = [["Questions", cards.filter((card) => card.dataset.hubQuestion)], ["Queue holds", cards.filter((card) => card.dataset.ownerHold)]] as const;
+      inboxIndex.innerHTML = groups.filter(([, items]) => items.length).map(([label, items]) => `<section aria-label="${label}"><h3>${label} <span aria-hidden="true">${items.length}</span></h3><ul>${items.map((card) => {
+        const title = card.querySelector("h3")?.textContent ?? "";
+        return `<li><a href="#decisions/${encodeURIComponent(decisionId(card))}"${card === selected ? ' aria-current="true"' : ""}>
+          ${icon(card.dataset.ownerHold ? "clock" : "message-circle-question-mark", true)}<span>${text(title)}</span></a></li>`;
+      }).join("")}</ul></section>`).join("");
+    }
+    if (focus && active && requested && selected) {
+      const heading = selected.querySelector("h3");
+      if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+    }
   }
 
   function link(label: string, href: string, reference?: Pick<ForgeReference, "kind" | "number">) {
@@ -816,32 +850,56 @@ function privateDashboard(config: BrowserConfig) {
   function renderDecisionEvidence(prior: DecisionEvidence | undefined) {
     const labels = { current: "Current", superseded: "Superseded", conflict: "Conflicting records", unverified: "Applicability unverified",
       related: "Related context · applicability unverified" };
-    if (!prior?.rows.length) return '<section class="decision-evidence"><h4>Prior decision</h4><p>No applicable decision evidenced.</p></section>';
+    if (!prior?.rows.length) return '<details class="decision-context"><summary>Prior evidence</summary><p>No applicable decision evidenced.</p></details>';
     const row = (decision: DecisionEvidence["rows"][number]) => {
       const { source } = decision;
       const stale = decision.stale || state !== "fresh" || Date.parse(source.expiresAt) <= Date.now();
       const label = stale && decision.state === "current" ? labels.unverified : labels[decision.state];
-      const why = decision.state === "related" ? "Recorded for a related choice" : "Matches the recorded subject and decision scope";
       return `<div class="decision-evidence-row"><p class="decision-evidence-state" data-ruling-stale-label="${text(decision.state === "current" ? labels.unverified : labels[decision.state])}">${label}${stale ? " · Last checked evidence" : ""}</p>
-        <strong>${text(decision.title)}</strong><p>${text(why)}</p><p>${text(source.excerpt)}</p>
-        <p class="muted">${text(decision.key)} · ${text(decision.revision)} · Checked ${text(dateTime.format(new Date(source.checkedAt)))}</p>
-        <p>${link("Evidence source", source.url)}${decision.replacement ? ` · ${link("Replacement decision", decision.replacement)}` : ""}</p></div>`;
+        <strong>${text(decision.title)}</strong><p>${text(source.excerpt)}</p>
+        <div class="decision-links">${link("Evidence source", source.url)}${decision.replacement ? link("Replacement decision", decision.replacement) : ""}
+        <small>Checked ${text(dateTime.format(new Date(source.checkedAt)))}</small></div>
+        <details><summary>Decision scope</summary><p class="muted">${text(decision.key)} · ${text(decision.revision)}</p></details></div>`;
     };
     return `<section class="decision-evidence"><h4>Prior decision</h4>${row(prior.rows[0])}
       ${prior.rows.length > 1 ? `<details><summary>Other records (${prior.rows.length - 1})</summary>${prior.rows.slice(1).map(row).join("")}</details>` : ""}
       ${prior.coverage !== "complete" ? "<small>Decision history coverage is incomplete or unknown.</small>" : ""}</section>`;
   }
 
+  type Draft = NonNullable<ReturnType<typeof acceptanceDraft>>;
+  function draftMessage(draft: Draft, choice: DraftChoice) {
+    const subject = `revision ${draft.revision} for issue #${draft.address.split("/").at(-1)}`;
+    return choice === "accept" ? `I accept ${subject}.` :
+      choice === "revise" ? `I’m requesting changes before accepting ${subject}.` : `I’m deferring the decision on ${subject}.`;
+  }
+
+  function renderDraft(draft: Draft, id: string, showIssue = true) {
+    let saved: DraftChoice | undefined;
+    try { saved = draftChoice(localStorage.getItem(filterKey + ":decision:" + draft.key))?.id; } catch { /* Storage is optional. */ }
+    const selection = draftSelections.get(draft.key) ?? saved;
+    return `<fieldset class="acceptance-draft" data-acceptance-draft>
+      <legend>Acceptance choices for <code>${text(draft.revision)}</code></legend>
+      ${acceptanceChoices.map(({ id: choiceId, label }) => `<label class="draft-choice">
+        <input type="radio" name="draft-${text(id)}" value="${choiceId}"${selection === choiceId ? " checked" : ""}>
+        <strong>${label}</strong>
+      </label>`).join("")}
+      <div class="draft-actions"><button type="button" class="decision-primary" data-save-acceptance${selection ? "" : " disabled"}>Save decision draft</button>
+        ${showIssue ? link("Open issue", draft.address, referenceAt(config.repository, draft.address)) : ""}
+      </div><div class="decision-draft-preview" data-draft-preview${saved && saved === selection ? "" : " hidden"}>
+        <code>${saved ? text(draftMessage(draft, saved)) : ""}</code><button type="button" class="explorer-action" data-copy-draft>Copy draft</button>
+      </div><p data-draft-result role="status">${saved ? `Draft saved: ${text(draftChoice(saved)!.label)}` : ""}</p>
+      <small class="decision-note">Drafts stay in this browser.</small>
+    </fieldset>`;
+  }
+
   function renderQuestions(report: HubReport, unfiltered: HubReport) {
-    const list = element("workstream-question-list");
+    const list = inbox;
     const names = new Map(unfiltered.sessions.map(({ id, name }) => [id, name]));
-    list.innerHTML = report.questions.length ? report.questions.map((question) => {
+    const canvasQuestion = canvasDecision && unfiltered.questions.find(({ id }) => id === canvasDecision?.id);
+    const visible = canvasQuestion && !report.questions.some(({ id }) => id === canvasQuestion.id) ? [...report.questions, canvasQuestion] : report.questions;
+    list.innerHTML = visible.length ? visible.map((question) => {
       const draft = acceptanceDraft(question, config.repository);
-      let saved: DraftChoice | undefined;
-      if (draft) {
-        try { saved = draftChoice(localStorage.getItem(filterKey + ":decision:" + draft.key))?.id; } catch { /* Storage is optional. */ }
-      }
-      const selection = draft && (draftSelections.get(draft.key) ?? saved);
+      const sessionName = question.sessionId && names.get(question.sessionId);
       const perChoice = question.options.some(({ replyChannel }) => replyChannel !== undefined && replyChannel !== question.channel);
       const foreignTarget = [...forgeMentions(question.target ?? "")].some(({ groups }) => {
         const address = groups?.href ?? groups?.url;
@@ -850,27 +908,24 @@ function privateDashboard(config: BrowserConfig) {
           (qualified !== undefined && qualified.toLowerCase() !== repositoryName);
       });
       return `<article class="ask hub-question" data-hub-question="${text(question.id)}">
-      <div class="ask-heading">
-        <div>
-          <p class="question-session">${forgeText((question.sessionId && names.get(question.sessionId)) || "No session assigned")}</p>
+      <header class="decision-header">
           <h3>${forgeText(question.title)}</h3>
-          <p>${question.reason === question.title ? "" : forgeText(question.reason)} ${evidence(question.source)}</p>
-        </div>
-        <div class="hub-chat-action">
+          <div class="decision-links">${evidence(question.source)}${sessionName ? `<span>${icon("terminal", true)} ${forgeText(sessionName)}</span>` : ""}</div>
+          ${question.reason !== question.title ? `<p class="decision-reason">${forgeText(question.reason)}</p>` : ""}
+      </header>
+      <div class="hub-chat-action">
           <a class="ask-chat-link" data-native-chat hidden>Open chat</a>
           <p class="native-guidance" id="native-guidance-${text(question.id)}" data-native-guidance hidden>Check the active conversation in the Claude terminal before replying.</p>
-        </div>
       </div>
-      ${draft ? "" : `<dl class="question-facts">
-        <div><dt>Target</dt><dd>${forgeText(question.target ?? "Not recorded", "target")}</dd></div>
-        <div><dt>Revision</dt><dd>${foreignTarget
-          ? text(question.targetRevision ?? "Not recorded") : forgeText(question.targetRevision ?? "Not recorded", "revision")}</dd></div>
-        <div><dt>Answer channel</dt><dd>${text(perChoice ? "Per choice" : question.channel ?? "Not recorded")}</dd></div>
-      </dl>`}
+      ${!draft && (question.target || question.targetRevision || question.channel) ? `<dl class="question-facts">
+        ${question.target ? `<div><dt>Target</dt><dd>${forgeText(question.target, "target")}</dd></div>` : ""}
+        ${question.targetRevision ? `<div><dt>Revision</dt><dd>${foreignTarget ? text(question.targetRevision) : forgeText(question.targetRevision, "revision")}</dd></div>` : ""}
+        ${!perChoice && question.channel ? `<div><dt>Reply in</dt><dd>${text(question.channel)}</dd></div>` : ""}
+      </dl>` : ""}
       ${question.recommendation
         ? `<p><strong>Recommendation</strong> ${forgeText(question.recommendation)}</p>` : ""}
       ${renderDecisionEvidence(retained?.context?.questions[question.id])}
-      ${question.options.length ? `<ul class="ask-options">${question.options.map((option) => `
+      ${question.options.length ? `<h4 class="decision-section-label">Choose a reply</h4><ul class="ask-options">${question.options.map((option) => `
         <li class="choice-row${option.recommended ? " recommended-option" : ""}" data-delivery-choice="${text(option.id)}">
           <div class="choice-summary"><div class="choice-heading"><strong>${forgeText(option.label)}</strong>
             ${option.recommended ? '<span class="recommendation-label">Recommended</span>' : ""}</div>
@@ -885,17 +940,7 @@ function privateDashboard(config: BrowserConfig) {
             <span class="native-guidance" id="choice-guidance-${text(question.id)}-${text(option.id)}" data-choice-guidance hidden>Check the active conversation in the Claude terminal before replying.</span>
           </div>
           <div class="choice-delivery" data-delivery-options></div>
-        </li>`).join("")}</ul>` : draft ? `<fieldset class="acceptance-draft" data-acceptance-draft>
-        <legend>Acceptance choices for <code>${text(draft.revision)}</code></legend>
-        <p>Prepare a decision draft in this browser. The issue shows the proposal and its review.</p>
-        ${acceptanceChoices.map(({ id, label, detail }) => `<label class="draft-choice">
-          <input type="radio" name="draft-${text(question.id)}" value="${id}"${selection === id ? " checked" : ""}>
-          <span><strong>${label}</strong><small>${detail}</small></span>
-        </label>`).join("")}
-        <div class="draft-actions"><button type="button" class="cockpit-button" data-save-acceptance${selection ? "" : " disabled"}>Save decision draft</button>
-          ${link("Open issue", draft.address, referenceAt(config.repository, draft.address))}
-        </div><p data-draft-result role="status">${saved ? `Draft saved: ${text(draftChoice(saved)!.label)}` : ""}</p>
-      </fieldset>` : '<p class="native-guidance">The source has yet to publish reply choices.</p>'}
+        </li>`).join("")}</ul>` : draft ? renderDraft(draft, question.id) : '<p class="decision-note">Reply choices have not been published for this request.</p>'}
       <p data-delivery-status class="native-guidance" role="status" hidden></p>
       <p class="native-guidance" data-native-fallback>Find the original question in native chat.</p>
     </article>`;
@@ -903,15 +948,37 @@ function privateDashboard(config: BrowserConfig) {
     const holds = ownerHolds(unfiltered.queue ?? []);
     if (holds.length) list.insertAdjacentHTML("beforeend", `<section class="owner-holds" aria-labelledby="hold-title">
       <h3 id="hold-title">Queue holds <span>${holds.length}</span></h3>
-      ${holds.map((hold) => `<details class="decision-hold" data-owner-hold="${hold.number}"><summary><h3>${text(cardLabel(hold.title))}</h3></summary>
-        <p>${forgeText(hold.next ?? "Awaiting owner review")}</p>${renderDecisionEvidence(retained?.context?.holds[hold.number])}
-        ${referenceRepository ? link(`Open issue #${hold.number}`, referenceUrl(referenceRepository, "issue", hold.number), { kind: "issue", number: hold.number }) : ""}</details>`).join("")}</section>`);
-    if (config.rehearsal?.length) list.insertAdjacentHTML("beforeend", `<section class="panel overview-card reply-rehearsal" aria-labelledby="rehearsal-title">
+      ${holds.map((hold) => {
+        const draft = holdAcceptanceDraft(hold, referenceRepository);
+        const issue = referenceRepository && link(`Open issue #${hold.number}`, referenceUrl(referenceRepository, "issue", hold.number), { kind: "issue", number: hold.number });
+        return `<article class="decision-hold" data-owner-hold="${hold.number}"><header class="decision-header"><h3>${text(cardLabel(hold.title))}</h3>
+          <div class="decision-links">${issue || ""}</div><p class="decision-reason">${draft ? `Accept reviewed revision <code>${text(draft.revision)}</code>` : "Awaiting owner review"}</p></header>
+          ${hold.next ? `<details class="decision-context"><summary>Reported context</summary><p>${forgeText(hold.next)}</p></details>` : ""}
+          ${renderDecisionEvidence(retained?.context?.holds[hold.number])}
+          ${draft ? renderDraft(draft, "hold-" + hold.number, false) : '<p class="decision-note">Use the issue to review this hold.</p>'}</article>`;
+      }).join("")}</section>`);
+    if (config.rehearsal?.length) testReceiver.querySelector("[data-test-receiver-body]")!.innerHTML = `<section class="panel overview-card reply-rehearsal" aria-labelledby="rehearsal-title">
       <h3 id="rehearsal-title">Try a reply</h3><p>This sample goes to Factory's test receiver.</p>
       <ul class="ask-options">${config.rehearsal.map((sample) => `<li class="choice-row"><div class="choice-summary">
         <strong>${text(sample.label)}</strong><p>${text(sample.detail)}</p></div>
         <button type="button" class="cockpit-button" data-rehearsal-choice="${text(sample.id)}">Choose ${text(sample.label.toLowerCase())}</button>
-      </li>`).join("")}</ul><p data-rehearsal-result role="status">${text(rehearsalReceipt)}</p></section>`);
+      </li>`).join("")}</ul><p data-rehearsal-result role="status">${text(rehearsalReceipt)}</p></section>`;
+    if (canvasDecision) {
+      const { id, host } = canvasDecision;
+      const card = [...list.querySelectorAll<HTMLElement>("[data-hub-question], [data-owner-hold]")].find((item) => decisionId(item) === id);
+      if (card && canvasDecision.markup !== card.outerHTML) {
+        const hadFocus = host.contains(document.activeElement);
+        canvasDecision.markup = card.outerHTML;
+        host.replaceChildren(card);
+        if (hadFocus) {
+          const heading = card.querySelector("h3");
+          heading?.setAttribute("tabindex", "-1");
+          heading?.focus({ preventScroll: true });
+        }
+      } else if (card) card.remove();
+      else host.textContent = "This decision is no longer available.";
+    }
+    updateDelivery();
     updateLinks();
   }
 
@@ -925,7 +992,7 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   function updateDelivery() {
-    for (const card of questions.querySelectorAll<HTMLElement>("[data-hub-question]")) {
+    for (const card of decisionCards()) {
       const questionId = card.dataset.hubQuestion;
       const statusNode = card.querySelector<HTMLElement>("[data-delivery-status]")!;
       const status = retained?.delivery?.statuses.find((item) => item.questionId === questionId);
@@ -936,7 +1003,7 @@ function privateDashboard(config: BrowserConfig) {
         const container = row.querySelector<HTMLElement>("[data-delivery-options]")!;
         const offers = state === "fresh" && linksConfirmed && !status ? (retained?.delivery?.offers ?? []).filter((offer) =>
           offer.questionId === questionId && offer.choiceId === row.dataset.deliveryChoice) : [];
-        const markup = offers.map((offer) => `<button type="button" class="cockpit-button" data-delivery-binding="${text(offer.bindingId)}">Reply to ${text(offer.label)} · ${text(offer.device)}</button>`).join("");
+        const markup = offers.map((offer) => `<button type="button" class="decision-primary" data-delivery-binding="${text(offer.bindingId)}">Reply to ${text(offer.label)} · ${text(offer.device)}</button>`).join("");
         if (container.innerHTML !== markup) container.innerHTML = markup;
       }
     }
@@ -949,27 +1016,63 @@ function privateDashboard(config: BrowserConfig) {
       </section>` : "";
     if (receipts.innerHTML !== markup) receipts.innerHTML = markup;
     receipts.hidden = !closed.length;
+    const canvasStatus = canvasFilters.querySelector<HTMLElement>("[data-canvas-reply]")!;
+    const recent = canvasReply && retained?.delivery?.statuses.find(({ questionId }) => questionId === canvasReply);
+    const message = canvasReply && retained?.report ? recent ? deliveryCaption(recent) : "Reply queued for the enrolled chat." : "";
+    if (canvasStatus.textContent !== message) canvasStatus.textContent = message;
+    canvasStatus.hidden = !message;
   }
 
-  questions.addEventListener("click", (event) => {
-    const saveDraft = event.target instanceof Element && event.target.closest("[data-save-acceptance]");
+  function decisionCards() {
+    return [...questions.querySelectorAll<HTMLElement>("[data-hub-question]"), ...(canvasDecision?.host.querySelectorAll<HTMLElement>("[data-hub-question]") ?? [])];
+  }
+
+  function draftFor(fields: Element | null) {
+    const report = retained?.report;
+    if (!report || !fields) return;
+    const questionId = fields.closest<HTMLElement>("[data-hub-question]")?.dataset.hubQuestion;
+    const question = report.questions.find(({ id }) => id === questionId);
+    if (question) return acceptanceDraft(question, config.repository);
+    const holdNumber = Number(fields.closest<HTMLElement>("[data-owner-hold]")?.dataset.ownerHold);
+    const hold = ownerHolds(report.queue ?? []).find(({ number }) => number === holdNumber);
+    return hold && holdAcceptanceDraft(hold, referenceRepository);
+  }
+
+  document.addEventListener("click", (event) => {
+    const clicked = event.target;
+    if (!(clicked instanceof Element) || !clicked.closest("#workstream-questions, [data-canvas-decision]")) return;
+    const copyDraft = clicked.closest("[data-copy-draft]");
+    if (copyDraft) {
+      const fields = copyDraft.closest("[data-acceptance-draft]");
+      const code = fields?.querySelector("[data-draft-preview] code")?.textContent;
+      const result = fields?.querySelector("[data-draft-result]");
+      if (code && result) {
+        const writing = navigator.clipboard?.writeText(code);
+        if (!writing) result.textContent = "Select the draft text to copy it.";
+        else void writing.then(
+          () => { result.textContent = "Draft copied."; },
+          () => { result.textContent = "Select the draft text to copy it."; });
+      }
+      return;
+    }
+    const saveDraft = clicked.closest("[data-save-acceptance]");
     if (saveDraft) {
       const fields = saveDraft.closest("[data-acceptance-draft]");
-      const id = fields?.closest<HTMLElement>("[data-hub-question]")?.dataset.hubQuestion;
-      const question = retained?.report?.questions.find((entry) => entry.id === id);
-      const draft = question && acceptanceDraft(question, config.repository);
+      const draft = draftFor(fields);
       const choice = draftChoice(fields?.querySelector<HTMLInputElement>("input:checked")?.value ?? null);
       const result = fields?.querySelector("[data-draft-result]");
       if (!draft || !choice || !result) return;
       try {
         localStorage.setItem(filterKey + ":decision:" + draft.key, choice.id);
         result.textContent = "Draft saved: " + choice.label;
+        const preview = fields?.querySelector<HTMLElement>("[data-draft-preview]");
+        if (preview) { preview.hidden = false; preview.querySelector("code")!.textContent = draftMessage(draft, choice.id); }
       } catch {
         result.textContent = "This browser could not save the draft.";
       }
       return;
     }
-    const rehearsal = event.target instanceof Element && event.target.closest<HTMLElement>("[data-rehearsal-choice]");
+    const rehearsal = clicked.closest<HTMLElement>("[data-rehearsal-choice]");
     if (rehearsal && !confirmDialog.open) {
       pendingSample = config.rehearsal?.find(({ id }) => id === rehearsal.dataset.rehearsalChoice);
       if (pendingSample) {
@@ -977,7 +1080,7 @@ function privateDashboard(config: BrowserConfig) {
         return;
       }
     }
-    const target = event.target instanceof Element && event.target.closest<HTMLElement>("[data-delivery-binding]");
+    const target = clicked.closest<HTMLElement>("[data-delivery-binding]");
     if (!target || confirmDialog.open || state !== "fresh" || !linksConfirmed) return;
     const offer = retained?.delivery?.offers.find(({ bindingId, choiceId, questionId }) => bindingId === target.dataset.deliveryBinding &&
       choiceId === target.closest<HTMLElement>("[data-delivery-choice]")?.dataset.deliveryChoice &&
@@ -988,16 +1091,15 @@ function privateDashboard(config: BrowserConfig) {
     openConfirmation(`${provider} · ${offer.label} · ${offer.device}`, offer.reply, "Send reply", offer.session);
   });
 
-  questions.addEventListener("change", (event) => {
+  document.addEventListener("change", (event) => {
     if (!(event.target instanceof HTMLInputElement)) return;
     const fields = event.target.closest("[data-acceptance-draft]");
-    const question = retained?.report?.questions.find(({ id }) =>
-      id === fields?.closest<HTMLElement>("[data-hub-question]")?.dataset.hubQuestion);
-    const draft = question && acceptanceDraft(question, config.repository);
+    const draft = draftFor(fields);
     const choice = draftChoice(event.target.value);
     if (!fields || !draft || !choice) return;
     draftSelections.set(draft.key, choice.id);
     fields.querySelector<HTMLButtonElement>("[data-save-acceptance]")!.disabled = false;
+    fields.querySelector<HTMLElement>("[data-draft-preview]")!.hidden = true;
     fields.querySelector("[data-draft-result]")!.textContent = "";
   });
 
@@ -1033,6 +1135,13 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   async function confirmReply(offer: DeliveryOffer) {
+    const current = retained?.delivery?.offers.some((candidate) => candidate.bindingId === offer.bindingId &&
+      candidate.questionId === offer.questionId && candidate.choiceId === offer.choiceId && candidate.revision === offer.revision &&
+      candidate.session === offer.session && candidate.reply === offer.reply);
+    if (state !== "fresh" || !linksConfirmed || !current) {
+      element("factory-confirm-status").textContent = "This reply is no longer available. Review the current decision.";
+      return;
+    }
     submitting = send.disabled = cancel.disabled = true;
     try {
       const response = await fetch(config.scope + "/confirm", { method: "POST", signal: AbortSignal.timeout(6000),
@@ -1042,6 +1151,10 @@ function privateDashboard(config: BrowserConfig) {
         element("factory-confirm-status").textContent = "The confirmation was refused. Check the current decision before trying again.";
         void check();
         return;
+      }
+      if (currentView === "canvas") {
+        canvasReply = offer.questionId;
+        updateDelivery();
       }
       confirmDialog.close();
       void check();
@@ -1063,7 +1176,7 @@ function privateDashboard(config: BrowserConfig) {
       const selectors = new URLSearchParams({ storeId, grantId, revision: String(revision), questionId, pairingId });
       return config.scope + "/open?" + selectors;
     }
-    for (const card of questions.querySelectorAll<HTMLElement>("[data-hub-question]")) {
+    for (const card of decisionCards()) {
       const link = card.querySelector<HTMLAnchorElement>("[data-native-chat]")!;
       const guidance = card.querySelector<HTMLElement>("[data-native-guidance]")!;
       const fallback = card.querySelector<HTMLElement>("[data-native-fallback]")!;
@@ -1111,7 +1224,7 @@ function privateDashboard(config: BrowserConfig) {
         choiceGuidance.hidden = choice.provider !== "claude";
         target.setAttribute("aria-describedby", choiceGuidance.hidden ? "" : choiceGuidance.id);
       }
-      if (anyChoice) fallback.hidden = true;
+      if (anyChoice || card.querySelector("[data-delivery-binding]")) fallback.hidden = true;
     }
   }
 
@@ -1225,19 +1338,19 @@ function privateDashboard(config: BrowserConfig) {
     return "";
   }
 
-  function renderOverview(report: HubReport) {
+  function renderOverview(report: HubReport, filtered: HubReport) {
     const active = items.filter(({ lane }) => lane === "active");
     const list = (rows: WorkItem[], empty: string) => rows.length ? `<ul class="overview-items">${rows.map((item) =>
       `<li>${itemButton(item)}${itemReference(item)}</li>`).join("")}</ul>` : `<p class="cockpit-empty">${empty}</p>`;
     const holds = ownerHolds(retained?.report?.queue ?? []);
     const holdNumbers = new Set(holds.map(({ number }) => number));
-    const upcoming = (report.queue ?? []).filter(({ next }) => next).toSorted((left, right) =>
+    const visible = new Set(filtered.queue?.map(({ number }) => number));
+    const upcoming = (report.queue ?? []).filter(({ number, next }) => next && (visible.has(number) || holdNumbers.has(number))).toSorted((left, right) =>
       Number(holdNumbers.has(right.number)) - Number(holdNumbers.has(left.number)));
     overview.innerHTML = `<div class="overview-columns">
       <section class="panel overview-card inbox"><div class="overview-heading"><h2>${icon("message-circle-question-mark", true)} Needs you</h2><a href="#decisions" data-open-inbox>Open inbox ${icon("arrow", true)}</a></div>
       ${list(items.filter(({ lane }) => lane === "decisions").slice(0, 3), "No unanswered questions match this view.")}
-      <a class="hold-count" id="overview-hold-count" href="#decisions" data-open-inbox hidden></a>
-      ${config.rehearsal ? '<a class="hold-count" href="#decisions">Try a reply</a>' : ""}</section>
+      <a class="hold-count" id="overview-hold-count" href="#decisions" data-open-inbox hidden></a></section>
       <section class="panel overview-card"><div class="overview-heading"><h2>${icon("circle-play", true)} In motion</h2><a href="#board">Open board ${icon("arrow", true)}</a></div>
       ${list(active.slice(0, 3), "No sessions marked in progress.")}</section></div>
       <section class="panel overview-card next-steps" aria-labelledby="next-steps-title">
@@ -1270,8 +1383,18 @@ function privateDashboard(config: BrowserConfig) {
     const params = new URLSearchParams(selected.map((value) => ["workstream", value]));
     try {
       const response = await fetch(config.scope + "/history?" + params, { cache: "no-store", signal: AbortSignal.timeout(6000) });
-      if (!response.ok || currentView !== "runs" || selectedHistory().join("/") !== key) return;
+      if ([401, 403, 404].includes(response.status)) {
+        if (sharedHistory?.key === key) sharedHistory = undefined;
+        if (pendingHistory === key) {
+          historyWorkstreams = [initialWorkstream];
+          if (currentView === "runs" && retained?.report) renderReport(retained.report);
+          void listWorkstreams();
+        }
+        return;
+      }
+      if (!response.ok || pendingHistory !== key || currentView !== "runs" || selectedHistory().join("/") !== key) return;
       const payload = await response.json() as { reports: HistoryReport[] };
+      if (pendingHistory !== key || currentView !== "runs" || selectedHistory().join("/") !== key) return;
       sharedHistory = { key, receivedAt: Date.now(), reports: payload.reports };
       if (retained?.report) renderReport(retained.report);
     } catch { /* The current workstream's retained history is still available. */ }
@@ -1386,9 +1509,10 @@ function privateDashboard(config: BrowserConfig) {
         referenceUrl(referenceRepository, "issue", ticket.number), { kind: "issue", number: ticket.number });
       element("cockpit-detail-type").textContent = "Next step";
       element("cockpit-detail-title").textContent = cardLabel(ticket.title);
+      detailEvidenceMarkup = ownerHolds([ticket]).length ? renderDecisionEvidence(retained.context?.holds[ticket.number]) : "";
       element("cockpit-detail-body").innerHTML = `<p class="detail-note">${forgeText(ticket.next ?? "No next step recorded")}</p>
         ${session ? `<p>Assigned to ${sessionName(session)}</p>` : ""}${issue ? `<p>${issue}</p>` : ""}
-        ${ownerHolds([ticket]).length ? renderDecisionEvidence(retained.context?.holds[ticket.number]) : ""}
+        ${detailEvidenceMarkup ? `<div data-detail-hold-evidence="${ticket.number}">${detailEvidenceMarkup}</div>` : ""}
         ${related.map((question) => `<p><a href="#decisions/${text(question.id)}">${text(cardLabel(question.title))}</a></p>`).join("")}
         ${!related.length && ownerHolds([ticket]).length ? '<p class="native-guidance">The ledger records a hold. Open the issue to review it.</p>' : ""}`;
       if (!detail.open) detail.showModal();
@@ -1521,7 +1645,7 @@ function privateDashboard(config: BrowserConfig) {
     renderQuestions(report, original);
     renderQueue(report);
     items = workItems(report);
-    renderOverview(original);
+    renderOverview(original, report);
     renderBoard();
     renderOtherViews(report);
     applyView();
@@ -1546,6 +1670,20 @@ function privateDashboard(config: BrowserConfig) {
       + (messages[state] ? `<span>${messages[state]}</span>` : "")
       + (lastReadAt ? `<span>Last read <time datetime="${text(lastReadAt)}">${text(dateTime.format(new Date(lastReadAt)))}</time></span>` : "");
     element("workstream-questions").setAttribute("data-report-state", state);
+    const slot = detail.querySelector<HTMLElement>("[data-detail-hold-evidence]");
+    if (detail.open && slot) {
+      const number = Number(slot.dataset.detailHoldEvidence);
+      if (!ownerHolds(retained?.report?.queue ?? []).some((hold) => hold.number === number)) {
+        detail.close();
+        slot.replaceChildren();
+      } else {
+        const markup = renderDecisionEvidence(retained?.context?.holds[number]);
+        if (detailEvidenceMarkup !== markup) {
+          detailEvidenceMarkup = markup;
+          slot.innerHTML = markup;
+        }
+      }
+    }
     if (state !== "fresh") {
       for (const badge of document.querySelectorAll<HTMLElement>("[data-ruling-stale-label]")) {
         badge.textContent = `${badge.dataset.rulingStaleLabel} · Last checked evidence`;
@@ -1583,10 +1721,14 @@ function privateDashboard(config: BrowserConfig) {
           if (detail.open) detail.close();
           if (confirmDialog.open) confirmDialog.close();
           retained = undefined;
+          canvasReply = undefined;
           rendered = undefined;
           attention = undefined;
           sharedHistory = undefined;
-          element("workstream-question-list").replaceChildren();
+          inbox.replaceChildren();
+          inboxIndex.replaceChildren();
+          inboxIndex.hidden = true;
+          element("cockpit-runs").replaceChildren();
           element("cockpit-detail-body").replaceChildren();
           canvas.render(undefined, preferences);
         }
@@ -1624,6 +1766,7 @@ function privateDashboard(config: BrowserConfig) {
 
   function resume() {
     linksConfirmed = false;
+    updateDelivery();
     updateLinks();
     if (document.visibilityState === "visible") void check();
   }
@@ -1683,6 +1826,7 @@ function privateDashboard(config: BrowserConfig) {
       ++sequence;
       window.clearTimeout(refreshTimer);
       linksConfirmed = false;
+      updateDelivery();
       updateLinks();
     }
   });
@@ -1690,24 +1834,27 @@ function privateDashboard(config: BrowserConfig) {
   resume();
 
   async function listWorkstreams() {
+    const request = ++workstreamsRequest;
     try {
       const response = await fetch("/api/v1/workstreams", { signal: AbortSignal.timeout(6000), cache: "no-store" });
       if (!response.ok) return;
       const payload: unknown = await response.json();
+      if (request !== workstreamsRequest) return;
       if (!payload || typeof payload !== "object" || !("workstreams" in payload) || !Array.isArray(payload.workstreams)) return;
       const valid = payload.workstreams.filter((entry): entry is { workspace: string; workstream: string } =>
         Boolean(entry && typeof entry.workspace === "string" && typeof entry.workstream === "string"));
       historyWorkstreams = valid.filter((entry) => entry.workspace === workspace).map(({ workstream }) => workstream);
       if (retained?.report && currentView === "runs") renderReport(retained.report);
-      if (valid.length < 2) return;
       const select = element("workspace-choice") as HTMLSelectElement;
+      element("workspace-selector").hidden = valid.length < 2;
+      select.replaceChildren();
+      if (valid.length < 2) return;
       for (const { workspace, workstream } of valid) {
         const option = new Option(`${workspace} / ${workstream}`, new URLSearchParams({ workspace, workstream }).toString());
         option.selected = config.scope === `/api/v1/${workspace}/${workstream}`;
         select.add(option);
       }
-      element("workspace-selector").hidden = false;
-      select.addEventListener("change", () => { window.location.assign(`/?${select.value}${window.location.hash}`); });
+      select.onchange = () => { window.location.assign(`/?${select.value}${window.location.hash}`); };
     } catch { /* The selected workspace remains available when the switcher cannot load. */ }
   }
 }

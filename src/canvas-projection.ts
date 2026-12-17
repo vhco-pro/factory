@@ -46,7 +46,7 @@ export function projectCanvas(report: FactoryReport, context: ContextInventory, 
   for (const session of report.sessions) {
     const target = repository && session.reference && referenceUrl(repository.toLowerCase(), session.reference.kind, session.reference.number);
     const key = `session:${session.id}`;
-    node(key, session.name, session.state, "session", { note: session.activity, source: target ?? evidenceUrl(ledgerUrl), target,
+    node(key, session.name, session.state, "session", { note: session.activity, next: session.next, owner: session.owner, source: target ?? evidenceUrl(ledgerUrl), target,
       blockers: session.blockers.filter(({ id }) => !sessions.has(id) || /^\d+$/u.test(id)).map(({ label }) => label) },
     { device: reportDevice(session.host), archived: session.archived ?? archivedActivity(session.activity), finished: session.state === "done" });
     const ticket = target && issueNodes.get(target);

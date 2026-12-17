@@ -68,7 +68,8 @@ if (import.meta.main) {
     if (workstream === "empty") continue;
     const source = workspace === "triage" ? { ...legacyReport, sessions: workstream === "session-navigation" ? [{ ...session, id: "scratch-worker", name: "Scratch worker",
       state: "active", reference: { kind: "issue", number: 318, state: "open" } }] : [], queue: [{ number: 318, title: "Scratch placement",
-      next: "Reviewed scope awaits acceptance at local `90e3aa78`.", sessionId: null }, { number: 319, title: "Cycle partner", sessionId: null }],
+      next: "Reviewed scope awaits acceptance at local `90e3aa78`.", sessionId: null }, { number: 319, title: "Cycle partner", next: "Review reciprocal links", sessionId: null },
+      ...(workstream === "session-navigation" ? [{ number: 168, title: "Search measurement", next: "Reviewed draft 89e772f6 awaits acceptance.", sessionId: null }] : [])],
       questions: [{ id: "question-1", sessionId: null, title: "Scratch placement awaits acceptance at local `90e3aa78`.",
         reason: "Reviewed scope awaits acceptance at local `90e3aa78`.", source: "https://github.com/example/work/issues/318", options: [] }],
     } : workstream === "fedora" ? { ...legacyReport, referenceRepository: "https://github.com/example/fedora",

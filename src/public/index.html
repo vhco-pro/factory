@@ -203,9 +203,11 @@ SOFTWARE.
       </section>
       <section class="panel progress-summary" id="workstream-questions" aria-labelledby="workstream-questions-title" hidden>
         <h2 id="workstream-questions-title">Workstream questions</h2>
-        <div id="workstream-question-list"></div>
+        <div data-decision-filter-slot></div>
+        <div class="decision-inbox"><nav id="decision-inbox-index" aria-label="Decision inbox" hidden></nav><div id="workstream-question-list"></div></div>
         <div id="closed-decision-receipts" hidden></div>
         <div id="other-workstream-attention" hidden></div>
+        <details id="decision-test-receiver" hidden><summary>Test a reply</summary><div data-test-receiver-body></div></details>
       </section>
       <section class="panel session-overview" aria-labelledby="sessions-title">
         <div class="panel-title">

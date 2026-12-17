@@ -80,7 +80,10 @@ test("the owner sees the exact reply before delivery and the enrolled CLI can ac
       nonce: "a".repeat(64) },
   });
   expect(await (await adapter("poll")).json()).toEqual({ waiting: true });
-  await page.goto(`/?workspace=rehearsal&workstream=${scope}#decisions`);
+  await page.goto(`/?workspace=rehearsal&workstream=${scope}#canvas/question%3Aship`);
+  if (browserName === "firefox") await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Review decision", exact: true }).click();
+  await expect(page).toHaveURL(/#canvas\/question%3Aship$/u);
   const reply = page.getByRole("button", { name: "Reply to Worker on Fedora · Test device" });
   const dialog = page.getByRole("dialog", { name: "Confirm decision reply" });
   await reply.click();
@@ -107,6 +110,11 @@ test("the owner sees the exact reply before delivery and the enrolled CLI can ac
   expect(updated.status()).toBe(201);
   expect(await (await adapter("ack", attempt.id)).json()).toMatchObject({ state: "accepted", provider: "codex" });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  if (browserName === "firefox") {
+    const drawer = page.getByRole("dialog", { name: "Canvas inspector" });
+    if (await drawer.isVisible()) await drawer.getByRole("button", { name: "Close details" }).click();
+  }
+  await page.getByRole("navigation", { name: "Workstream views" }).getByRole("link", { name: /^Decisions/ }).click();
   await expect(page.getByRole("region", { name: "Reply receipts" }).getByText("Codex adapter acknowledged the reply")).toBeVisible();
 });
 
@@ -149,11 +157,34 @@ test("the Canvas follows a dependency and the inbox shows related evidence befor
     await opener.press("Enter");
   }
   await inspector.getByRole("button", { name: "Back to Scratch placement" }).click();
-  await inspector.getByRole("link", { name: "Open decision" }).click();
+  const review = inspector.getByRole("button", { name: "Review decision" });
+  await review.click();
+  await expect(page).toHaveURL(/#canvas\/ticket%3A318$/u);
   const question = page.locator("[data-hub-question='question-1']");
   await expect(question.getByText("Use direct command recovery")).toBeVisible();
   await expect(question.getByText("Related context · applicability unverified", { exact: true })).toBeVisible();
   await expect(question.getByRole("group", { name: "Acceptance choices for 90e3aa78" }).getByRole("radio")).toHaveCount(3);
+  await inspector.getByRole("button", { name: "Back to item" }).click();
+  await expect(review).toBeFocused();
+});
+
+test("the inbox selects a queue hold and Canvas shares its revision-bound local draft", async ({ page, browserName }) => {
+  const path = "/?workspace=triage&workstream=session-navigation";
+  await page.goto(path + "#decisions/hold-168");
+  const hold = page.locator('[data-owner-hold="168"]');
+  await expect(hold.getByRole("heading", { name: "Search measurement" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Scratch placement awaits acceptance/ })).toBeHidden();
+  const drafts = hold.getByRole("group", { name: "Acceptance choices for 89e772f6" });
+  await drafts.getByRole("radio", { name: "Accept this revision" }).check();
+  await drafts.getByRole("button", { name: "Save decision draft" }).click();
+  await expect(drafts.getByRole("status")).toHaveText("Draft saved: Accept this revision");
+  await expect(drafts.getByText("I accept revision 89e772f6 for issue #168.")).toBeVisible();
+  await page.goto(path + "#canvas/ticket%3A168");
+  if (browserName === "firefox") await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Review decision", exact: true }).click();
+  const inline = page.locator("[data-canvas-decision]:visible").getByRole("group", { name: "Acceptance choices for 89e772f6" });
+  await expect(inline.getByRole("radio", { name: "Accept this revision" })).toBeChecked();
+  await expect(inline.getByRole("button", { name: /send/i })).toHaveCount(0);
 });
 
 test("Canvas keeps shared filters in a compact disclosure and preserves selection", async ({ page }) => {
@@ -262,6 +293,12 @@ test("the Canvas inspector reaches dependencies beyond the graph cap with the ke
     await expect(pane.getByText("Overview scale", { exact: true })).toHaveAttribute("title", "Zoom in or use List to read labels");
     await expect(pane.locator(".explorer-edge-labels text").first()).toHaveCSS("visibility", "hidden");
     await expect(details.getByRole("button", { name: /Depends on .*Cycle partner/ })).toBeVisible();
+    await details.getByRole("button", { name: /Depends on .*Cycle partner/ }).press("Enter");
+    await details.getByRole("button", { name: "Isolate path" }).press("Enter");
+    await expect(pane.locator(".explorer-isolated .explorer-edges .explorer-highlight")).toHaveCount(1);
+    await expect(pane.locator("[data-canvas-trace]")).toContainText("Cycle partner");
+    await details.getByRole("button", { name: "Show all paths" }).press("Enter");
+    await expect(pane.locator("[data-canvas-trace]")).toBeHidden();
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(await page.evaluate(() => document.documentElement.clientWidth));
 });
@@ -387,9 +424,93 @@ test("the overview opens a reported next step and links its queue hold to GitHub
   await expect(detail.getByRole("button", { name: /send reply/i })).toHaveCount(0);
 });
 
+test("Overview filters ordinary next steps and keeps reported holds discoverable", async ({ page }) => {
+  await page.goto("/?workspace=triage&workstream=acceptance-desktop#overview-view");
+  const next = page.getByRole("region", { name: "Next steps" });
+  const ordinary = next.getByRole("button", { name: /Cycle partner/ });
+  await expect(ordinary).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search" }).fill("Scratch placement");
+  await expect(ordinary).toHaveCount(0);
+  await expect(next.getByRole("button", { name: /Scratch placement/ })).toBeVisible();
+});
+
+test("a successful scoped refresh removes evidence from the open hold detail", async ({ page }) => {
+  let allowed = true;
+  await page.route("**/api/v1/test/mac/view", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const checkedAt = new Date().toISOString();
+    body.context.holds[42] = allowed ? { coverage: "complete", rows: [{
+      title: "Mixed scope ruling", revision: "standing", subject: "https://github.com/example/work/issues/42", key: "release", state: "current",
+      source: { kind: "issue", url: "https://github.com/example/work/issues/42#issuecomment-99", excerpt: "Mixed scope excerpt",
+        digest: "a".repeat(64), checkedAt, expiresAt: new Date(Date.now() + 600000).toISOString() },
+    }] } : { coverage: "complete", rows: [] };
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/#overview-view");
+  await page.getByRole("region", { name: "Next steps" }).getByRole("button", { name: /Manual sign-off/ }).click();
+  const details = page.getByRole("dialog", { name: "Manual sign-off" });
+  await expect(details.getByText("Mixed scope excerpt")).toBeVisible();
+  allowed = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(details.getByText("Mixed scope excerpt")).toHaveCount(0);
+  await expect(details.getByRole("link", { name: "Evidence source" })).toHaveCount(0);
+  await expect(details.getByRole("link", { name: /Open issue #42/ })).toBeVisible();
+});
+
+test("Runs clears revoked sibling history and keeps its authorized local source", async ({ page }) => {
+  await page.clock.install();
+  let revoked = false;
+  await page.route("**/api/v1/test/mac/history?*", (route) => revoked && new URL(route.request().url()).searchParams.getAll("workstream").includes("fedora") ?
+    route.fulfill({ status: 404 }) : route.continue());
+  await page.route("**/api/v1/workstreams", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (revoked) body.workstreams = body.workstreams.filter(({ workstream }: { workstream: string }) => workstream !== "fedora");
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/#runs");
+  const runs = page.getByRole("region", { name: "Run history" });
+  await expect(runs.getByText("Fedora deployment", { exact: true })).toBeVisible();
+  await runs.locator(".shared-note").filter({ hasText: "Cross-workstream deployment verification" }).getByText("Shared source note", { exact: true }).click();
+  await expect(runs.getByText("Cross-workstream deployment verification", { exact: true })).toBeVisible();
+  revoked = true;
+  await page.clock.fastForward(16_000);
+  await expect(runs.getByText("Fedora deployment", { exact: true })).toHaveCount(0);
+  await expect(runs.getByText("Cross-workstream deployment verification", { exact: true })).toHaveCount(0);
+  await expect(runs.locator('a[href="https://github.com/example/work/pull/45"]')).toBeVisible();
+});
+
+test("Canvas keeps Graph focus on refresh and returns from a search result to the selected List row", async ({ page, browserName }) => {
+  let renamed = false;
+  await page.route("**/api/v1/triage/session-navigation/view", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (renamed) body.context.canvas.nodes.find(({ id }: { id: string }) => id === "session:scratch-worker").title = "Renamed scratch worker";
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/?workspace=triage&workstream=session-navigation#canvas/session%3Ascratch-worker");
+  const canvas = page.locator("#cockpit-canvas");
+  const node = canvas.locator('.explorer-node[data-canvas-id="session:scratch-worker"]');
+  await node.focus();
+  renamed = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(node).toHaveAccessibleName(/Renamed scratch worker/);
+  await expect(node).toBeFocused();
+  if (browserName === "firefox") {
+    await canvas.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "List", exact: true }).click();
+    await canvas.getByRole("searchbox", { name: "Search" }).fill("Scratch placement");
+    await canvas.locator("[data-canvas-results]").getByRole("button", { name: "Scratch placement", exact: true }).press("Enter");
+    const drawer = canvas.getByRole("dialog", { name: "Canvas inspector" });
+    await drawer.getByRole("button", { name: "Close details" }).press("Enter");
+    await expect(canvas.locator("[data-canvas-list]").getByRole("button", { name: "Scratch placement", exact: true })).toBeFocused();
+  }
+});
+
 test("the sample receiver acknowledges a chosen reply without changing the workstream", async ({ page }) => {
   await page.goto("/#decisions");
   const before = await (await page.request.get("/api/v1/test/mac/view")).json();
+  await page.getByText("Test a reply", { exact: true }).click();
   const buttons = page.getByRole("region", { name: "Try a reply" });
   await buttons.getByRole("button", { name: "Choose wait for another update" }).click();
   const confirmation = page.getByRole("dialog", { name: "Confirm decision reply" });
@@ -416,7 +537,9 @@ test("owner and viewer see every allowed choice and a separate queue hold", asyn
   await expect(inboxMetric.locator("../..").locator("dd")).toHaveText("2");
   await inboxMetric.click();
   await expect(page.getByRole("searchbox", { name: "Search" })).toHaveValue("");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await expect(finished).not.toBeChecked();
+  await finished.press("Escape");
   await expect(page.getByRole("heading", { name: "Which build should ship?" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Verify the Fedora result?" })).toHaveAttribute("href", /workstream=fedora#decisions\/fedora-check/);
   await expect(page.getByText("decision: wait", { exact: true })).toBeVisible();
@@ -426,10 +549,12 @@ test("owner and viewer see every allowed choice and a separate queue hold", asyn
   await expect(page.getByRole("link", { name: "Open Claude connection" })).toHaveAttribute("href", /pairingId=wait-pair/);
   await expect(page.getByRole("link", { name: "Open chat", exact: true })).toHaveAttribute("href", /pairingId=go-pair/);
   await expect(page.getByRole("region", { name: /Queue holds/ }).getByText("Manual sign-off")).toBeVisible();
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByLabel("Archive", { exact: true }).selectOption("all");
   await page.getByRole("searchbox", { name: "Search" }).fill("arbitrary search");
   await page.getByRole("link", { name: "Board", exact: true }).click();
   await page.getByRole("navigation", { name: "Workstream views" }).getByRole("link", { name: /^Decisions/ }).click();
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await expect(page.getByLabel("Archive", { exact: true })).toHaveValue("all");
   await expect(page.getByRole("searchbox", { name: "Search" })).toHaveValue("arbitrary search");
   await expect(page.getByRole("button", { name: /send/i })).toHaveCount(0);

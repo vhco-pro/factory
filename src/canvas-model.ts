@@ -3,7 +3,7 @@ import type { SourceEvidence } from "./context";
 import type { FilterRow } from "./filters";
 
 export type CanvasNode = { id: string; title: string; status: string; note?: string; source?: string;
-  target?: string; questionId?: string; hold?: number; blockers?: string[]; row: FilterRow };
+  target?: string; questionId?: string; hold?: number; blockers?: string[]; next?: string; owner?: string; row: FilterRow };
 export type CanvasEdge = { id: string; from: string; to: string; kind: "depends-on" | "decision-for" | "run-for" | "session-for" | "belongs-to";
   state?: "blocked" | "base-available" | "satisfied" | "unverified" | "conflict";
   source?: SourceEvidence; otherSources?: SourceEvidence[] };
