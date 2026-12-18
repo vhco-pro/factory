@@ -32,21 +32,27 @@ function key(value: string) {
   return createHash("sha256").update(value).digest("hex").slice(0, 16);
 }
 
-function sections(body: string) {
+function sections(body: string, rawSections?: Map<string, string[]>) {
   const found = new Map<string, string[]>();
   let current: string[] | undefined;
-  for (const line of linesOutsideMarkdownFences(body.split(/\r?\n/))) {
-    if (line === undefined) continue;
+  let raw: string[] | undefined;
+  const lines = body.split(/\r?\n/);
+  for (const [index, line] of [...linesOutsideMarkdownFences(lines)].entries()) {
+    if (line === undefined) { raw?.push(lines[index]); continue; }
     const heading = /^## (.+?)\s*#*\s*$/.exec(line);
     if (heading) {
       const name = heading[1].trim().toLowerCase();
       if (found.has(name)) throw new Error("Repeated workstream heading");
       current = [];
+      raw = [];
       found.set(name, current);
+      rawSections?.set(name, raw);
     } else if (/^# /.test(line)) {
       current = undefined;
+      raw = undefined;
     } else {
       current?.push(line);
+      raw?.push(lines[index]);
     }
   }
   return found;
@@ -110,27 +116,39 @@ function workItems(lines: string[], repository?: string) {
   });
 }
 
-function listItems(lines: string[]) {
+function listItems(lines: string[], rawItems?: string[][]) {
   const items: string[] = [];
   const contentIndents: number[] = [];
   let paragraphBreak = false;
-  for (const line of lines) {
+  let rawBreak = false;
+  for (const [index, line] of [...linesOutsideMarkdownFences(lines)].entries()) {
+    const original = lines[index];
+    const capture = () => {
+      const item = rawItems?.at(-1);
+      if (item) { if (rawBreak) item.push(""); item.push(original); }
+      rawBreak = false;
+    };
+    if (line === undefined) { capture(); continue; }
     if (!line.trim()) {
       paragraphBreak = true;
+      rawBreak = true;
       continue;
     }
     const whitespace = /^[ \t]*/.exec(line)![0];
     const indent = whitespace.replaceAll("\t", "    ").length;
     while (contentIndents.length && indent < contentIndents.at(-1)!) contentIndents.pop();
     const parentIndent = contentIndents.at(-1) ?? 0;
-    if (indent >= parentIndent + 4) continue;
+    if (indent >= parentIndent + 4) { capture(); continue; }
     const bullet = /^([-*+]|\d{1,9}[.)])( +)(\S.*)$/.exec(line.trimStart());
     if (contentIndents.length) {
       const newline = paragraphBreak ? "\n\n" : "\n";
       items[items.length - 1] += newline + line.slice(Math.min(contentIndents[0], whitespace.length)).trimEnd();
+      capture();
     } else if (bullet) {
       items.push(bullet[3]);
-    }
+      rawItems?.push([original]);
+      rawBreak = false;
+    } else if (!paragraphBreak) capture();
     paragraphBreak = false;
     if (bullet) {
       contentIndents.push(indent + bullet[1].length + bullet[2].length);
@@ -142,9 +160,10 @@ function listItems(lines: string[]) {
 function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, repository?: string) {
   const display = (value: string) => plain(value, 500, repository);
   const displayChoice = (value: string) => plain(value, repository ? Infinity : 500, repository);
-  const questions = listItems(lines)
-    .filter((source) => !/^(?:none|no (?:open|pending) (?:decisions|questions))[.!]?$/i.test(plain(source)));
-  return questions.map((source, questionIndex) => {
+  const rawItems: string[][] = [];
+  const questions = listItems(lines, rawItems).map((source, index) => ({ source, rawQuestion: rawItems[index].join("\n") }))
+    .filter(({ source }) => !/^(?:none|no (?:open|pending) (?:decisions|questions))[.!]?$/i.test(plain(source)));
+  return questions.map(({ source, rawQuestion }, questionIndex) => {
     const bold = /^\*\*([^\n]+?)\*\*\s*/.exec(source);
     const title = bold?.[1] ?? source;
     const detail = bold ? source.slice(bold[0].length) : source;
@@ -194,7 +213,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
       ...(revision ? { targetRevision: revision } : {}),
       channel,
       replyProblem: parsed.replyProblem,
-      rawQuestion: source,
+      rawQuestion,
       options: parsed.choices.map(({ authorization, replyChannel, ...choice }) => ({
         ...choice, label: displayChoice(choice.label), detail: displayChoice(choice.detail),
         ...(authorization ? { authorization: plain(authorization, Infinity, repository) } : {}),
@@ -1647,8 +1666,8 @@ function recorded(entries: Map<string, string[]>, publishedAt: string, ledgerUrl
   return { history, merged };
 }
 
-function workstreamSections(body: string) {
-  const entries = sections(body);
+function workstreamSections(body: string, rawSections?: Map<string, string[]>) {
+  const entries = sections(body, rawSections);
   const subSessions = entries.get("sub-sessions");
   const decisions = entries.get("open decisions");
   if (!subSessions || !decisions) throw new Error("The GitHub issue does not use the Mac workstream ledger format");
@@ -1817,7 +1836,8 @@ function retainedHistory(entries: Map<string, string[]>, markdown: string | unde
 
 function ticketQueue(lines: string[], repository: string, items: ReturnType<typeof workItems>, references: Map<number, ForgeReference>, rawDecisions?: Map<string, string>) {
   const queued = new Map<number, { number: number; title: string; next?: string; sessionId: string | null }>();
-  for (const item of listItems(lines)) {
+  const rawItems: string[][] = [];
+  for (const [index, item] of listItems(lines, rawItems).entries()) {
     const [link] = markdownLinks(item);
     const ref = link?.index === 0 ? referenceAt(repository, link.href) : undefined;
     if (ref?.kind !== "issue" || queued.has(ref.number) || references.get(ref.number)?.kind === "pull-request") continue;
@@ -1826,7 +1846,7 @@ function ticketQueue(lines: string[], repository: string, items: ReturnType<type
     const sessionId = items.find(({ session, issues }) =>
       !archivedActivity(plain(session.activity)) && issues.has(String(ref.number)))?.session.id ?? null;
     const next = plain(item.slice(link.end), 500, repository);
-    rawDecisions?.set(`hold-${ref.number}`, item);
+    rawDecisions?.set(`hold-${ref.number}`, rawItems[index].join("\n"));
     queued.set(ref.number, { number: ref.number, title, sessionId, ...(next ? { next } : {}) });
   }
   return [...queued.values()];
@@ -1863,14 +1883,15 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
   const blockedQuestions = new Set<string>();
   const rawDecisions = new Map<string, string>();
   const { workspaceId, workstreamId, source, observedAt, ledgerUrl } = context;
-  const { entries, subSessions, decisions } = workstreamSections(body);
+  const rawSections = new Map<string, string[]>();
+  const { entries, subSessions, decisions } = workstreamSections(body, rawSections);
   const repository = ledgerRepository(ledgerUrl);
   const items = workItems(subSessions, repository);
   const archivedLines = retainedHistory(entries, historyMarkdown);
   const archivedItems = archivedLines ? workItems(archivedLines, repository)
     .filter(({ session }) => archivedActivity(plain(session.activity))) : [];
   const imported = archivedItems.length ? reconcileArchivedWorkers(items, archivedItems) : [];
-  const questions = ownerQuestions(decisions, items, repository).map(({ replyProblem, rawQuestion, ...question }, index) => {
+  const questions = ownerQuestions(rawSections.get("open decisions") ?? decisions, items, repository).map(({ replyProblem, rawQuestion, ...question }, index) => {
     const id = "question-" + (index + 1);
     rawDecisions.set(id, rawQuestion);
     if (replyProblem) blockedQuestions.add(id);
@@ -1893,7 +1914,7 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
   }
   for (const reference of observations ?? []) references.set(reference.number, reference);
   const queueLines = entries.get("queue");
-  const queue = queueLines ? ticketQueue(queueLines, repository, items, references, rawDecisions) : undefined;
+  const queue = queueLines ? ticketQueue(rawSections.get("queue") ?? queueLines, repository, items, references, rawDecisions) : undefined;
   const sessions = items.map(({ session, issues }) => {
     const reference = references.get(Number([...issues][0]));
     return { ...session, ...(archivedActivity(plain(session.activity)) ? { archived: true } : {}),

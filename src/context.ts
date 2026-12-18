@@ -206,28 +206,41 @@ function rowsFor(open: Target | undefined, inventory: ContextInventory, report: 
   return result;
 }
 
-export function decisionEvidence(report: HubReport, inventory: ContextInventory, now: number, membership = new Set([report.workstreamId])) {
+type ContextReport = HubReport & { coordinatorSourceText?: Record<string, string> };
+export function questionEvidenceDigest(report: ContextReport, question: HubReport["questions"][number]) {
+  const raw = report.coordinatorSourceText?.[question.id];
+  return createHash("sha256").update(JSON.stringify(raw === undefined ? question : [question, raw])).digest("hex");
+}
+export function holdEvidenceDigest(report: ContextReport, hold: NonNullable<HubReport["queue"]>[number]) {
+  const raw = report.coordinatorSourceText?.[`hold-${hold.number}`];
+  return createHash("sha256").update(JSON.stringify(raw === undefined ? [hold.title, hold.next] : [hold.title, hold.next, raw])).digest("hex");
+}
+
+export function decisionEvidence(report: ContextReport, inventory: ContextInventory, now: number, membership = new Set([report.workstreamId])) {
   const repository = report.referenceRepository;
   const lookup = (subject: string, revision: string): Target => ({ subject: workItem(subject), key: "revision-acceptance", revision });
   const questions = Object.fromEntries(report.questions.map((question) => {
-    const digest = createHash("sha256").update(JSON.stringify(question)).digest("hex");
-    const binding = inventory.bindings.find((binding) => binding.questionId === question.id && binding.questionDigest === digest &&
-      localEvidence(binding.source, report.workstreamId, membership));
+    const digest = questionEvidenceDigest(report, question);
+    const bindings = inventory.bindings.filter((binding) => binding.questionId === question.id && localEvidence(binding.source, report.workstreamId, membership));
+    const binding = bindings.find((entry) => entry.questionDigest === digest);
     const draft = acceptanceDraft(question, repository);
     const reference = draft && referenceAt(repository, draft.address);
     const inferred = draft && reference && repository ? lookup(referenceUrl(repository, "issue", reference.number), draft.revision) : undefined;
-    return [question.id, rowsFor(binding ?? inferred, inventory, report, now, membership, !binding || observationCurrent(binding.source, now))];
+    return [question.id, rowsFor(binding ?? inferred, inventory, report, now, membership,
+      binding ? observationCurrent(binding.source, now) : bindings.length === 0)];
   }));
   const holds = Object.fromEntries((report.queue ?? []).flatMap((hold) => {
     if (!repository || !hold.next) return [];
     const subject = referenceUrl(repository, "issue", hold.number);
     const draft = holdAcceptanceDraft(hold, repository) ?? acceptanceDraft({ id: String(hold.number), sessionId: hold.sessionId, title: hold.title, reason: hold.next,
       source: subject, target: null, channel: null, options: [] }, repository);
-    const digest = createHash("sha256").update(JSON.stringify([hold.title, hold.next])).digest("hex");
-    const binding = inventory.holdBindings.find((entry) => entry.issueNumber === hold.number && entry.subject === workItem(subject) &&
-      entry.holdDigest === digest && localEvidence(entry.source, report.workstreamId, membership));
+    const digest = holdEvidenceDigest(report, hold);
+    const bindings = inventory.holdBindings.filter((entry) => entry.issueNumber === hold.number && entry.subject === workItem(subject) &&
+      localEvidence(entry.source, report.workstreamId, membership));
+    const binding = bindings.find((entry) => entry.holdDigest === digest);
     const open = binding ?? (draft && lookup(subject, draft.revision));
-    return open ? [[hold.number, rowsFor(open, inventory, report, now, membership, !binding || observationCurrent(binding.source, now))]] : [];
+    return open ? [[hold.number, rowsFor(open, inventory, report, now, membership,
+      binding ? observationCurrent(binding.source, now) : bindings.length === 0)]] : [];
   }));
   return { questions, holds };
 }

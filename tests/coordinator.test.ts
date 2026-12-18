@@ -183,3 +183,23 @@ test("qualification after the display boundary appears in the exact reply and a 
     expect(inbox.view(changed, true).receipts[0].state).toBe("superseded");
   } finally { inbox.close(); rmSync(scratch, { recursive: true, force: true }); }
 });
+
+test("a fenced source clause remains in the displayed authorization and any change invalidates delivery", () => {
+  const fenced = markdown.replace("with Codex.", "with Codex.\n\n  ```text\n  Destination: disposable-fixture\n  ```");
+  const initial = report(fenced);
+  const changed = report(fenced.replace("disposable-fixture", "different-fixture"));
+  expect(initial.questions[0].title).toBe(changed.questions[0].title);
+  const scratch = mkdtempSync(join(tmpdir(), "factory-coordinator-fence-source-"));
+  const journal = join(scratch, "journal.sqlite"), marker = join(scratch, "marker.sqlite");
+  dispatchJournal(journal, true, marker).close();
+  const inbox = coordinatorInbox(config, journal, marker);
+  try {
+    const displayed = inbox.view(initial, true).decisions.find(({ subject }) => subject === "question-1")!;
+    const choice = displayed.choices[0];
+    expect(choice.reply).toContain("Destination: disposable-fixture");
+    expect(choice.reply).toContain("```text");
+    expect(inbox.confirm(initial, displayed.key, choice.id, choice.proof)?.state).toBe("queued");
+    expect(inbox.take(changed)).toBeUndefined();
+    expect(inbox.view(changed, true).receipts[0].state).toBe("superseded");
+  } finally { inbox.close(); rmSync(scratch, { recursive: true, force: true }); }
+});

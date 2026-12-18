@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { decisionEvidence, readContext } from "../src/context";
+import { decisionEvidence, questionEvidenceDigest, holdEvidenceDigest, readContext } from "../src/context";
+import { prepareMarkdownReport } from "../src/markdown-ledger";
 import { canvasNeighborhood, type CanvasEdge } from "../src/canvas-model";
 import { projectCanvas } from "../src/canvas-projection";
 import { validateHubReport } from "../src/ledger";
@@ -84,6 +85,29 @@ test("a satisfied integration edge requires the exact current proposal revision"
     reason: "Awaits acceptance at local `12345678`." })) });
   expect(state(replacement, [dependency])).toBe("unverified");
   expect(state(replacement, [{ ...dependency, proposalRevision: "12345678" }])).toBe("satisfied");
+  const targetOnly = validateHubReport({ ...original, questions: [{ ...original.questions[0], source: undefined, target: subject, targetRevision: "12345678" }] });
+  expect(state(targetOnly, [dependency])).toBe("unverified");
+});
+
+test("verified Markdown bindings include full source scope beyond display and fenced text", () => {
+  const ledger = repository + "/issues/179";
+  const tail = "Check evidence before proceeding. ".repeat(22);
+  const markdown = `## Queue\n\n- [#318 Scratch placement](${subject}) Candidate awaits owner authorization. ${tail}Only the disposable fixture.\n\n## Open decisions\n\n- [#318](${subject}) authorize the checked request. ${tail}Only the disposable fixture.\n\n  \x60\x60\x60text\n  Scope: disposable fixture\n  \x60\x60\x60\n\n## Sub-sessions\n\n| Feature | State | Next step |\n| --- | --- | --- |`;
+  const prepare = (body: string) => prepareMarkdownReport(body, { workspaceId: "local", workstreamId: "mac", source: "Workstream", observedAt: checkedAt, ledgerUrl: ledger });
+  const first = prepare(markdown);
+  const second = prepare(markdown.replaceAll("disposable fixture", "different fixture"));
+  const question = first.questions[0];
+  const hold = first.queue![0];
+  expect(second.questions[0]).toEqual(question);
+  expect(second.queue![0]).toEqual(hold);
+  const inventory = readContext({ rulings: [ruling], bindings: [{ ...target, questionId: question.id, questionDigest: questionEvidenceDigest(first, question), source }],
+    holdBindings: [{ ...target, issueNumber: 318, holdDigest: holdEvidenceDigest(first, hold), source }] }, "mac");
+  const current = decisionEvidence(first, inventory, Date.parse(checkedAt));
+  expect(current.questions[question.id].rows[0].state).toBe("current");
+  expect(current.holds[318].rows[0].state).toBe("current");
+  const changed = decisionEvidence(second, inventory, Date.parse(checkedAt));
+  expect(changed.questions[question.id].rows).toEqual([]);
+  expect(changed.holds[318]).toBeUndefined();
 });
 
 test("projects a recorded dependency with evidence and bounds a large neighborhood", () => {

@@ -62,7 +62,7 @@ export function projectCanvas(report: FactoryReport, context: ContextInventory, 
     }
   }
   for (const question of report.questions) {
-    const target = sameRepository(question.source) ?? sameRepository(question.target ?? undefined);
+    const target = sameRepository(question.target ?? undefined) ?? sameRepository(question.source);
     const key = `question:${question.id}`;
     node(key, question.title, "open", "question", { note: question.reason, questionId: question.id,
       source: evidenceUrl(question.source), target }, { device: reportDevice(sessions.get(question.sessionId ?? "")?.host) });
@@ -94,7 +94,7 @@ export function projectCanvas(report: FactoryReport, context: ContextInventory, 
     }
   }
   for (const question of report.questions) {
-    const target = sameRepository(question.source);
+    const target = sameRepository(question.target ?? undefined) ?? sameRepository(question.source);
     const revision = acceptanceDraft(question, repository)?.revision ?? question.targetRevision;
     if (target && revision && /^[a-f0-9]{7,40}$/iu.test(revision)) recordProposal(target, revision);
   }
