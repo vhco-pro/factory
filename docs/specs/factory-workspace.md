@@ -202,6 +202,8 @@ For the live coordinator integration, the exact Fedora-built package at `004cc71
 
 R-16 verified AC-01, AC-04 and AC-09 at `0421db32`. It identified AC-02, AC-07, AC-08 and AC-10 defects involving cross-harness reply declarations, a duplicate acceptance path for malformed questions, losing the full source scope, incomplete replay evidence and stale proposal ancestry. AC-05 and AC-06 remain not verified and AC-03 remains untested. The exact candidate-artifact rehearsal separately observed the disposable Codex native user message and the isolated Fedora receipt and restart checks. The follow-up binds the complete source request, rejects a competing or cross-harness declaration, preserves the most complete verified excerpt at the same digest, and requires exact proposal identity for Integration satisfied. The corresponding tests exercise the complete authorization clause beyond the display limit and its later replacement.
 
+R-17 independently confirmed the fixes for cross-harness and malformed reply declarations, complete excerpt replay and the focused browser journeys at `cee3aafc`. It found that fenced source content was still omitted, explicit Markdown scope bindings could survive changes outside the display projection, and a proposal with an explicit target but no direct source was missed by Canvas ancestry checks. The follow-up preserves fenced content in the authority record, incorporates the full source in binding digests, and shares the explicit target resolution for graph and proposal verification. Tests exercise each reproduced case. The exact `cee3aafc` package separately passed the disposable native queue and compiled Fedora restart rehearsals.
+
 ## Test Plan
 
 | Criterion | Proof |
@@ -271,6 +273,7 @@ None. The Fedora target, public source repository and private deployment are the
 | 2026-12-18 | R-14 | implementation | `b60a752fbc02cc63e4c7bd985de3069e7371e8b2` | gpt-6.2-sol | procedural | 2 met, 5 not met, 2 untested, 1 advisory finding |
 | 2026-12-18 | R-15 | implementation | `00d637e7176780e3014bbc0a57d6b7e63ec8f9ee` | gpt-6.2-sol | procedural | 3 met, 3 not met, 1 not verified, 2 untested |
 | 2026-12-18 | R-16 | implementation | `0421db32493a839989417e07fed985eb46cfcd9d` | gpt-6.2-sol | procedural | 3 met, 4 not met, 2 not verified, 1 untested |
+| 2026-12-18 | R-17 | implementation | `cee3aafc8778f500606d375447de09e7bb34c1d5` | gpt-6.2-sol | procedural | 3 met, 4 not met, 2 not verified, 1 untested |
 
 ### R-1
 
@@ -935,6 +938,48 @@ EVIDENCE: Independent production-bundle probes mounted 30 nodes and 60 edges ini
 CRITERION: AC-10 An enrolled workstream's owner can choose and confirm a real source-recorded acceptance or authorization from Decisions or Canvas. Factory retains a revision-bound receipt, delivers the exact reply once to the configured native coordinator, and shows its acknowledgement after reconnect or restart. Source changes and denied identities prevent release, uncertain sends remain held, and the dashboard stays useful while the host is offline.
 VERDICT: not met
 EVIDENCE: All six coordinator tests and both browser receipt journeys passed. An independent probe confirmed an authorization request whose final clause restricted the operation to a disposable environment. The reply preview omitted that clause. The authoritative ledger was then changed to authorize production transfer. A fresh adapter poll returned HTTP 200 and released the unchanged confirmation. `src/markdown-ledger.ts:143` truncates decision text to 500 characters before `src/coordinator-inbox.ts:45-66,137-147` derives the decision identity and verifies release. A material source change beyond that boundary therefore survives confirmation. The probe used synthetic ledger responses and released no real native message.
+
+### R-17
+
+CRITERION: AC-01 Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
+VERDICT: met
+EVIDENCE: All three filter tests and both browser projects passed. The browser journeys verified retained filter preferences, independent archive visibility, attention counts, empty results and focus preservation after publication. Firefox required disabled subprocess sandboxes for the isolated fixture.
+
+CRITERION: AC-02 An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
+VERDICT: not met
+EVIDENCE: All eight coordinator tests and both browser projects passed. Independent ledger probes confirmed that cross-harness declarations and competing malformed holds no longer offer executable choices. However, an authorization request containing a fenced command offered approval while omitting that command from the recorded request and reply preview. `src/markdown-ledger.ts:35-39` discards fenced content before capturing the source text.
+
+CRITERION: AC-03 A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
+VERDICT: untested
+EVIDENCE: All three dispatch tests passed, including restoration of a backup predating accepted and unconfirmed attempts. Both browser projects passed the recording-adapter delivery journey. The repository provides a native Codex rehearsal but lacks an adequate equivalent native Claude delivery check. Neither native provider was exercised during this review.
+
+CRITERION: AC-04 Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+VERDICT: met
+EVIDENCE: All four history tests and both browser projects passed. Independent publication and browser probes verified that an undated run displays Date not recorded and retains its exact work-item link. Selecting Fedora alone withheld the shared note while preserving its PR source. Both browser projects verified the reciprocal Mac-only case.
+
+CRITERION: AC-05 The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
+VERDICT: not verified
+EVIDENCE: All eight store tests passed. The exact candidate adapter archive built, passed checksum verification and both extracted entry points executed. With the Factory review services stopped, 66 incumbent CLI, preparation and store tests passed at export commit `662582e1`. Five predecessor store tests passed at `a6886b6f`, including matching-store restart and receipt retention. The exact candidate image builder exited 127 because Podman was unavailable. The OCI artifact and deployment smoke check remain unverified.
+
+CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history, enforce current access and prevent duplicate dispatch.
+VERDICT: not verified
+EVIDENCE: The local API and file-backed dispatch recovery tests passed. `deploy/README.md:13-24` provides the offline recovery and independent cutover rehearsal procedure. Execution of that procedure on a disposable Fedora service and independent tailnet client was unavailable in this review environment.
+
+CRITERION: AC-07 Before choosing a reply, an owner can read a verified applicable prior decision and its exact evidence from a question or hold. Current, superseded, conflicting, unresolved and stale records are distinguishable. Workstream access protects records, excerpts, links, metadata and indirect discovery. Reading or changing evidence grants no reply authority.
+VERDICT: not met
+EVIDENCE: All ten context tests passed, including preservation of a complete excerpt after a shorter replay. An independent public-ledger projection probe changed the material scope of an authorization request beyond its display limit. The question remained byte-identical in the projected report, and its previous scope-bound ruling still returned as Current. `src/context.ts:213-219` derives applicability from the truncated question instead of the complete recorded request.
+
+CRITERION: AC-08 Desktop and narrow Canvas users can find a work item, identify its blockers, follow a labelled dependency and read its source with a synchronized selection in Graph, List and inspector. Keyboard-only operation reaches the same evidence and controls as pointer operation. Only authorized, evidenced nodes and relationships appear.
+VERDICT: not met
+EVIDENCE: Both browser projects passed dependency navigation, keyboard pagination and restored inspector-link focus. An independent API projection probe supplied a replacement proposal with an explicit target issue and revision. Canvas associated the question with the correct issue but displayed integration as satisfied using ancestry evidence referring to the previous proposal. `src/canvas-projection.ts:64-70,96-108` recognizes the question target for navigation but omits it from proposal verification. No screen-reader rehearsal was performed.
+
+CRITERION: AC-09 Initial Canvas neighborhoods and expansions stay within the mounting budgets. An unchanged node keeps its position across selection and ordinary refresh. Labels and direction remain readable for the representative path, high fan-out and cycle fixtures. In production builds at the stated budgets, selecting a shown node or toggling Graph/List updates the inspector within 100 ms p95 on the desktop reference and 200 ms p95 on the narrow reference. A same-origin expansion of data already received paints within 300 ms p95 on both.
+VERDICT: met
+EVIDENCE: Independent production-bundle probes mounted 30 nodes and 60 edges initially and 80 nodes and 160 edges after expansion. Thirty warmed keyboard repetitions per interaction measured selection, Graph/List and final expansion p95s of 31.1, 31.1 and 19.6 ms in desktop Chromium, 24, 27 and 18 ms in narrow Firefox, and 48.9, 30.7 and 26.9 ms in narrow Chromium with fourfold CPU throttling. Coordinates survived selection, expansion and source refresh. Screenshots at 100% and Fit retained a readable relationship caption and highlighted directed path. The synthetic fixture ran on an arm64 Mac17,9 with macOS 26.6.2. The compressed JavaScript measured 46,224 bytes.
+
+CRITERION: AC-10 An enrolled workstream's owner can choose and confirm a real source-recorded acceptance or authorization from Decisions or Canvas. Factory retains a revision-bound receipt, delivers the exact reply once to the configured native coordinator, and shows its acknowledgement after reconnect or restart. Source changes and denied identities prevent release, uncertain sends remain held, and the dashboard stays useful while the host is offline.
+VERDICT: not met
+EVIDENCE: All eight coordinator tests and both browser receipt journeys passed. An independent API probe confirmed a synthetic authorization request containing a fenced command, then changed that command's destination in the authoritative ledger. The fresh adapter poll released the existing confirmation. `src/markdown-ledger.ts:35-39,1873-1876` omits fenced content from the source identity used by `src/coordinator-inbox.ts:61-73,154-164`. The probe used a disposable journal and released no real native message.
 
 ## Sources
 
