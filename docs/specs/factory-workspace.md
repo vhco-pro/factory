@@ -164,7 +164,7 @@ Restored private reads require current membership and revocation state verified 
 - [ ] AC-01: Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
 - [x] AC-02: An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
 - [ ] AC-03: A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
-- [ ] AC-04: Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+- [x] AC-04: Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
 - [ ] AC-05: The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
 - [ ] AC-06: Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history, enforce current access and prevent duplicate dispatch.
 - [ ] AC-07: Before choosing a reply, an owner can read a verified applicable prior decision and its exact evidence from a question or hold. Current, superseded, conflicting, unresolved and stale records are distinguishable. Workstream access protects records, excerpts, links, metadata and indirect discovery. Reading or changing evidence grants no reply authority.
@@ -182,6 +182,8 @@ Follow-up proof for R-14 covers assigned Board focus after publication, separate
 The native Codex Canvas rehearsal used the Fedora-built `b60a752f` adapter and two disposable authenticated conversations. The intended conversation acknowledged the exact reply and its sibling refused it. In a separate closure rehearsal both conversations refused, no reply was released, and the claim remained recorded. The file-backed recovery test restores a report backup predating both accepted and unconfirmed attempts, rejects an older journal and verifies neither attempt can be released again after reconnection. These observations cover the Codex and local backup portions of AC-03. Native Claude, matched Mac store and independent Fedora recovery proofs remain open.
 
 The private Fedora preview also exposes a labelled **Test a reply** action from the Canvas toolbar when a sample receiver is configured. Desktop Chromium and narrow Firefox exercised cancellation, confirmation and the resulting receipt alongside a real revision-bound local hold draft. The sample receiver has its own endpoint and does not change the live report.
+
+R-15 verified AC-02, AC-04 and AC-09 at `00d637e7`. AC-01, AC-07 and AC-08 still require refresh and observation-identity repairs. AC-05 was not verified and AC-03 and AC-06 remain untested. The exact Fedora-built adapter subsequently acknowledged the Canvas reply in a disposable Codex conversation, denied the sibling and denied both after report closure while retaining the claim. The exact staged OCI archive passed its smoke checks on Fedora, and the live preview passed the desktop and narrow browser journeys.
 
 ## Test Plan
 
@@ -249,6 +251,7 @@ None. The Fedora target, public source repository and private deployment are the
 | 2026-12-17 | R-12 | implementation | `98f3f5d9f9816215f0582bc26019241d36a1d657` | gpt-6.2-sol | procedural | 1 met, 5 not met, 1 not verified, 2 untested |
 | 2026-12-17 | R-13 | implementation | `d230611f672217b4529a6c2e404ab24876d0e536` | gpt-6.2-sol | procedural | 1 met, 5 not met, 1 not verified, 2 untested |
 | 2026-12-18 | R-14 | implementation | `b60a752fbc02cc63e4c7bd985de3069e7371e8b2` | gpt-6.2-sol | procedural | 2 met, 5 not met, 2 untested, 1 advisory finding |
+| 2026-12-18 | R-15 | implementation | `00d637e7176780e3014bbc0a57d6b7e63ec8f9ee` | gpt-6.2-sol | procedural | 3 met, 3 not met, 1 not verified, 2 untested |
 
 ### R-1
 
@@ -833,6 +836,44 @@ SEVERITY: should-fix
 WHERE: Design, Canvas: follow a blocker to its source
 EVIDENCE: Independent 503 refresh probes in both browsers retained the authorized graph and displayed its stale status. Neither exposed the specified Retry action. The automatic refresh recovered after 15 seconds.
 PROPOSAL: Provide the specified Retry action when Canvas refresh fails.
+
+### R-15
+
+CRITERION: AC-01 Shared filters hide finished work in active collections, can restore it independently of archive visibility, and agree across desktop and phone work views including Runs. Pending decisions and source-recorded holds remain discoverable when their parents are hidden.
+VERDICT: not met
+EVIDENCE: The filter, archive, attention count and assigned Board focus tests passed in both browsers. An independent List probe focused a session and published a new report changing its name while retaining its ID. Both browsers displayed the updated row but moved focus to the Workstream queue heading. `src/dashboard.ts:1244,1269` requires an unchanged name to preserve focus, contrary to the refresh requirement.
+
+CRITERION: AC-02 An owner can find every current decision in an authorized workstream and see all valid choices, the recommendation, and the exact destination and reply before confirming. Viewers and stale, malformed or unverified records gain no send authority. A user without membership cannot discover another workstream's records, links, metadata or counts.
+VERDICT: met
+EVIDENCE: Both browser projects passed the decision and confirmation journeys. An independent private API probe observed zero offers before adapter liveness, HTTP 403 for viewer confirmation, 422 for an unknown binding, 409 for a replaced question and zero offers for incomplete or expired declarations. Hidden and absent workstreams returned identical 404 responses. The rendered Claude handoff included the active-conversation instruction. The checks used disposable accounts and a recording adapter.
+
+CRITERION: AC-03 A confirmed reply reaches only its exact enrolled conversation and still-open native question. Claude and Codex each have real proof for their supported subtype. Publisher credentials, revoked devices, replaced decisions, races, retries and recovery from stale backups cannot cause an unauthorized, duplicate or wrong-target send.
+VERDICT: untested
+EVIDENCE: `bun test tests/dispatch.test.ts` passed all three tests, including the new file-backed restore of a report predating accepted and unconfirmed attempts. Both attempts remained unavailable after reconnecting, and the older journal was refused. The browser receipt tests passed with a recording adapter. The repository contains a native Codex rehearsal but lacks an adequate equivalent native Claude delivery check. Neither native provider was exercised in this review.
+
+CRITERION: AC-04 Runs distinguishes reported runs, deliveries and archived sessions with concise status, time and evidence rows. Shared, proven observations show their note once for eligible workstreams and retain separately scoped evidence when the note is withheld.
+VERDICT: met
+EVIDENCE: Both browser projects passed the history journeys, including distinct row kinds, separate CI and work-item links, a work-item-only run, and the scoped Mac source. Independent browser probes selected Fedora alone and verified that its source remained available while the shared note was absent. All four history unit tests passed, including date ordering and observation correction.
+
+CRITERION: AC-05 The public build and release paths produce the exact server image and adapter assets used in verification. Factory consumes successive authorized reports, rejects older replacements, shows stale observations and rebuilds retained history with original IDs and evidence. The existing vh-adlc workflow and matched Mac stores work with Factory stopped.
+VERDICT: not verified
+EVIDENCE: All eight store tests passed, including the existing-store migration. An independent publication and reopen probe retained the original archived session, delivery and run IDs and evidence after a partial report. Older replacement and unknown schema requests returned 409 and 422. The exact-commit adapter archive built, its checksum verified and its extracted entry point executed. The candidate image builder stopped because Podman was unavailable. With Factory stopped, 66 incumbent CLI, preparation and store tests passed at export commit `662582e169af8626ac07803c72b9851fbccc48e5`. The OCI smoke check and matched Mac installation recovery checks remain unverified.
+
+CRITERION: AC-06 Independently allowed clients reach the stable trusted hostname, start a fresh session and read their authorized retained work on Fedora with the Mac absent from the request path. Denied clients get no private data. A failed cutover and an offline console restore preserve report history, enforce current access and prevent duplicate dispatch.
+VERDICT: untested
+EVIDENCE: Local API access and dispatch recovery tests passed. The new restore test establishes refusal of an older journal and prevention of reply replay. `deploy/README.md` still lacks an adequate offline recovery procedure that restores a pre-revocation backup, verifies current membership and reopens private reads. The independent Fedora hostname, ingress and failed-cutover journeys were not exercised.
+
+CRITERION: AC-07 Before choosing a reply, an owner can read a verified applicable prior decision and its exact evidence from a question or hold. Current, superseded, conflicting, unresolved and stale records are distinguishable. Workstream access protects records, excerpts, links, metadata and indirect discovery. Reading or changing evidence grants no reply authority.
+VERDICT: not met
+EVIDENCE: The expanded-excerpt replay fix passed. An independent private API probe then replayed the same source URL, digest, scope, decision key and revision with a corrected display title, changing "Accept exact proposal" to "Accept the exact proposal". Both the question and hold returned two conflicting records. `src/context.ts:145` includes the display title in observation identity, so an unchanged authoritative source can still become a spurious conflict.
+
+CRITERION: AC-08 Desktop and narrow Canvas users can find a work item, identify its blockers, follow a labelled dependency and read its source with a synchronized selection in Graph, List and inspector. Keyboard-only operation reaches the same evidence and controls as pointer operation. Only authorized, evidenced nodes and relationships appear.
+VERDICT: not met
+EVIDENCE: The dependency, pagination, Graph and List selection, narrow caption focus and manual retry tests passed. An independent browser probe focused the inspector's Dependency source link and published an updated title for the selected work item. The same evidence link remained visible, but Chromium moved focus to the Canvas navigation link and Firefox lost focus to the document body. `src/canvas.ts:409-422` only restores controls carrying a Canvas action and ID. Evidence links are excluded. No screen-reader check was performed.
+
+CRITERION: AC-09 Initial Canvas neighborhoods and expansions stay within the mounting budgets. An unchanged node keeps its position across selection and ordinary refresh. Labels and direction remain readable for the representative path, high fan-out and cycle fixtures. In production builds at the stated budgets, selecting a shown node or toggling Graph/List updates the inspector within 100 ms p95 on the desktop reference and 200 ms p95 on the narrow reference. A same-origin expansion of data already received paints within 300 ms p95 on both.
+VERDICT: met
+EVIDENCE: Independent Playwright probes of the production bundle mounted 30 nodes and 60 edges initially and 80 nodes and 160 edges after expansion. Over 30 warmed keyboard inputs per interaction, selection, Graph/List and expansion p95s were respectively 29.2, 31.1 and 31.7 ms in desktop Chromium, 39, 26 and 34 ms in narrow Firefox, and 48.3, 26.9 and 36.9 ms in narrow Chromium with fourfold CPU throttling. Tracked coordinates survived selection, expansion and real report refresh. Screenshots at 100% and Fit retained a readable relationship caption and highlighted directed path. Keyboard pagination and manual retry also passed. The dense graph was synthetic. Firefox required disabled subprocess sandboxes for the isolated loopback fixture.
 
 ## Sources
 
