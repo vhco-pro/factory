@@ -573,7 +573,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
       selectedEdge = id;
       draw();
       if (narrow.matches && !dialog.open) {
-        const opener = zone?.querySelector<HTMLElement>(`[data-canvas-action="edge"][data-canvas-id="${CSS.escape(id)}"]`);
+        const opener = trigger instanceof HTMLButtonElement && trigger.isConnected && !trigger.closest("[hidden]") ? trigger :
+          zone?.querySelector<HTMLElement>(`[data-canvas-action="edge"][data-canvas-id="${CSS.escape(id)}"]`);
         openDetails(opener ?? one('[data-canvas-action="details"]'));
       }
       const area = dialog.open ? dialog : inspector;

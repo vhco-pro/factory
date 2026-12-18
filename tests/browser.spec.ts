@@ -49,6 +49,7 @@ test("work filters persist between Board, List, Canvas and Runs and recover from
   await expect(page.locator("#cockpit-runs").getByText("CI run #44", { exact: true })).toBeVisible();
   const run = page.locator("#cockpit-runs article").filter({ hasText: "CI run #44" });
   await expect(run.getByRole("link", { name: "Source" })).toHaveAttribute("href", "https://github.com/example/work/actions/runs/44");
+  await expect(run.getByRole("link", { name: "Work item" })).toHaveAttribute("href", "https://github.com/example/work/issues/43");
   await expect(page.locator("#cockpit-runs").getByRole("link", { name: /PR #44$/ })).toBeVisible();
   await page.getByRole("searchbox", { name: "Search" }).fill("#45");
   await expect(page.locator("#cockpit-runs").getByText("Mac deployment", { exact: true })).toBeVisible();
@@ -166,6 +167,21 @@ test("the Canvas follows a dependency and the inbox shows related evidence befor
   await expect(question.getByRole("group", { name: "Acceptance choices for 90e3aa78" }).getByRole("radio")).toHaveCount(3);
   await inspector.getByRole("button", { name: "Back to item" }).click();
   await expect(review).toBeFocused();
+});
+
+test("the narrow Canvas returns keyboard focus to its visible relationship caption", async ({ page, browserName }) => {
+  test.skip(browserName !== "firefox", "The caption focus return concerns the narrow inspector drawer.");
+  await page.goto("/?workspace=triage&workstream=acceptance-phone#canvas/ticket%3A318");
+  const canvas = page.locator("#cockpit-canvas");
+  await canvas.getByRole("group", { name: "Canvas view" }).getByRole("button", { name: "Graph", exact: true }).click();
+  await canvas.getByRole("button", { name: "Fit", exact: true }).click();
+  const caption = canvas.locator("[data-canvas-trace]");
+  await expect(caption).toBeVisible();
+  await caption.press("Enter");
+  const inspector = canvas.getByRole("dialog", { name: "Canvas inspector" });
+  await expect(inspector.getByRole("link", { name: "Dependency source" })).toBeVisible();
+  await inspector.getByRole("button", { name: "Close details" }).press("Enter");
+  await expect(caption).toBeFocused();
 });
 
 test("the inbox selects a queue hold and Canvas shares its revision-bound local draft", async ({ page, browserName }) => {
@@ -360,6 +376,16 @@ test("an unavailable refresh keeps the prior evidence and clears its current bad
   await expect(page.locator("#read-status").getByText("Stale", { exact: true })).toBeVisible();
   await expect(evidence.getByText("Applicability unverified · Last checked evidence", { exact: true })).toBeVisible();
   await expect(evidence.getByRole("link", { name: "Evidence source" })).toBeVisible();
+  await page.evaluate(() => { location.hash = "#canvas/ticket%3A318"; });
+  const selected = page.locator('.explorer-node[data-canvas-id="ticket:318"]');
+  await expect(selected).toHaveAttribute("aria-pressed", "true");
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  outage = false;
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await expect(page.locator("#read-status").getByText("Fresh", { exact: true })).toBeVisible();
+  await expect(selected).toHaveAttribute("aria-pressed", "true");
 });
 
 test("an acceptance hold shows choices and keeps its draft bound to the reviewed revision", async ({ page, browserName }) => {
@@ -522,6 +548,23 @@ test("assigned issues and linked runs remain useful across work views", async ({
   await page.goto("/#runs");
   const run = page.locator("#cockpit-runs article").filter({ hasText: "Issue-linked run" });
   await expect(run.getByRole("link", { name: "Work item" })).toHaveAttribute("href", "https://github.com/example/work/issues/42");
+});
+
+test("Board preserves the focused assigned issue across a published update", async ({ page, browserName }) => {
+  const workstream = browserName === "firefox" ? "board-focus-phone" : "board-focus-desktop";
+  await page.goto(`/?workspace=triage&workstream=${workstream}#board`);
+  const assigned = page.locator('#cockpit-board [data-work-kind="ticket"][data-work-id="320"]');
+  await expect(assigned).toBeVisible();
+  await assigned.focus();
+  const scope = "/api/v1/triage/" + workstream;
+  const { report } = await (await page.request.get(scope + "/view")).json() as { report: FactoryReport };
+  const response = await page.request.post(scope + "/reports", { headers: { authorization: `Bearer ${publisher}` },
+    data: { protocol: 1, epoch: "fixture", sequence: 2, report: { ...report,
+      queue: report.queue?.map((row) => row.number === 320 ? { ...row, title: "Updated assigned placement" } : row) } } });
+  expect(response.status()).toBe(201);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(assigned).toContainText("Updated assigned placement");
+  await expect(assigned).toBeFocused();
 });
 
 test("the sample receiver acknowledges a chosen reply without changing the workstream", async ({ page }) => {

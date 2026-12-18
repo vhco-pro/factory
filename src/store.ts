@@ -20,10 +20,17 @@ export function reportStore(path: string) {
       workspace TEXT NOT NULL, workstream TEXT NOT NULL, epoch TEXT NOT NULL, sequence INTEGER NOT NULL,
       digest TEXT NOT NULL, revision INTEGER NOT NULL,
       PRIMARY KEY (workspace, workstream, epoch, sequence)
-    ) STRICT;`);
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS report_history (
+      workspace TEXT NOT NULL, workstream TEXT NOT NULL, epoch TEXT NOT NULL,
+      revision INTEGER NOT NULL, body TEXT NOT NULL, received_at INTEGER NOT NULL,
+      PRIMARY KEY (workspace, workstream, epoch, revision)
+    ) STRICT;
+    INSERT OR IGNORE INTO report_history
+      SELECT workspace, workstream, epoch, revision, body, received_at FROM reports;`);
   const get = db.query<Stored, [string, string, string]>(`SELECT sequence, digest, revision, body, received_at FROM reports
     WHERE workspace = ? AND workstream = ? AND epoch = ?`);
-  const history = db.query<Pick<Stored, "body" | "received_at">, [string, string, string]>(`SELECT body, received_at FROM reports
+  const history = db.query<Pick<Stored, "body" | "received_at">, [string, string, string]>(`SELECT body, received_at FROM report_history
     WHERE workspace = ? AND workstream = ? ORDER BY epoch = ? DESC, received_at DESC, revision DESC, epoch`);
   const receipt = db.query<Pick<Stored, "digest" | "revision">, [string, string, string, number]>(`SELECT digest, revision FROM publication_receipts
     WHERE workspace = ? AND workstream = ? AND epoch = ? AND sequence = ?`);
@@ -31,6 +38,7 @@ export function reportStore(path: string) {
     ON CONFLICT (workspace, workstream, epoch) DO UPDATE SET sequence=excluded.sequence, digest=excluded.digest,
     revision=excluded.revision, body=excluded.body, received_at=excluded.received_at`);
   const save = db.query("INSERT INTO publication_receipts VALUES (?, ?, ?, ?, ?, ?)");
+  const retain = db.query("INSERT INTO report_history VALUES (?, ?, ?, ?, ?, ?)");
   const publish = db.transaction((publication: Publication) => {
     const { workspace, workstream, epoch, sequence, report, receivedAt } = publication;
     const scope = [workspace, workstream, epoch] as const;
@@ -45,6 +53,7 @@ export function reportStore(path: string) {
     }
     const revision = (prior?.revision ?? 0) + 1;
     put.run(...scope, sequence, digest, revision, body, receivedAt);
+    retain.run(...scope, revision, body, receivedAt);
     save.run(...scope, sequence, digest, revision);
     return { status: "accepted", digest, revision } as const;
   });

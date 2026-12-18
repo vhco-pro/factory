@@ -143,14 +143,17 @@ function uniqueRulings(inventory: ContextInventory, report: HubReport, membershi
   });
   const targetKey = (target: Target | undefined) => target && [target.subject, target.key, target.revision];
   const observations = new Map(allowed.map((row) => [row.id, JSON.stringify([targetKey(row), row.title, targetKey(row.relatedTo),
-    row.source.kind, row.source.url, row.source.digest, row.source.excerpt, row.scope])]));
+    row.source.kind, row.source.url, row.source.digest, row.scope])]));
   const records = new Map<string, typeof allowed[number]>();
   const aliases = new Map<string, string>();
   for (const row of allowed) {
     const key = JSON.stringify([observations.get(row.id), row.replaces && (observations.get(row.replaces) ?? row.replaces)]);
     const previous = records.get(key);
     aliases.set(row.id, previous?.id ?? row.id);
-    if (!previous || Date.parse(row.source.checkedAt) > Date.parse(previous.source.checkedAt)) {
+    const newer = previous && Date.parse(row.source.checkedAt) > Date.parse(previous.source.checkedAt);
+    const moreComplete = previous && Date.parse(row.source.checkedAt) === Date.parse(previous.source.checkedAt) &&
+      row.source.excerpt.length > previous.source.excerpt.length;
+    if (!previous || newer || moreComplete) {
       records.set(key, { ...row, id: previous?.id ?? row.id });
     }
   }

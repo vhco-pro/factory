@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { reportStore } from "../src/store";
 import { privateWorkspace, streamConfig } from "../src/private-api";
 import { publishWorkstream } from "../src/publish";
@@ -190,4 +194,48 @@ test("a new publication epoch retains earlier history without exposing its old q
   ]);
   expect(JSON.stringify(response)).not.toContain("Old question");
   store.close();
+});
+
+test("successive partial reports retain history from an existing store with original IDs and links", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "factory-history-upgrade-"));
+  const path = join(directory, "reports.sqlite");
+  let store = reportStore(path);
+  const now = Date.parse(report.observedAt) + 1_000;
+  const owner = key("owner");
+  const api = () => privateWorkspace(store, { origin, clock: () => now,
+    streams: [{ workspace: "local", workstream: "mac", epoch: "current", publisher, owner }] });
+  const publish = (sequence: number, snapshot: unknown) => api()(new Request(origin + "/api/v1/local/mac/reports", {
+    method: "POST", headers: { authorization: `Bearer ${publisher}`, "content-type": "application/json" },
+    body: JSON.stringify({ protocol: 1, epoch: "current", sequence, report: snapshot }),
+  }));
+  const history = () => api()(new Request(origin + "/api/v1/local/mac/history?workstream=mac",
+    { headers: { authorization: `Basic ${btoa("owner:" + owner)}` } }));
+  const delivery = { id: "retained", title: "Complete delivery", recordedAt: report.observedAt, source: "https://github.com/example/work/pull/42" };
+  const complete = { ...report, historyCoverage: "complete", deliveries: [delivery] };
+  const partial = { ...report, historyCoverage: "partial", deliveries: [] };
+  try {
+    expect((await publish(1, complete)).status).toBe(201);
+    store.close();
+    // Reproduce the incumbent schema using only our disposable fixture.
+    const old = new Database(path);
+    old.exec("DROP TABLE IF EXISTS report_history");
+    old.close();
+    store = reportStore(path);
+    expect((await publish(2, partial)).status).toBe(201);
+    expect((await publish(2, partial)).status).toBe(200);
+    expect(store.read("local", "mac", "current")?.report.deliveries).toEqual([]);
+    const read = await (await history()).json();
+    expect(read.reports.flatMap(({ deliveries }: { deliveries: unknown[] }) => deliveries))
+      .toMatchObject(validateHubReport(complete).deliveries);
+    // A later correction supersedes the earlier description of the same stable ID.
+    expect((await publish(3, { ...complete, deliveries: [{ ...delivery, title: "Corrected delivery" }] })).status).toBe(201);
+    store.close();
+    store = reportStore(path);
+    const corrected = await (await history()).json();
+    expect(corrected.reports.flatMap(({ deliveries }: { deliveries: unknown[] }) => deliveries))
+      .toMatchObject([{ ...validateHubReport(complete).deliveries[0], title: "Corrected delivery" }]);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

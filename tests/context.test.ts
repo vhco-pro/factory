@@ -51,6 +51,10 @@ test("replayed observations share one ruling for a question and hold, including 
   const current = view([ruling, duplicate]);
   expect(current.questions.hold.rows.map(({ state }) => state)).toEqual(["current"]);
   expect(current.holds[318].rows.map(({ state }) => state)).toEqual(["current"]);
+  const expanded = { ...duplicate, source: { ...source, excerpt: source.excerpt + " and its verification." } };
+  const replay = view([ruling, expanded]);
+  expect(replay.questions.hold.rows).toHaveLength(1);
+  expect(replay.holds[318].rows[0]).toMatchObject({ state: "current", source: { excerpt: expanded.source.excerpt } });
   const replacement = { ...ruling, id: "replacement", replaces: duplicate.id, source: { ...source, digest: "c".repeat(64) } };
   expect(view([ruling, duplicate, replacement]).questions.hold.rows.map(({ state }) => state)).toEqual(["current", "superseded"]);
   expect(view([ruling, { ...replacement, replaces: undefined }]).holds[318].rows.map(({ state }) => state)).toEqual(["conflict", "conflict"]);

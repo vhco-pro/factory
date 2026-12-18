@@ -596,6 +596,9 @@ function privateDashboard(config: BrowserConfig) {
     } : undefined,
     unmountDecision() { canvasDecision?.host.replaceChildren(); canvasDecision = undefined; },
   });
+  element("read-status").addEventListener("click", (event) => {
+    if (event.target instanceof Element && event.target.closest("[data-retry-refresh]")) void check();
+  });
   filterToggle.addEventListener("click", () => {
     const open = filterToggle.getAttribute("aria-expanded") !== "true";
     filterToggle.setAttribute("aria-expanded", String(open));
@@ -1346,6 +1349,22 @@ function privateDashboard(config: BrowserConfig) {
     return "";
   }
 
+  function renderWorkSurface(pane: HTMLElement, markup: string) {
+    const active = document.activeElement;
+    const selector = "[data-work-id], [data-next-issue]";
+    const item = active && pane.contains(active) ?
+      active.closest<HTMLElement>(selector) ?? active.closest("li")?.querySelector<HTMLElement>(selector) : undefined;
+    const address = active instanceof HTMLAnchorElement ? active.getAttribute("href") : null;
+    pane.innerHTML = markup;
+    if (!item) return;
+    const { workId, workKind, nextIssue } = item.dataset;
+    const replacement = [...pane.querySelectorAll<HTMLElement>(selector)].find(({ dataset }) =>
+      dataset.workId === workId && dataset.workKind === workKind && dataset.nextIssue === nextIssue);
+    const replacementLink = address && [...(replacement?.closest("li")?.querySelectorAll<HTMLAnchorElement>("a") ?? [])]
+      .find((anchor) => anchor.getAttribute("href") === address);
+    (replacementLink || replacement)?.focus({ preventScroll: true });
+  }
+
   function renderOverview(report: HubReport, filtered: HubReport) {
     const active = items.filter(({ lane }) => lane === "active");
     const list = (rows: WorkItem[], empty: string) => rows.length ? `<ul class="overview-items">${rows.map((item) =>
@@ -1355,7 +1374,7 @@ function privateDashboard(config: BrowserConfig) {
     const visible = new Set(filtered.queue?.map(({ number }) => number));
     const upcoming = (report.queue ?? []).filter(({ number, next }) => next && (visible.has(number) || holdNumbers.has(number))).toSorted((left, right) =>
       Number(holdNumbers.has(right.number)) - Number(holdNumbers.has(left.number)));
-    overview.innerHTML = `<div class="overview-columns">
+    renderWorkSurface(overview, `<div class="overview-columns">
       <section class="panel overview-card inbox"><div class="overview-heading"><h2>${icon("message-circle-question-mark", true)} Needs you</h2><a href="#decisions" data-open-inbox>Open inbox ${icon("arrow", true)}</a></div>
       ${list(items.filter(({ lane }) => lane === "decisions").slice(0, 3), "No unanswered questions match this view.")}
       <a class="hold-count" id="overview-hold-count" href="#decisions" data-open-inbox hidden></a></section>
@@ -1364,19 +1383,19 @@ function privateDashboard(config: BrowserConfig) {
       <section class="panel overview-card next-steps" aria-labelledby="next-steps-title">
         <div class="overview-heading"><h2 id="next-steps-title">Next steps</h2><a href="#list">Open queue ${icon("arrow", true)}</a></div>
         ${upcoming.length ? nextStepRows(upcoming, holdNumbers) : '<p class="cockpit-empty">No next steps match this view.</p>'}
-      </section>`;
+      </section>`);
     updateAttention();
   }
 
   function renderBoard() {
     const columns = lanes.filter(({ key }) => key !== "unknown" || items.some(({ lane }) => lane === key));
-    element("cockpit-board").innerHTML = viewHeader("board", "Work board", "Track reported work from the queue through delivery.") +
+    renderWorkSurface(element("cockpit-board"), viewHeader("board", "Work board", "Track reported work from the queue through delivery.") +
       `<div class="board-lanes" tabindex="0" role="region" aria-label="Board lanes">${columns.map(({ key, label, tone }) => {
         const cards = items.filter(({ lane }) => lane === key);
         return `<section class="board-lane tone-${tone}" aria-labelledby="lane-${key}"><h3 id="lane-${key}"><span></span>${label}<small>${cards.length}</small></h3>
           ${cards.length ? `<ul>${cards.map((item) => `<li>${itemButton(item)}<footer>${itemReference(item)}<span>${text(item.meta)}</span></footer></li>`).join("")}</ul>` :
           '<p class="board-empty">No items</p>'}</section>`;
-      }).join("")}</div>`;
+      }).join("")}</div>`);
   }
 
   function selectedHistory() {
@@ -1432,16 +1451,17 @@ function privateDashboard(config: BrowserConfig) {
       };
       return [
         ...(source.recordedRuns ?? []).map((run) => ({ id: scope + "/run:" + run.id, kind: "run", title: run.title,
-          status: run.state, time: run.time, evidence: run.evidence ?? run.workItem, evidenceLabel: run.evidence ? "Source" : "Work item", note: run.detail,
+          status: run.state, time: run.time, evidence: run.evidence ?? run.workItem, evidenceLabel: run.evidence ? "Source" : "Work item",
+          workItem: run.evidence && run.workItem !== run.evidence ? run.workItem : undefined, note: run.detail,
           observation: source.observations?.[run.id], device: run.device, archived: false,
           finished: run.state === "done" || run.state === "cancelled", scope, observedAt, search: [run.title, run.evidence, ...evidenceKey(run.evidence), ...evidenceKey(run.workItem)] })),
         ...source.deliveries.map((delivery) => ({ id: scope + "/delivery:" + delivery.id, kind: "delivery", title: delivery.title,
           status: "delivered", time: delivery.recordedPrecision === "day" ? delivery.recordedAt.slice(0, 10) : delivery.recordedAt,
-          evidence: delivery.source, evidenceLabel: "Source", note: delivery.detail, observation: source.observations?.[delivery.id],
+          evidence: delivery.source, evidenceLabel: "Source", workItem: undefined, note: delivery.detail, observation: source.observations?.[delivery.id],
           device: undefined, archived: false, finished: true, scope, observedAt, search: [delivery.title, delivery.source, ...evidenceKey(delivery.source)] })),
         ...source.sessions.filter(isArchived).map((session) => ({ id: scope + "/session:" + session.id, kind: "session",
           title: session.name, status: session.state, time: session.checkedAt ?? undefined, evidence: session.reference && repository
-            ? referenceUrl(repository, session.reference.kind, session.reference.number) : undefined, evidenceLabel: "Source", note: session.activity,
+            ? referenceUrl(repository, session.reference.kind, session.reference.number) : undefined, evidenceLabel: "Source", workItem: undefined, note: session.activity,
           observation: undefined, device: session.host, archived: true, finished: session.state === "done", scope, observedAt,
           search: [session.name, session.activity, session.next, session.harness, session.host, ...forgeSearchKeys(repository, session.reference?.number)] })),
       ];
@@ -1466,7 +1486,7 @@ function privateDashboard(config: BrowserConfig) {
       <div class="history-name"><strong>${forgeText(entry.title)}</strong><span class="history-status">${text(statusLabels[entry.status] ?? entry.status)}
       ${selected.length > 1 ? ` · ${text(entry.scope)}` : ""}${entry.device && !unreported(entry.device) ? ` · ${text(entry.device)}` : ""}</span></div>
       <div class="history-evidence"><time>${text(date(entry.time))}</time>
-      ${historyEvidence(entry.evidence, entry.evidenceLabel)}</div>${!entry.observation && entry.note ? `<details class="entry-note"${expanded.get(entry.id)?.has("entry-note") ? " open" : ""}><summary>Source note</summary><p>${forgeText(entry.note)}</p></details>` : ""}</article>
+      ${historyEvidence(entry.evidence, entry.evidenceLabel)}${historyEvidence(entry.workItem, "Work item")}</div>${!entry.observation && entry.note ? `<details class="entry-note"${expanded.get(entry.id)?.has("entry-note") ? " open" : ""}><summary>Source note</summary><p>${forgeText(entry.note)}</p></details>` : ""}</article>
       ${note ? `<details class="shared-note"${expanded.get(entry.id)?.has("shared-note") ? " open" : ""}><summary>Shared source note</summary><p>${forgeText(note)}</p></details>` : ""}</div>`).join("");
     pane.innerHTML = viewHeader("runs", "Run history", "Recorded runs, deliveries and archived sessions.") +
       `<section class="panel cockpit-content"><h3>History <span>${rows.length}</span></h3>
@@ -1668,6 +1688,7 @@ function privateDashboard(config: BrowserConfig) {
 
   function renderStatus() {
     const node = element("read-status");
+    const retryFocused = node.querySelector("[data-retry-refresh]") === document.activeElement;
     const labels = { empty: "Empty", unavailable: "Unavailable", fresh: config.preview ? "Source reachable" : "Fresh", stale: "Stale" };
     const messages = {
       empty: "This workstream has no published report.",
@@ -1677,7 +1698,12 @@ function privateDashboard(config: BrowserConfig) {
     };
     node.innerHTML = `<strong class="report-state ${state}">${labels[state]}</strong>`
       + (messages[state] ? `<span>${messages[state]}</span>` : "")
-      + (lastReadAt ? `<span>Last read <time datetime="${text(lastReadAt)}">${text(dateTime.format(new Date(lastReadAt)))}</time></span>` : "");
+      + (lastReadAt ? `<span>Last read <time datetime="${text(lastReadAt)}">${text(dateTime.format(new Date(lastReadAt)))}</time></span>` : "")
+      + (state === "stale" || state === "unavailable" ? '<button type="button" class="cockpit-button" data-retry-refresh>Retry</button>' : "");
+    if (retryFocused) {
+      node.tabIndex = -1;
+      (node.querySelector<HTMLElement>("[data-retry-refresh]") ?? node).focus({ preventScroll: true });
+    }
     element("workstream-questions").setAttribute("data-report-state", state);
     const slot = detail.querySelector<HTMLElement>("[data-detail-hold-evidence]");
     if (detail.open && slot) {

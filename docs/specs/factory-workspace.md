@@ -177,6 +177,12 @@ R-13 confirmed the scoped refresh, Graph focus and narrow drawer fixes. The foll
 
 R-14 verified AC-02 and AC-09 at `b60a752f`. It returned AC-01, AC-04, AC-05, AC-07 and AC-08 as not met. AC-03 and AC-06 remain untested. F-01 advises a manual Retry action on Canvas.
 
+Follow-up proof for R-14 covers assigned Board focus after publication, separate run evidence and work-item links, retained history across same-epoch partial reports and an existing database, identical source digests with expanded excerpts, narrow Canvas relationship-caption focus, and manual recovery from a 503. Existing report stores backfill their latest retained report per epoch; revisions overwritten before this change cannot be recovered from that store alone.
+
+The native Codex Canvas rehearsal used the Fedora-built `b60a752f` adapter and two disposable authenticated conversations. The intended conversation acknowledged the exact reply and its sibling refused it. In a separate closure rehearsal both conversations refused, no reply was released, and the claim remained recorded. The file-backed recovery test restores a report backup predating both accepted and unconfirmed attempts, rejects an older journal and verifies neither attempt can be released again after reconnection. These observations cover the Codex and local backup portions of AC-03. Native Claude, matched Mac store and independent Fedora recovery proofs remain open.
+
+The private Fedora preview also exposes a labelled **Test a reply** action from the Canvas toolbar when a sample receiver is configured. Desktop Chromium and narrow Firefox exercised cancellation, confirmation and the resulting receipt alongside a real revision-bound local hold draft. The sample receiver has its own endpoint and does not change the live report.
+
 ## Test Plan
 
 | Criterion | Proof |
