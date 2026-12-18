@@ -187,6 +187,8 @@ R-15 verified AC-02, AC-04 and AC-09 at `00d637e7`. AC-01, AC-07 and AC-08 still
 
 The R-15 follow-up tests reproduce a session rename and a dependency evidence-link refresh through actual report publication as well as a corrected display title for the same verified source digest. Both browser projects retain the focused session, expanded details, assigned issue link and inspector evidence link; the source replay remains one ruling with its complete excerpt. The restored-report test now opens private reads with independently rotated access and refuses the revoked owner before and after the current journal is restored. The [Fedora restore procedure](../../deploy/README.md#restore-and-cutover-rehearsal) records the console-only recovery and current-membership checks for the pending deployment rehearsal.
 
+Candidate `040be7dcad5b43fb7f3a3a0382da521794f9fa0f` passed 34 Bun tests and 46 browser journeys, with two viewport-specific skips. Fedora built and served image `f1c1b0a8c2dda499a95d6f1a0cb9d1e2785ad9043df3b1a86f70f692147af431`. Desktop Chromium and narrow Firefox passed the live hold draft and sample-receiver confirmation, cancellation and receipt journey, and the isolated 80-node, 160-edge density fixture. The exact extracted adapter passed both isolated native Codex Canvas rehearsals. A disposable loopback recovery container on Fedora restored its earlier SQLite history byte for byte, denied the old owner and absent scope, authorized the current owner, and kept dispatch disabled. Both ongoing Factory services stayed active. Full offline recovery and stable authenticated cutover, the matched Mac store proof, and native Claude remain open. No release gate is claimed for this candidate.
+
 ## Test Plan
 
 | Criterion | Proof |
