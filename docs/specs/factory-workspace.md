@@ -204,6 +204,8 @@ R-16 verified AC-01, AC-04 and AC-09 at `0421db32`. It identified AC-02, AC-07, 
 
 R-17 independently confirmed the fixes for cross-harness and malformed reply declarations, complete excerpt replay and the focused browser journeys at `cee3aafc`. It found that fenced source content was still omitted, explicit Markdown scope bindings could survive changes outside the display projection, and a proposal with an explicit target but no direct source was missed by Canvas ancestry checks. The follow-up preserves fenced content in the authority record, incorporates the full source in binding digests, and shares the explicit target resolution for graph and proposal verification. Tests exercise each reproduced case. The exact `cee3aafc` package separately passed the disposable native queue and compiled Fedora restart rehearsals.
 
+Candidate `221068b3a7736a7223265c549f137dd9992638b2` passed 45 Bun tests and 50 browser journeys with two viewport-specific skips. Fedora built and smoke-checked image `64b0a3b4b0de66fb5b9e8cc006d5886b09f4139a5ad9ccb1e8ee2ceb9c1db662`. The checksum-verified bridge delivered the Canvas acceptance to a disposable authenticated Codex conversation and its native transcript contained the exact reply and receipt marker. The compiled Fedora image independently passed the loopback-only synthetic enrollment, live public-ledger read, denied owner, durable restart and duplicate refusal checks. The existing stable and stage services remained active. Actual coordinator enrollment and independent sign-off on the follow-up are pending.
+
 ## Test Plan
 
 | Criterion | Proof |
