@@ -142,7 +142,7 @@ function uniqueRulings(inventory: ContextInventory, report: HubReport, membershi
     return source ? [{ ...ruling, source, scope: ruling.source.scope.toSorted() }] : [];
   });
   const targetKey = (target: Target | undefined) => target && [target.subject, target.key, target.revision];
-  const observations = new Map(allowed.map((row) => [row.id, JSON.stringify([targetKey(row), row.title, targetKey(row.relatedTo),
+  const observations = new Map(allowed.map((row) => [row.id, JSON.stringify([targetKey(row), targetKey(row.relatedTo),
     row.source.kind, row.source.url, row.source.digest, row.scope])]));
   const records = new Map<string, typeof allowed[number]>();
   const aliases = new Map<string, string>();
@@ -150,11 +150,12 @@ function uniqueRulings(inventory: ContextInventory, report: HubReport, membershi
     const key = JSON.stringify([observations.get(row.id), row.replaces && (observations.get(row.replaces) ?? row.replaces)]);
     const previous = records.get(key);
     aliases.set(row.id, previous?.id ?? row.id);
-    const newer = previous && Date.parse(row.source.checkedAt) > Date.parse(previous.source.checkedAt);
-    const moreComplete = previous && Date.parse(row.source.checkedAt) === Date.parse(previous.source.checkedAt) &&
-      row.source.excerpt.length > previous.source.excerpt.length;
-    if (!previous || newer || moreComplete) {
+    if (!previous || Date.parse(row.source.checkedAt) > Date.parse(previous.source.checkedAt)) {
       records.set(key, { ...row, id: previous?.id ?? row.id });
+    } else if (Date.parse(row.source.checkedAt) === Date.parse(previous.source.checkedAt)) {
+      const excerpt = row.source.excerpt.length >= previous.source.excerpt.length ? row.source.excerpt : previous.source.excerpt;
+      const expiresAt = Date.parse(row.source.expiresAt) <= Date.parse(previous.source.expiresAt) ? row.source.expiresAt : previous.source.expiresAt;
+      records.set(key, { ...row, id: previous.id, source: { ...row.source, excerpt, expiresAt } });
     }
   }
   return [...records.values()].map(({ replaces, ...row }) => ({ ...row, replaces: replaces && (aliases.get(replaces) ?? replaces) }));

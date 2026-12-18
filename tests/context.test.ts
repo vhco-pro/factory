@@ -28,7 +28,7 @@ const report = validateHubReport({
 test("recognizes only scoped and revision-exact authority and handles replacement and stale evidence", () => {
   const hidden = { ...ruling, id: "hidden", title: "Private rival", source: { ...source, scope: ["mac", "other"] } };
   const wrong = { ...ruling, id: "wrong", key: "recovery", title: "Different question", relatedTo: target };
-  const old = { ...ruling, id: "old", title: "Older ruling" };
+  const old = { ...ruling, id: "old", title: "Older ruling", source: { ...source, digest: "d".repeat(64) } };
   const now = Date.parse(checkedAt);
   const inventory = (rulings: unknown[]) => readContext({ rulings }, "mac");
   const view = (rulings: unknown[], clock = now) => decisionEvidence(report, inventory(rulings), clock).questions.hold;
@@ -55,6 +55,12 @@ test("replayed observations share one ruling for a question and hold, including 
   const replay = view([ruling, expanded]);
   expect(replay.questions.hold.rows).toHaveLength(1);
   expect(replay.holds[318].rows[0]).toMatchObject({ state: "current", source: { excerpt: expanded.source.excerpt } });
+  const correctedTitle = { ...duplicate, id: "corrected", title: "Accept the exact proposal" };
+  const corrected = view([ruling, expanded, correctedTitle]);
+  for (const evidence of [corrected.questions.hold, corrected.holds[318]]) {
+    expect(evidence.rows).toHaveLength(1);
+    expect(evidence.rows[0]).toMatchObject({ state: "current", title: correctedTitle.title, source: { excerpt: expanded.source.excerpt } });
+  }
   const replacement = { ...ruling, id: "replacement", replaces: duplicate.id, source: { ...source, digest: "c".repeat(64) } };
   expect(view([ruling, duplicate, replacement]).questions.hold.rows.map(({ state }) => state)).toEqual(["current", "superseded"]);
   expect(view([ruling, { ...replacement, replaces: undefined }]).holds[318].rows.map(({ state }) => state)).toEqual(["conflict", "conflict"]);

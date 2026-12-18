@@ -567,6 +567,46 @@ test("Board preserves the focused assigned issue across a published update", asy
   await expect(assigned).toBeFocused();
 });
 
+test("List and the Canvas inspector preserve focus on the same recorded item and evidence after renames", async ({ page, browserName }) => {
+  const workstream = browserName === "firefox" ? "refresh-focus-phone" : "refresh-focus-desktop";
+  const path = `/?workspace=triage&workstream=${workstream}`;
+  const scope = `/api/v1/triage/${workstream}`;
+  const { report } = await (await page.request.get(scope + "/view")).json() as { report: FactoryReport };
+  const publish = async (sequence: number, snapshot: FactoryReport) => {
+    const result = await page.request.post(scope + "/reports", { headers: { authorization: `Bearer ${publisher}` },
+      data: { protocol: 1, epoch: "fixture", sequence, report: snapshot } });
+    expect(result.status()).toBe(201);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  };
+  await page.goto(path + "#list");
+  const session = page.locator('#sessions details[data-session="scratch-worker"]');
+  const summary = session.locator("summary");
+  await summary.click();
+  await summary.focus();
+  const renamed = { ...report, sessions: report.sessions.map((row) => ({ ...row, name: "Renamed scratch worker" })) };
+  await publish(2, renamed);
+  await expect(summary).toContainText("Renamed scratch worker");
+  await expect(session).toHaveAttribute("open", "");
+  await expect(summary).toBeFocused();
+  const issue = page.locator('#sessions .queued-ticket a[href="https://github.com/example/work/issues/320"]');
+  await issue.focus();
+  const renamedIssue = { ...renamed, queue: renamed.queue?.map((row) => row.number === 320 ? { ...row, title: "Renamed assigned placement" } : row) };
+  await publish(3, renamedIssue);
+  await expect(issue).toContainText("Renamed assigned placement");
+  await expect(issue).toBeFocused();
+  await page.goto(path + "#canvas/ticket%3A318");
+  const canvas = page.locator("#cockpit-canvas");
+  if (browserName === "firefox") await canvas.getByRole("button", { name: "Details", exact: true }).click();
+  const inspector = canvas.getByRole(browserName === "firefox" ? "dialog" : "complementary", { name: "Canvas inspector" });
+  await inspector.getByRole("button", { name: "Depends on Cleanup integration base" }).click();
+  const evidence = inspector.getByRole("link", { name: "Dependency source" });
+  await evidence.focus();
+  await publish(4, { ...renamedIssue, queue: renamedIssue.queue?.map((row) => row.number === 318 ? { ...row, title: "Scratch placement revised" } : row) });
+  await expect(inspector.getByRole("heading", { name: "Scratch placement revised", exact: true })).toBeVisible();
+  await expect(evidence).toHaveAttribute("href", "https://github.com/example/work/issues/318#issuecomment-99");
+  await expect(evidence).toBeFocused();
+});
+
 test("the sample receiver acknowledges a chosen reply without changing the workstream", async ({ page }) => {
   await page.goto("/#decisions");
   const before = await (await page.request.get("/api/v1/test/mac/view")).json();

@@ -185,6 +185,8 @@ The private Fedora preview also exposes a labelled **Test a reply** action from 
 
 R-15 verified AC-02, AC-04 and AC-09 at `00d637e7`. AC-01, AC-07 and AC-08 still require refresh and observation-identity repairs. AC-05 was not verified and AC-03 and AC-06 remain untested. The exact Fedora-built adapter subsequently acknowledged the Canvas reply in a disposable Codex conversation, denied the sibling and denied both after report closure while retaining the claim. The exact staged OCI archive passed its smoke checks on Fedora, and the live preview passed the desktop and narrow browser journeys.
 
+The R-15 follow-up tests reproduce a session rename and a dependency evidence-link refresh through actual report publication as well as a corrected display title for the same verified source digest. Both browser projects retain the focused session, expanded details, assigned issue link and inspector evidence link; the source replay remains one ruling with its complete excerpt. The restored-report test now opens private reads with independently rotated access and refuses the revoked owner before and after the current journal is restored. The [Fedora restore procedure](../../deploy/README.md#restore-and-cutover-rehearsal) records the console-only recovery and current-membership checks for the pending deployment rehearsal.
+
 ## Test Plan
 
 | Criterion | Proof |

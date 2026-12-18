@@ -408,18 +408,30 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     }
     const markup = inspectMarkup(focused, relationships);
     const active = document.activeElement as HTMLElement | null;
-    const remembered = active?.dataset.canvasAction && active.dataset.canvasId ? [active.dataset.canvasAction, active.dataset.canvasId] : undefined;
+    const target = dialog.open ? dialog : inspector;
+    const inspectorFocus = active && target.contains(active) ? active : undefined;
     if (inspectorBody.innerHTML !== markup) inspectorBody.innerHTML = markup;
     const drawer = one("[data-canvas-drawer]");
     if (dialog.open && drawer.innerHTML !== markup) drawer.innerHTML = markup;
     drawSearch();
-    const target = dialog.open ? dialog : inspector;
     if (focusHeading) {
       target.scrollTop = 0;
       target.querySelector<HTMLElement>("[data-canvas-heading]")?.focus({ preventScroll: true });
-    }
-    else if (active && !active.isConnected && remembered) {
-      target.querySelector<HTMLElement>(`[data-canvas-action="${CSS.escape(remembered[0])}"][data-canvas-id="${CSS.escape(remembered[1])}"]`)?.focus({ preventScroll: true });
+    } else if (inspectorFocus && !inspectorFocus.isConnected) {
+      const { canvasAction, canvasId } = inspectorFocus.dataset;
+      let replacement: HTMLElement | undefined | null;
+      if (canvasAction) {
+        replacement = [...target.querySelectorAll<HTMLElement>("[data-canvas-action]")].find(({ dataset }) =>
+          dataset.canvasAction === canvasAction && dataset.canvasId === canvasId);
+      } else if (inspectorFocus instanceof HTMLAnchorElement) {
+        const href = inspectorFocus.getAttribute("href");
+        const links = [...target.querySelectorAll<HTMLAnchorElement>("a[href]")].filter((link) => link.getAttribute("href") === href);
+        replacement = links.find((link) => link.textContent === inspectorFocus.textContent) ?? links[0];
+      } else if (inspectorFocus.matches("summary")) {
+        const note = inspectorFocus.closest<HTMLElement>("[data-note-id]")?.dataset.noteId;
+        replacement = [...target.querySelectorAll<HTMLElement>("[data-note-id]")].find(({ dataset }) => dataset.noteId === note)?.querySelector("summary");
+      }
+      (replacement ?? target.querySelector<HTMLElement>("[data-canvas-heading]"))?.focus({ preventScroll: true });
     }
   }
 

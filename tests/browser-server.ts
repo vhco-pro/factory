@@ -55,7 +55,8 @@ if (import.meta.main) {
   const streams = [{ workspace: "test", workstream: "mac", epoch: "fixture", publisher, owner, viewer, pairings: [...pairings] },
     { workspace: "test", workstream: "fedora", epoch: "fixture", publisher, owner },
     { workspace: "test", workstream: "empty", epoch: "fixture", publisher, owner },
-    ...["acceptance-desktop", "acceptance-phone", "session-navigation", "board-focus-desktop", "board-focus-phone"].map((workstream) => ({ workspace: "triage", workstream, epoch: "fixture", publisher, owner })),
+    ...["acceptance-desktop", "acceptance-phone", "session-navigation", "board-focus-desktop", "board-focus-phone",
+      "refresh-focus-desktop", "refresh-focus-phone"].map((workstream) => ({ workspace: "triage", workstream, epoch: "fixture", publisher, owner })),
     ...Object.values(deliveryScopes).map((workstream) => ({
       workspace: "rehearsal", workstream, epoch: "fixture", publisher, owner, viewer, pairings: [...pairings],
       delivery: [{ id: "fixture-device", device: "Test device", account: "fixture", session: fixtureThread, nativeQuestion: "pending-ship",
@@ -67,7 +68,7 @@ if (import.meta.main) {
   const api = privateWorkspace(store, { origin: url, streams: streamConfig(configured), journal: dispatchJournal(":memory:", true) });
   for (const { workspace, workstream } of streams) {
     if (workstream === "empty") continue;
-    const assigned = workstream === "session-navigation" || workstream.startsWith("board-focus-");
+    const assigned = workstream === "session-navigation" || /^(board|refresh)-focus-/.test(workstream);
     const source = workspace === "triage" ? { ...legacyReport, sessions: assigned ? [{ ...session, id: "scratch-worker", name: "Scratch worker",
       state: "active", reference: { kind: "issue", number: 318, state: "open" } }] : [], queue: [{ number: 318, title: "Scratch placement",
       next: "Reviewed scope awaits acceptance at local `90e3aa78`.", sessionId: null }, { number: 319, title: "Cycle partner", next: "Review reciprocal links", sessionId: null },

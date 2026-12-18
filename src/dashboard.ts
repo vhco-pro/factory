@@ -482,7 +482,6 @@ function privateDashboard(config: BrowserConfig) {
     year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", timeZoneName: "short",
   });
   let retained: PrivateView | undefined;
-  let rendered: FactoryReport | undefined;
   let state: BrowserState = "unavailable";
   let lastReadAt = "";
   let sequence = 0;
@@ -1240,12 +1239,12 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   function renderQueue(report: HubReport) {
-    const previous = new Map((rendered?.sessions ?? []).map(({ id, name }) => [id, name]));
-    const stable = new Set(report.sessions.filter(({ id, name }) => previous.get(id) === name).map(({ id }) => id));
+    const stable = new Set(report.sessions.map(({ id }) => id));
     const expanded = new Set([...sessionsList.querySelectorAll<HTMLDetailsElement>("details[open]")]
       .map((row) => row.dataset.session ?? "").filter((id) => stable.has(id)));
     const oldFocus = document.activeElement;
     const focused = oldFocus?.closest<HTMLDetailsElement>("details[data-session]")?.dataset.session;
+    const focusedTicket = oldFocus?.closest<HTMLElement>("[data-queue-number]")?.dataset.queueNumber;
     const focusedUrl = oldFocus instanceof HTMLAnchorElement ? oldFocus.getAttribute("href") : null;
     const queued = report.queue ?? [];
     const visible = report.sessions;
@@ -1255,7 +1254,7 @@ function privateDashboard(config: BrowserConfig) {
     const ticketRows = queued.map(({ number, title, next, sessionId }) => {
       const label = new RegExp(`#${number}\\b`).test(title) ? title : `#${number} ${title}`;
       const name = referenceRepository ? link(label, referenceUrl(referenceRepository, "issue", number), { kind: "issue", number }) : text(label);
-      return `<li class="queued-ticket"><span><strong>${name}</strong>
+      return `<li class="queued-ticket" data-queue-number="${number}"><span><strong>${name}</strong>
         <span class="session-activity">${sessionId ? "Assigned to a session" : "No worker assigned"}${next ? " · " + forgeText(next) : ""}</span></span>
         <span class="status unknown">${sessionId ? "Assigned" : "Queued"}</span></li>`;
     });
@@ -1270,6 +1269,10 @@ function privateDashboard(config: BrowserConfig) {
       const row = [...sessionsList.querySelectorAll<HTMLDetailsElement>("details")].find((item) => item.dataset.session === focused);
       const oldLink = focusedUrl && [...(row?.querySelectorAll<HTMLAnchorElement>("a") ?? [])].find((item) => item.getAttribute("href") === focusedUrl);
       (oldLink || row?.querySelector("summary"))?.focus({ preventScroll: true });
+    } else if (focusedTicket && focusedUrl) {
+      const row = sessionsList.querySelector<HTMLElement>(`[data-queue-number="${CSS.escape(focusedTicket)}"]`);
+      [...(row?.querySelectorAll<HTMLAnchorElement>("a") ?? [])].find((item) => item.getAttribute("href") === focusedUrl)
+        ?.focus({ preventScroll: true });
     }
   }
 
@@ -1679,7 +1682,6 @@ function privateDashboard(config: BrowserConfig) {
     renderOtherViews(report);
     applyView();
     if (currentView === "canvas") canvas.render(retained?.context?.canvas, preferences);
-    rendered = original;
     if (focused && !focused.isConnected && document.activeElement === document.body) {
       if (currentView === "overview" || currentView === "list") focusQueueHeading();
       else nav.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
@@ -1757,7 +1759,6 @@ function privateDashboard(config: BrowserConfig) {
           if (confirmDialog.open) confirmDialog.close();
           retained = undefined;
           canvasReply = undefined;
-          rendered = undefined;
           attention = undefined;
           sharedHistory = undefined;
           inbox.replaceChildren();

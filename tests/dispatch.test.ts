@@ -169,10 +169,13 @@ test("restoring an older report cannot replay accepted and unconfirmed replies a
   const pairings = clients.map(({ bindingId, session }, index) => ({ id: bindingId, questionId: bindingId, provider: "codex",
     url: "codex://threads/" + session, digest: digestValue(JSON.stringify(report.questions[index])) }));
   const streams = streamConfig([{ workspace: "test", workstream: "restore", epoch: "one", owner, publisher, pairings, delivery: grants }]);
+  const replacementOwner = "fixture-current-owner-secret";
+  const currentStreams = streamConfig([{ workspace: "test", workstream: "restore", epoch: "one", owner: replacementOwner,
+    publisher, pairings, delivery: grants }]);
   let store: ReturnType<typeof reportStore> | undefined;
   let journal: ReturnType<typeof dispatchJournal> | undefined;
-  function endpoint() {
-    return privateWorkspace(store!, { origin, streams, journal, clock: () => now });
+  function endpoint(access = streams) {
+    return privateWorkspace(store!, { origin, streams: access, journal, clock: () => now });
   }
   function close() {
     store?.close();
@@ -185,7 +188,8 @@ test("restoring an older report cannot replay accepted and unconfirmed replies a
       ...(data ? { body: JSON.stringify(data) } : {}) }));
   }
   const ownerAuth = "Basic " + btoa("owner:" + owner);
-  const view = async (service: ReturnType<typeof privateWorkspace>) => await (await call(service, "/view", ownerAuth)).json() as PrivateView;
+  const currentOwnerAuth = "Basic " + btoa("owner:" + replacementOwner);
+  const view = async (service: ReturnType<typeof privateWorkspace>, auth = ownerAuth) => await (await call(service, "/view", auth)).json() as PrivateView;
   const adapter = (service: ReturnType<typeof privateWorkspace>, client: WaitConfig, action: string, nonce: string, attemptId?: string) =>
     waitingRequest(client, { action, nonce, attemptId }, (url, init) => service(new Request(url, init)));
   try {
@@ -218,21 +222,27 @@ test("restoring an older report cannot replay accepted and unconfirmed replies a
 
     expect(() => dispatchJournal(olderDispatch, false, marker)).toThrow("does not cover");
     store = reportStore(olderReports);
-    const readOnly = endpoint();
-    expect((await view(readOnly)).report?.questions).toHaveLength(2);
-    expect((await view(readOnly)).delivery).toBeUndefined();
+    // The independently retained access state replaces the revoked owner on restore.
+    const readOnly = endpoint(currentStreams);
+    for (const route of ["/view", "/history?workstream=restore", "/attention"]) {
+      expect((await call(readOnly, route, ownerAuth)).status).toBe(401);
+      expect((await call(readOnly, route, currentOwnerAuth)).status).toBe(200);
+    }
+    expect((await view(readOnly, currentOwnerAuth)).report?.questions).toHaveLength(2);
+    expect((await view(readOnly, currentOwnerAuth)).delivery).toBeUndefined();
     await expect(adapter(readOnly, clients[0], "poll", "f".repeat(64))).rejects.toThrow("404");
-    expect((await call(readOnly, "/confirm", ownerAuth, {})).status).toBe(404);
+    expect((await call(readOnly, "/confirm", currentOwnerAuth, {})).status).toBe(404);
 
     journal = dispatchJournal(dispatch, false, marker);
-    const recovered = endpoint();
-    expect((await view(recovered)).delivery?.statuses.map(({ state }) => state)).toEqual(cases);
-    expect((await view(recovered)).delivery?.offers).toEqual([]);
+    const recovered = endpoint(currentStreams);
+    expect((await call(recovered, "/view", ownerAuth)).status).toBe(401);
+    expect((await view(recovered, currentOwnerAuth)).delivery?.statuses.map(({ state }) => state)).toEqual(cases);
+    expect((await view(recovered, currentOwnerAuth)).delivery?.offers).toEqual([]);
     for (const [index, client] of clients.entries()) {
       await expect(adapter(recovered, client, "poll", "f".repeat(64))).rejects.toThrow("409");
       await expect(adapter(recovered, client, "take", String(index + 1).repeat(64), attempts[index])).rejects.toThrow("409");
     }
-    expect((await view(recovered)).delivery?.offers).toEqual([]);
+    expect((await view(recovered, currentOwnerAuth)).delivery?.offers).toEqual([]);
   } finally {
     close();
     rmSync(directory, { recursive: true, force: true });
