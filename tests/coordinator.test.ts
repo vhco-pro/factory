@@ -56,18 +56,21 @@ test("live owner acceptance is revision-bound, durable, scoped and released to t
     const question = view.decisions.find(({ subject }: { subject: string }) => subject === "question-1");
     expect(decision.choices[0].reply).toBe("I accept revision 89e772f6 for issue #168.");
     expect(question.choices[0].reply).toContain("authorize one AC-03-only review");
-    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" }, "other@example.invalid")).status).toBe(403);
+    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept", proof: decision.choices[0].proof }, "other@example.invalid")).status).toBe(403);
     expect((await call("coordinator/poll", "POST", {}, "", "incorrect")).status).toBe(403);
+    expect(await (await call("coordinator/confirm", "POST", {})).json()).toMatchObject({ field: "key" });
+    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: 1, proof: decision.choices[0].proof })).status).toBe(422);
+    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" })).status).toBe(422);
     fresh = false;
-    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" })).status).toBe(503);
+    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept", proof: decision.choices[0].proof })).status).toBe(503);
     fresh = true;
     source = report(markdown.replace("89e772f6", "12345678"));
-    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" })).status).toBe(409);
+    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept", proof: decision.choices[0].proof })).status).toBe(409);
     source = report();
-    const confirmed = await (await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" })).json();
+    const confirmed = await (await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept", proof: decision.choices[0].proof })).json();
     expect(confirmed).toMatchObject({ state: "queued", reply: decision.choices[0].reply });
-    expect((await (await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" })).json()).id).toBe(confirmed.id);
-    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "revise" })).status).toBe(409);
+    expect((await (await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept", proof: decision.choices[0].proof })).json()).id).toBe(confirmed.id);
+    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "revise", proof: decision.choices[1].proof })).status).toBe(409);
     inbox.close();
     inbox = coordinatorInbox(config, journal, marker);
     route = handler();
@@ -77,7 +80,7 @@ test("live owner acceptance is revision-bound, durable, scoped and released to t
     expect((await call("coordinator/ack", "POST", { key: claim.key, id: claim.id }, "", config.credential)).status).toBe(200);
     expect((await (await call("view")).json()).coordinator.receipts[0]).toMatchObject({ state: "accepted", id: confirmed.id });
     expect(() => coordinatorInbox(config, oldJournal, marker)).toThrow("does not cover");
-    const next = await (await call("coordinator/confirm", "POST", { key: question.key, choiceId: "approve" })).json();
+    const next = await (await call("coordinator/confirm", "POST", { key: question.key, choiceId: "approve", proof: question.choices[0].proof })).json();
     source = report(markdown.replace("authorize one AC-03-only review", "authorize two reviews"));
     expect(await (await call("coordinator/poll", "POST", {}, "", config.credential)).json()).toEqual({ waiting: true });
     route = handler();
@@ -102,4 +105,49 @@ test("queue reconciliation requires the exact native user message and ignores as
   expect(nativeReceiptObserved(JSON.stringify({ type: "event_msg", payload: { type: "user_message", message } }), marker, reply)).toBe(true);
   expect(nativeReceiptObserved(response("assistant", message), marker, reply)).toBe(false);
   expect(nativeReceiptObserved(response("user", "Unrelated reply\n" + marker), marker, reply)).toBe(false);
+});
+
+test("replacing the owner or enrolled destination invalidates unclaimed replies", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "factory-coordinator-revoke-"));
+  const journal = join(scratch, "journal.sqlite"), marker = join(scratch, "marker.sqlite");
+  dispatchJournal(journal, true, marker).close();
+  let inbox = coordinatorInbox(config, journal, marker);
+  const snapshot = report();
+  const decision = inbox.view(snapshot, true).decisions.find(({ subject }) => subject === "hold-168")!;
+  try {
+    expect(inbox.confirm(snapshot, decision.key, "accept", decision.choices[0].proof)?.state).toBe("queued");
+    inbox.close();
+    inbox = coordinatorInbox({ ...config, ownerLogin: "replacement@example.invalid" }, journal, marker);
+    expect(inbox.view(snapshot, true).receipts[0].state).toBe("superseded");
+    expect(inbox.hasPending()).toBe(false);
+    expect(inbox.take(snapshot)).toBeUndefined();
+    expect(inbox.confirm(snapshot, decision.key, "accept", decision.choices[0].proof)).toBeUndefined();
+  } finally { inbox.close(); rmSync(scratch, { recursive: true, force: true }); }
+});
+
+test("a displayed confirmation cannot be redirected by replacing the enrolled thread before the owner confirms", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "factory-coordinator-replace-"));
+  const journal = join(scratch, "journal.sqlite"), marker = join(scratch, "marker.sqlite");
+  dispatchJournal(journal, true, marker).close();
+  let inbox = coordinatorInbox(config, journal, marker);
+  const snapshot = report();
+  try {
+    const displayed = inbox.view(snapshot, true).decisions.find(({ subject }) => subject === "hold-168")!;
+    inbox.close();
+    inbox = coordinatorInbox({ ...config, thread: "00000000-0000-4000-8000-000000000002", credential: "b".repeat(64) }, journal, marker);
+    expect(inbox.confirm(snapshot, displayed.key, "accept", displayed.choices[0].proof)).toBeUndefined();
+    expect(inbox.take(snapshot)).toBeUndefined();
+    const current = inbox.view(snapshot, true).decisions.find(({ subject }) => subject === "hold-168")!;
+    expect(inbox.confirm(snapshot, current.key, "accept", current.choices[0].proof)?.state).toBe("queued");
+    expect(inbox.take(snapshot)?.thread).toBe("00000000-0000-4000-8000-000000000002");
+  } finally { inbox.close(); rmSync(scratch, { recursive: true, force: true }); }
+});
+
+test("a disabled coordinator journal leaves the source view available and disallows confirmation", async () => {
+  const handler = factoryHandler({ assetRoot: ".", origin, ledgerUrl: ledger, source: async () => report(), coordinatorUnavailableFor: config.ownerLogin });
+  const view = await handler(new Request(new URL("/api/v1/local/mac/view", origin), { headers: { "Tailscale-User-Login": config.ownerLogin } }));
+  expect(await view.json()).toMatchObject({ state: "fresh", coordinatorUnavailable: true });
+  const denied = await handler(new Request(new URL("/api/v1/local/mac/coordinator/confirm", origin), { method: "POST",
+    headers: { Origin: origin.origin, "Tailscale-User-Login": config.ownerLogin }, body: "{}" }));
+  expect(denied.status).toBe(405);
 });

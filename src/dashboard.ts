@@ -911,6 +911,7 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   function coordinatorMarkup(subject: string) {
+    if (retained?.coordinatorUnavailable) return '<p class="decision-note">Coordinator delivery is paused pending journal recovery. The source remains available.</p>';
     const inbox = retained?.coordinator;
     if (!inbox) return;
     const receipt = inbox.receipts.find((item) => item.subject === subject);
@@ -920,13 +921,16 @@ function privateDashboard(config: BrowserConfig) {
     if (!decision) return state !== "fresh" ? '<p class="decision-note">Refresh the workstream to answer this decision.</p>' : undefined;
     const selected = coordinatorSelections.get(decision.key);
     return `<fieldset class="acceptance-draft" data-coordinator-key="${text(decision.key)}"><legend>Choose a reply</legend>
-      ${decision.choices.map(({ id, label }) => `<label class="draft-choice"><input type="radio" name="coordinator-${text(decision.key)}" value="${text(id)}"${id === selected ? " checked" : ""}><strong>${text(label)}</strong></label>`).join("")}
+      ${decision.choices.map(({ id, label, detail, recommended }) => `<label class="draft-choice"><input type="radio" name="coordinator-${text(decision.key)}" value="${text(id)}"${id === selected ? " checked" : ""}><span><strong>${text(label)}</strong>${recommended ? ' <span class="recommendation-label">Recommended</span>' : ""}${detail ? `<small class="decision-note">${text(detail)}</small>` : ""}</span></label>`).join("")}
       <div class="draft-actions"><button type="button" class="decision-primary" data-send-coordinator${selected && state === "fresh" ? "" : " disabled"}>Review and send</button></div>
       <small class="decision-note">${text(inbox.destination)} · ${inbox.online ? "Connected" : "Offline · replies stay queued"}</small></fieldset>`;
   }
 
   function renderQuestions(report: HubReport, unfiltered: HubReport) {
     const list = inbox;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    const previousCard = active?.closest<HTMLElement>("[data-hub-question], [data-owner-hold]");
+    const focusedId = previousCard && (list.contains(previousCard) || canvasDecision?.host.contains(previousCard)) ? decisionId(previousCard) : undefined;
     const names = new Map(unfiltered.sessions.map(({ id, name }) => [id, name]));
     const canvasQuestion = canvasDecision && unfiltered.questions.find(({ id }) => id === canvasDecision?.id);
     const visible = canvasQuestion && !report.questions.some(({ id }) => id === canvasQuestion.id) ? [...report.questions, canvasQuestion] : report.questions;
@@ -995,19 +999,42 @@ function privateDashboard(config: BrowserConfig) {
       const { id, host } = canvasDecision;
       const card = [...list.querySelectorAll<HTMLElement>("[data-hub-question], [data-owner-hold]")].find((item) => decisionId(item) === id);
       if (card && canvasDecision.markup !== card.outerHTML) {
-        const hadFocus = host.contains(document.activeElement);
         canvasDecision.markup = card.outerHTML;
         host.replaceChildren(card);
-        if (hadFocus) {
-          const heading = card.querySelector("h3");
-          heading?.setAttribute("tabindex", "-1");
-          heading?.focus({ preventScroll: true });
-        }
       } else if (card) card.remove();
       else host.textContent = "This decision is no longer available.";
     }
     updateDelivery();
     updateLinks();
+    if (active && !active.isConnected && focusedId) {
+      const current = [...list.querySelectorAll<HTMLElement>("[data-hub-question], [data-owner-hold]"),
+        ...(canvasDecision?.host.querySelectorAll<HTMLElement>("[data-hub-question], [data-owner-hold]") ?? [])].find((card) => decisionId(card) === focusedId);
+      if (current) restoreDecisionFocus(active, current);
+    }
+  }
+
+  function restoreDecisionFocus(previous: HTMLElement, card: HTMLElement) {
+    let target: HTMLElement | undefined;
+    if (previous instanceof HTMLAnchorElement) {
+      const address = previous.getAttribute("href");
+      target = [...card.querySelectorAll<HTMLAnchorElement>("a[href]")].find((link) => address && link.getAttribute("href") === address && link.textContent === previous.textContent) ??
+        [...card.querySelectorAll<HTMLAnchorElement>("a[href]")].find((link) => address && link.getAttribute("href") === address);
+    } else if (previous instanceof HTMLInputElement && previous.type === "radio") {
+      target = [...card.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((input) => input.name === previous.name && input.value === previous.value);
+    } else if (previous instanceof HTMLButtonElement) {
+      const attributes = [...previous.attributes].filter(({ name }) => name.startsWith("data-"));
+      if (attributes.length) target = [...card.querySelectorAll<HTMLButtonElement>("button")].find((button) => !button.disabled &&
+        attributes.every(({ name, value }) => button.getAttribute(name) === value) && button.textContent === previous.textContent);
+    } else if (previous.matches("summary")) {
+      target = [...card.querySelectorAll<HTMLElement>("summary")].find((summary) => summary.textContent === previous.textContent);
+      if (target?.parentElement instanceof HTMLDetailsElement && previous.parentElement instanceof HTMLDetailsElement) target.parentElement.open = previous.parentElement.open;
+    }
+    if (target && !target.closest("[hidden]")) target.focus({ preventScroll: true });
+    else {
+      const heading = card.querySelector("h3");
+      heading?.setAttribute("tabindex", "-1");
+      heading?.focus({ preventScroll: true });
+    }
   }
 
   function rehearsalMarkup(inCanvas: boolean) {
@@ -1225,7 +1252,7 @@ function privateDashboard(config: BrowserConfig) {
 
   async function confirmCoordinator({ decision, choice }: NonNullable<typeof pendingCoordinator>) {
     const current = retained?.coordinator?.decisions.find(({ key }) => key === decision.key);
-    if (state !== "fresh" || !linksConfirmed || !current?.choices.some(({ id, reply }) => id === choice.id && reply === choice.reply)) {
+    if (state !== "fresh" || !linksConfirmed || !choice.proof || !current?.choices.some(({ id, reply, proof }) => id === choice.id && reply === choice.reply && proof === choice.proof)) {
       element("factory-confirm-status").textContent = "The decision changed. Refresh before sending.";
       return;
     }
@@ -1233,7 +1260,7 @@ function privateDashboard(config: BrowserConfig) {
     try {
       const response = await fetch(config.scope + "/coordinator/confirm", { method: "POST", signal: AbortSignal.timeout(20_000),
         headers: { "Content-Type": "application/json", "X-Factory-Coordinator-Confirm": "yes" },
-        body: JSON.stringify({ key: decision.key, choiceId: choice.id }) });
+        body: JSON.stringify({ key: decision.key, choiceId: choice.id, proof: choice.proof }) });
       if (!response.ok) {
         element("factory-confirm-status").textContent = "The source or delivery is unavailable. Review the current decision before trying again.";
         void check();
@@ -1775,7 +1802,8 @@ function privateDashboard(config: BrowserConfig) {
 
   function renderStatus() {
     const node = element("read-status");
-    if (config.preview) element("cockpit-source-mode").textContent = retained?.coordinator ? "Live workstream · owner replies" : "Live preview · read only";
+    if (config.preview) element("cockpit-source-mode").textContent = retained?.coordinator ? "Live workstream · owner replies" :
+      retained?.coordinatorUnavailable ? "Live workstream · delivery paused" : "Live preview · read only";
     const retryFocused = node.querySelector("[data-retry-refresh]") === document.activeElement;
     const labels = { empty: "Empty", unavailable: "Unavailable", fresh: config.preview ? "Source reachable" : "Fresh", stale: "Stale" };
     const messages = {
@@ -1860,7 +1888,8 @@ function privateDashboard(config: BrowserConfig) {
       if (current !== sequence) return;
       lastReadAt = new Date().toISOString();
       const different = next.revision !== retained?.revision || next.storeId !== retained?.storeId || next.state !== state ||
-        JSON.stringify(next.context) !== JSON.stringify(retained?.context) || JSON.stringify(next.coordinator) !== JSON.stringify(retained?.coordinator);
+        JSON.stringify(next.context) !== JSON.stringify(retained?.context) || JSON.stringify(next.coordinator) !== JSON.stringify(retained?.coordinator) ||
+        next.coordinatorUnavailable !== retained?.coordinatorUnavailable;
       retained = next;
       state = next.state;
       const sample = { remainingMs: next.remainingMs, elapsedStart, wallStart };

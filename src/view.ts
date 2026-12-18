@@ -42,6 +42,7 @@ export type PrivateView = {
   remainingMs: number;
   pairings: { questionId: string; pairingId: string; provider: "claude" | "codex"; choiceId?: string; label?: string }[];
   coordinator?: CoordinatorView;
+  coordinatorUnavailable?: boolean;
   delivery?: { offers: DeliveryOffer[]; statuses: { questionId: string; id: string; state: DispatchState; choiceId: string; provider: DispatchProvider }[] };
 };
 

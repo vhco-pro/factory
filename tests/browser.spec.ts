@@ -636,6 +636,35 @@ test("List and the Canvas inspector preserve focus on the same recorded item and
   await expect(evidence).toBeFocused();
 });
 
+test("Decisions and the Canvas acceptance form preserve keyboard focus across a hold title refresh", async ({ page, browserName }) => {
+  const workstream = browserName === "firefox" ? "decision-focus-phone" : "decision-focus-desktop";
+  const path = `/?workspace=triage&workstream=${workstream}`;
+  const scope = `/api/v1/triage/${workstream}`;
+  const { report } = await (await page.request.get(scope + "/view")).json() as { report: FactoryReport };
+  const publish = async (sequence: number, title: string) => {
+    const result = await page.request.post(scope + "/reports", { headers: { authorization: `Bearer ${publisher}` }, data: { protocol: 1,
+      epoch: "fixture", sequence, report: { ...report, queue: report.queue?.map((row) => row.number === 168 ? { ...row, title } : row) } } });
+    expect(result.status()).toBe(201);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  };
+  await page.goto(path + "#decisions/hold-168");
+  const hold = page.locator('[data-owner-hold="168"]');
+  const source = hold.getByRole("link", { name: "Open issue #168" });
+  await source.focus();
+  await publish(2, "Search measurement clarified");
+  await expect(hold.getByRole("heading", { name: "Search measurement clarified" })).toBeVisible();
+  await expect(source).toBeFocused();
+  await page.goto(path + "#canvas/ticket%3A168");
+  if (browserName === "firefox") await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Review decision", exact: true }).click();
+  const canvasHold = page.locator('[data-canvas-decision] [data-owner-hold="168"]');
+  const radio = canvasHold.getByRole("radio", { name: "Accept this revision" });
+  await radio.focus();
+  await publish(3, "Search measurement updated");
+  await expect(canvasHold.getByRole("heading", { name: "Search measurement updated" })).toBeVisible();
+  await expect(radio).toBeFocused();
+});
+
 test("the sample receiver acknowledges a chosen reply without changing the workstream", async ({ page }) => {
   await page.goto("/#decisions");
   const before = await (await page.request.get("/api/v1/test/mac/view")).json();

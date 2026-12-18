@@ -6,7 +6,7 @@ import { referenceAt } from "./forge";
 import { dispatchJournal, type DispatchState } from "./dispatch";
 import type { HubReport } from "./ledger";
 
-export type CoordinatorChoice = { id: string; label: string; reply: string };
+export type CoordinatorChoice = { id: string; label: string; reply: string; detail?: string; recommended?: boolean; proof?: string };
 export type CoordinatorDecision = { subject: string; key: string; title: string; source: string; choices: CoordinatorChoice[] };
 export type CoordinatorReceipt = { subject: string; key: string; title: string; source: string; id: string; choice: string; reply: string;
   state: DispatchState | "superseded"; destination: string };
@@ -51,7 +51,8 @@ export function coordinatorDecisions(report: HubReport & { blockedCoordinatorQue
           new Set(question.options.map(({ reply }) => reply)).size !== question.options.length ||
           question.options.some(({ replyChannel }) => replyChannel && replyChannel !== question.channel)) return [];
       return [{ subject: question.id, title: question.title, source: question.source,
-        key: hash(JSON.stringify([ledger, identity])), choices: question.options.map(({ id, label, reply }) => ({ id, label, reply: reply! })) }];
+        key: hash(JSON.stringify([ledger, identity])), choices: question.options.map(({ id, label, reply, detail, recommended }) =>
+          ({ id, label, reply: reply!, detail, recommended })) }];
     }
     const description = question.title === question.reason ? question.title : `${question.title}\n${question.reason}`;
     const explicit = /^\s*\[#\d+\]\([^)]*\)\s+(?:authorize|approve)\b/iu.test(question.title);
@@ -90,7 +91,9 @@ export function coordinatorInbox(config: CoordinatorConfig, journalPath: string,
   const remember = db.query("INSERT OR IGNORE INTO coordinator_decisions (key,body,created) VALUES (?,?,?)");
   const retire = db.query("UPDATE coordinator_decisions SET retired=1 WHERE key=?");
   const destination = `${config.label} · Codex on ${config.device}`;
-  const gate = hash(JSON.stringify([config.ledger, config.thread, hash(config.credential)]));
+  const gate = hash(JSON.stringify([config.ledger, config.ownerLogin, config.thread, config.device, config.label, hash(config.credential)]));
+  const confirmation = (key: string, choice: CoordinatorChoice) => createHmac("sha256", config.credential)
+    .update(JSON.stringify([key, choice.id, choice.reply, gate])).digest("hex");
   let lastPoll = 0;
   const saved = (row: Metadata) => JSON.parse(row.body) as Saved;
   const receipt = (row: Metadata): CoordinatorReceipt | undefined => {
@@ -98,7 +101,8 @@ export function coordinatorInbox(config: CoordinatorConfig, journalPath: string,
     if (!attempt) return;
     const data = saved(row);
     return { subject: data.subject, key: row.key, title: data.title, source: data.source, id: attempt.id,
-      choice: data.choice.label, reply: data.choice.reply, state: row.retired ? "superseded" : attempt.state, destination: data.destination };
+      choice: data.choice.label, reply: data.choice.reply,
+      state: row.retired || data.gate !== gate && attempt.state === "queued" ? "superseded" : attempt.state, destination: data.destination };
   };
   const visible = (report: HubReport) => coordinatorDecisions(report, config.ledger);
   const pending = () => pendingRows.all(scope, gate, now());
@@ -112,14 +116,17 @@ export function coordinatorInbox(config: CoordinatorConfig, journalPath: string,
       const receipts = [...observed.values()].flatMap((row) => receipt(row) ?? []).map((item) =>
         ({ ...item, subject: current.find(({ key }) => key === item.key)?.subject ?? "" }));
       return { destination, thread: config.thread, online: lastPoll > 0 && now() - lastPoll < 20_000,
-        decisions: fresh ? current.filter(({ key }) => !receipts.some((item) => item.key === key)) : [], receipts };
+        decisions: fresh ? current.filter(({ key }) => !receipts.some((item) => item.key === key)).map((decision) => ({
+          ...decision, choices: decision.choices.map((choice) => ({ ...choice, proof: confirmation(decision.key, choice) })),
+        })) : [], receipts };
     },
-    confirm(report: HubReport, key: unknown, choiceId: unknown) {
-      if (typeof key !== "string" || typeof choiceId !== "string") return;
+    confirm(report: HubReport, key: unknown, choiceId: unknown, proposedProof: unknown) {
+      if (typeof key !== "string" || typeof choiceId !== "string" || typeof proposedProof !== "string") return;
       const decision = visible(report).find((item) => item.key === key);
       const choice = decision?.choices.find(({ id }) => id === choiceId);
       if (!decision || !choice) return;
-      const proof = createHmac("sha256", config.credential).update(JSON.stringify([key, choice, gate])).digest("hex");
+      const proof = confirmation(key, choice);
+      if (!equal(proof, proposedProof)) return;
       const existing = byKey.get(key);
       if (existing?.retired || existing && saved(existing).proof !== proof) return;
       remember.run(key, JSON.stringify({ ...decision, choice, gate, proof, destination }), now());

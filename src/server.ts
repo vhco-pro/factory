@@ -26,6 +26,7 @@ type ServerConfig = {
   rehearsalOrigin?: string;
   context?: ContextInventory;
   coordinator?: ReturnType<typeof coordinatorInbox>;
+  coordinatorUnavailableFor?: string;
 };
 
 const scope = "/api/v1/local/mac";
@@ -77,7 +78,7 @@ export function factoryHandler(config: ServerConfig) {
     const origin = request.headers.get("origin");
     const site = request.headers.get("sec-fetch-site");
     const navigation = requestUrl.pathname === "/" && request.method === "GET" && request.headers.get("sec-fetch-mode") === "navigate";
-    const rehearsal = !config.coordinator && config.rehearsalOrigin && requestUrl.pathname === "/api/v1/rehearsal";
+    const rehearsal = !config.coordinator && !config.coordinatorUnavailableFor && config.rehearsalOrigin && requestUrl.pathname === "/api/v1/rehearsal";
     if (requestUrl.host !== config.origin.host || (origin && origin !== (rehearsal ? config.rehearsalOrigin : config.origin.origin)) ||
         (!navigation && site !== null && site !== "same-origin" && site !== "none")) return response("Forbidden", "text/plain", 403);
     const coordinator = config.coordinator;
@@ -101,18 +102,26 @@ export function factoryHandler(config: ServerConfig) {
           if (body.length > 4096) { await reader.cancel(); return response("Too large", "text/plain", 413); }
         }
         body += decoder.decode();
-        const data = JSON.parse(body) as Record<string, unknown>;
+        let data: Record<string, unknown>;
+        try { data = JSON.parse(body); } catch { return Response.json({ error: "invalid_request", field: "body" }, { status: 422, headers }); }
         if (!data || typeof data !== "object" || Array.isArray(data)) return response("Invalid request", "text/plain", 422);
         if (action === "ack") {
+          if (typeof data.key !== "string" || !/^[a-f0-9]{64}$/.test(data.key)) return Response.json({ error: "invalid_request", field: "key" }, { status: 422, headers });
+          if (typeof data.id !== "string") return Response.json({ error: "invalid_request", field: "id" }, { status: 422, headers });
           const receipt = coordinator.ack(data.key, data.id);
           return Response.json(receipt ?? { error: "unknown_attempt" }, { status: receipt ? 200 : 409, headers });
         }
         if (action === "poll" && !coordinator.hasPending()) return Response.json({ waiting: true }, { headers });
         if (!config.source || !["confirm", "poll"].includes(action)) return response("Not found", "text/plain", 404);
+        if (action === "confirm") {
+          if (typeof data.key !== "string" || !/^[a-f0-9]{64}$/.test(data.key)) return Response.json({ error: "invalid_request", field: "key" }, { status: 422, headers });
+          if (typeof data.choiceId !== "string" || !/^[a-zA-Z0-9_.-]{1,96}$/.test(data.choiceId)) return Response.json({ error: "invalid_request", field: "choiceId" }, { status: 422, headers });
+          if (typeof data.proof !== "string" || !/^[a-f0-9]{64}$/.test(data.proof)) return Response.json({ error: "invalid_request", field: "proof" }, { status: 422, headers });
+        }
         // Confirm and release against a fresh source observation, even if a cached browser report is still fresh.
         const report = await config.source(true);
         if (action === "confirm") {
-          const receipt = coordinator.confirm(report, data.key, data.choiceId);
+          const receipt = coordinator.confirm(report, data.key, data.choiceId, data.proof);
           return Response.json(receipt ?? { error: "decision_changed" }, { status: receipt ? 200 : 409, headers });
         }
         return Response.json(coordinator.take(report) ?? { waiting: true }, { headers });
@@ -167,7 +176,7 @@ export function factoryHandler(config: ServerConfig) {
       case "/dashboard.css": return response(Bun.file(join(config.assetRoot, "src/public/dashboard.css")), "text/css; charset=utf-8");
       case "/dashboard.js": return response(Bun.file(join(config.assetRoot, "dist/dashboard.js")), "text/javascript; charset=utf-8");
       case "/dashboard-config.js": return response(`window.workstreamHub = ${JSON.stringify({ scope: selectedScope ?? scope, repository,
-        ledger: config.ledgerUrl, preview: !config.privateApi, rehearsal: !config.coordinator && config.rehearsalOrigin && rehearsalChoices })};`,
+        ledger: config.ledgerUrl, preview: !config.privateApi, rehearsal: !config.coordinator && !config.coordinatorUnavailableFor && config.rehearsalOrigin && rehearsalChoices })};`,
         "text/javascript; charset=utf-8");
       case scope + "/view": {
         if (!retained) await update();
@@ -178,6 +187,7 @@ export function factoryHandler(config: ServerConfig) {
         const view: PrivateView = { schemaVersion: 1, storeId: "factory-preview", grantId: null, revision: retained.revision,
           report: retained.report, pairings: [], state: remainingMs ? "fresh" : "stale", remainingMs,
           ...(coordinator?.owner(request) ? { coordinator: coordinator.view(retained.report, Boolean(remainingMs)) } : {}),
+          ...(config.coordinatorUnavailableFor && request.headers.get("Tailscale-User-Login") === config.coordinatorUnavailableFor ? { coordinatorUnavailable: true } : {}),
           context: { ...decisionEvidence(retained.report, inventory, clock()),
             canvas: projectCanvas(retained.report, inventory, clock(), config.ledgerUrl) } };
         return Response.json(view, { headers });
@@ -260,14 +270,16 @@ if (import.meta.main) {
   const coordinatorJournal = env.FACTORY_COORDINATOR_JOURNAL;
   const coordinatorMarker = env.FACTORY_COORDINATOR_MARKER;
   let coordinator: ReturnType<typeof coordinatorInbox> | undefined;
+  let coordinatorUnavailableFor: string | undefined;
   if (coordinatorPath || coordinatorJournal || coordinatorMarker) {
     if (!ledgerUrl || !coordinatorPath || !coordinatorJournal || !coordinatorMarker || origin.protocol !== "https:" ||
         resolve(coordinatorJournal) === resolve(coordinatorMarker)) throw new Error("Coordinator requires the enrolled HTTPS ledger, journal and marker");
     const enrollment = coordinatorConfig(await Bun.file(coordinatorPath).json(), ledgerUrl);
-    coordinator = coordinatorInbox(enrollment, coordinatorJournal, coordinatorMarker);
+    try { coordinator = coordinatorInbox(enrollment, coordinatorJournal, coordinatorMarker); }
+    catch { coordinatorUnavailableFor = enrollment.ownerLogin; console.error("Factory coordinator delivery is disabled: journal recovery required."); }
   }
   const server = Bun.serve({ hostname: env.FACTORY_BIND ?? "127.0.0.1", port,
-    fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password, repository, privateApi, rehearsalOrigin, context, coordinator,
+    fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password, repository, privateApi, rehearsalOrigin, context, coordinator, coordinatorUnavailableFor,
       privateScope: first && `/api/v1/${first.workspace}/${first.workstream}` }) });
   console.log(`Factory listening on ${server.hostname}:${server.port}`);
 }
