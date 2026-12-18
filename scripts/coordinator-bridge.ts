@@ -1,6 +1,7 @@
 import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { readdirSync } from "node:fs";
+import { nativeReceiptObserved } from "../src/coordinator-native";
 
 type BridgeConfig = { origin: string; thread: string; cwd: string; profile: string; credential: string; codex: string; state: string };
 type Attempt = { id: string; key: string; thread: string; reply: string; source: string; title: string };
@@ -48,15 +49,7 @@ async function call(action: string, data: object) {
 async function observed(path: string, attempt: Attempt) {
   // Read only the exact enrolled transcript and require a native user message containing our unique marker.
   const lines = (await Bun.file(path).text()).split("\n");
-  for (const line of lines.reverse()) {
-    if (!line.includes(marker(attempt.id))) continue;
-    try {
-      const { type, payload } = JSON.parse(line);
-      if (type === "event_msg" && payload.type === "user_message" && typeof payload.message === "string" &&
-          payload.message.split("\n").includes(marker(attempt.id))) return true;
-    } catch { /* A partial transcript line cannot establish delivery. */ }
-  }
-  return false;
+  return lines.some((line) => nativeReceiptObserved(line, marker(attempt.id), attempt.reply));
 }
 async function acknowledge(intent: Intent, path: string, nativePath: string) {
   if (!intent.queued && !(await observed(nativePath, intent.attempt))) return;

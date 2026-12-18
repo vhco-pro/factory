@@ -7,6 +7,7 @@ import { dispatchJournal } from "../src/dispatch";
 import { coordinatorInbox } from "../src/coordinator-inbox";
 import { factoryHandler } from "../src/server";
 import { validateHubReport } from "../src/ledger";
+import { nativeReceiptObserved } from "../src/coordinator-native";
 
 const codex = Bun.which("codex");
 if (!codex) throw new Error("An authenticated Codex installation is required");
@@ -69,10 +70,7 @@ try {
     let received = false;
     for (let count = 0; count < 60 && transcript; count++) {
       const entries = (await Bun.file(transcript).text()).split("\n");
-      received = entries.some((line) => {
-        try { const row = JSON.parse(line); return row.type === "event_msg" && row.payload.type === "user_message" &&
-          row.payload.message?.includes(`Factory owner decision receipt ${receipt.id}`) && row.payload.message?.includes(reply); } catch { return false; }
-      });
+      received = entries.some((line) => nativeReceiptObserved(line, `Factory owner decision receipt ${receipt.id}`, reply));
       if (received) break;
       await Bun.sleep(1000);
     }

@@ -794,10 +794,12 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   function attentionCounts() {
+    const report = retained?.report;
+    const answered = new Set((retained?.coordinator?.receipts ?? []).filter(({ state }) => ["queued", "claimed", "accepted"].includes(state)).map(({ subject }) => subject));
     return {
       decisions: attention?.reduce((total, scope) => total + scope.questions.length, 0) ??
-        (state === "fresh" ? retained?.report?.questions.length ?? 0 : 0),
-      holds: attention?.reduce((total, scope) => total + scope.holds.length, 0) ?? ownerHolds(retained?.report?.queue ?? []).length,
+        (state === "fresh" ? report?.questions.filter(({ id }) => !answered.has(id)).length ?? 0 : 0),
+      holds: attention?.reduce((total, scope) => total + scope.holds.length, 0) ?? ownerHolds(report?.queue ?? []).filter(({ number }) => !answered.has(`hold-${number}`)).length,
     };
   }
 
@@ -1374,6 +1376,7 @@ function privateDashboard(config: BrowserConfig) {
   let items: WorkItem[] = [];
 
   function workItems(report: HubReport): WorkItem[] {
+    const receipts = new Map((retained?.coordinator?.receipts ?? []).filter(({ subject }) => subject).map((receipt) => [receipt.subject, receipt]));
     return [
       ...report.sessions.map((session): WorkItem => ({
         kind: "session", id: session.id, title: session.name, note: session.activity,
@@ -1385,10 +1388,11 @@ function privateDashboard(config: BrowserConfig) {
         kind: "ticket", id: String(ticket.number), title: ticket.title, note: ticket.next ?? "No next step recorded",
         meta: ticket.sessionId ? "Assigned to a session" : "No worker assigned", lane: "queued", reference: { kind: "issue", number: ticket.number },
       })),
-      ...report.questions.map((question): WorkItem => ({
-        kind: "question", id: question.id, title: question.title, note: question.reason,
-        meta: question.channel ?? "Owner decision", lane: "decisions",
-      })),
+      ...report.questions.map((question): WorkItem => {
+        const receipt = receipts.get(question.id);
+        return { kind: "question", id: question.id, title: question.title, note: receipt ? coordinatorStatus(receipt) : question.reason,
+          meta: question.channel ?? "Owner decision", lane: receipt && ["queued", "claimed", "accepted"].includes(receipt.state) ? "waiting" : "decisions" };
+      }),
     ];
   }
 
@@ -1583,7 +1587,10 @@ function privateDashboard(config: BrowserConfig) {
       records.push(session);
       devices.set(session.host, records);
     }
-    element("cockpit-devices").innerHTML = viewHeader("devices", "Devices", "Hosts named by the ledger. Connection health is not reported.") +
+    const coordinator = retained?.coordinator;
+    element("cockpit-devices").innerHTML = viewHeader("devices", "Devices", "Reported hosts and enrolled reply connections.") +
+      (coordinator ? `<section class="panel cockpit-content"><h3>Coordinator connection</h3><ul class="device-list"><li><strong>${icon("terminal", true)} ${text(coordinator.destination)}</strong>
+        <span>${coordinator.online ? "Connected" : "Offline · confirmed replies retained"}</span><span>${text(coordinator.thread)}</span></li></ul></section>` : "") +
       `<section class="panel cockpit-content">${devices.size ? `<ul class="device-list">${[...devices].map(([host, records]) =>
         `<li><strong>${icon("device", true)} ${text(host)}</strong><span>${records.length} reported sessions</span>
         <span>${text([...new Set(records.map(({ harness }) => harness).filter((value) => !unreported(value)))].join(" · "))}</span></li>`).join("")}</ul>` :
@@ -1591,7 +1598,7 @@ function privateDashboard(config: BrowserConfig) {
     element("cockpit-settings").innerHTML = viewHeader("settings", "Settings", "Inspect the active data source and client access.") +
       `<section class="panel cockpit-content"><dl class="facts">
       <div class="fact"><dt>Source</dt><dd>${sourceUrl ? link("GitHub workstream ledger", sourceUrl.href) : "Private Mac hub"}</dd></div>
-      <div class="fact"><dt>Native actions</dt><dd>${config.preview ? "Unavailable in this read-only preview" : "Verified dashboard pairings"}</dd></div>
+      <div class="fact"><dt>Native actions</dt><dd>${coordinator ? `${text(coordinator.destination)} · ${coordinator.online ? "Connected" : "Offline"}` : config.preview ? "Read-only source" : "Verified dashboard pairings"}</dd></div>
       <div class="fact"><dt>Report schema</dt><dd>Version ${report.schemaVersion}</dd></div>
       </dl></section>`;
   }
@@ -1603,6 +1610,11 @@ function privateDashboard(config: BrowserConfig) {
       const report = retained.report;
       const ticket = report.queue?.find(({ number }) => String(number) === trigger.dataset.nextIssue);
       if (!ticket) return;
+      const coordinator = retained.coordinator;
+      if (coordinator && [...coordinator.decisions, ...coordinator.receipts].some(({ subject }) => subject === `hold-${ticket.number}`)) {
+        window.location.hash = `decisions/hold-${ticket.number}`;
+        return;
+      }
       const session = ticket.sessionId && report.sessions.find(({ id }) => id === ticket.sessionId);
       const related = report.questions.filter(({ sessionId }) => sessionId !== null && sessionId === ticket.sessionId);
       const issue = referenceRepository && link("Open issue #" + ticket.number,
@@ -1627,6 +1639,10 @@ function privateDashboard(config: BrowserConfig) {
     if (!item) return;
     if (item.kind === "question") {
       window.location.hash = "decisions/" + item.id;
+      return;
+    }
+    if (item.kind === "ticket" && retained.coordinator && [...retained.coordinator.decisions, ...retained.coordinator.receipts].some(({ subject }) => subject === `hold-${item.id}`)) {
+      window.location.hash = `decisions/hold-${item.id}`;
       return;
     }
     const session = item.kind === "session" && retained.report.sessions.find(({ id }) => id === item.id);
@@ -1759,6 +1775,7 @@ function privateDashboard(config: BrowserConfig) {
 
   function renderStatus() {
     const node = element("read-status");
+    if (config.preview) element("cockpit-source-mode").textContent = retained?.coordinator ? "Live workstream · owner replies" : "Live preview · read only";
     const retryFocused = node.querySelector("[data-retry-refresh]") === document.activeElement;
     const labels = { empty: "Empty", unavailable: "Unavailable", fresh: config.preview ? "Source reachable" : "Fresh", stale: "Stale" };
     const messages = {

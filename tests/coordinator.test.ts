@@ -6,6 +6,7 @@ import { coordinatorDecisions, coordinatorInbox, type CoordinatorConfig } from "
 import { dispatchJournal } from "../src/dispatch";
 import { factoryHandler } from "../src/server";
 import { prepareMarkdownReport } from "../src/markdown-ledger";
+import { nativeReceiptObserved } from "../src/coordinator-native";
 
 const origin = new URL("https://factory.example");
 const ledger = "https://github.com/example/work/issues/179";
@@ -90,4 +91,15 @@ test("malformed or undeclared reply choices gain no coordinator send authority a
   expect(coordinatorDecisions({ ...original, blockedCoordinatorQuestions: ["question-1"] }, ledger).some(({ subject }) => subject === "question-1")).toBe(false);
   const changed = { ...original, questions: original.questions.map((question) => ({ ...question, id: "question-2" })) };
   expect(coordinatorDecisions(changed, ledger).find(({ subject }) => subject === "question-2")?.key).toBe(one.key);
+});
+
+test("queue reconciliation requires the exact native user message and ignores assistant echoes", () => {
+  const marker = "Factory owner decision receipt fixture";
+  const reply = "I accept revision 89e772f6 for issue #168.";
+  const message = `${reply}\n\n${marker}`;
+  const response = (role: string, value: string) => JSON.stringify({ type: "response_item", payload: { type: "message", role, content: [{ text: value }] } });
+  expect(nativeReceiptObserved(response("user", message), marker, reply)).toBe(true);
+  expect(nativeReceiptObserved(JSON.stringify({ type: "event_msg", payload: { type: "user_message", message } }), marker, reply)).toBe(true);
+  expect(nativeReceiptObserved(response("assistant", message), marker, reply)).toBe(false);
+  expect(nativeReceiptObserved(response("user", "Unrelated reply\n" + marker), marker, reply)).toBe(false);
 });
