@@ -1,10 +1,14 @@
 import { factoryHandler } from "../src/server";
 import { privateWorkspace, streamConfig } from "../src/private-api";
 import { reportStore } from "../src/store";
-import { url, owner, viewer, publisher, deliveryCredential, deliveryScopes, fixtureThread } from "./browser-fixture";
+import { url, owner, viewer, publisher, deliveryCredential, deliveryScopes, fixtureThread, coordinatorUrl, coordinatorOwner, coordinatorCredential } from "./browser-fixture";
 import { dispatchJournal } from "../src/dispatch";
 import { createHash } from "node:crypto";
 import { validateHubReport } from "../src/ledger";
+import { coordinatorInbox } from "../src/coordinator-inbox";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 if (import.meta.main) {
   const origin = new URL(url);
@@ -92,4 +96,18 @@ if (import.meta.main) {
   }
   Bun.serve({ hostname: origin.hostname, port: Number(origin.port), fetch: factoryHandler({ assetRoot: process.cwd(), origin,
     repository: report.referenceRepository, privateApi: api, privateScope: "/api/v1/test/mac", rehearsalOrigin: url }) });
+  for (const browser of ["chromium", "firefox"]) {
+    const coordinatorOrigin = new URL(coordinatorUrl(browser));
+    const scratch = mkdtempSync(join(tmpdir(), "factory-coordinator-browser-"));
+    const journal = join(scratch, "journal.sqlite"), marker = join(scratch, "marker.sqlite");
+    dispatchJournal(journal, true, marker).close();
+    const ledger = "https://github.com/example/work/issues/179";
+    const coordinator = coordinatorInbox({ ledger, ownerLogin: coordinatorOwner, credential: coordinatorCredential,
+      label: "Fixture orchestrator", device: "Mac", thread: fixtureThread }, journal, marker);
+    const snapshot = validateHubReport({ ...legacyReport, workspaceId: "local", workstreamId: "mac", questions: [],
+      queue: [{ number: 168, title: "Search measurement", next: "Reviewed draft 89e772f6 awaits acceptance.", sessionId: null }] });
+    Bun.serve({ hostname: coordinatorOrigin.hostname, port: Number(coordinatorOrigin.port), fetch: factoryHandler({ assetRoot: process.cwd(),
+      origin: coordinatorOrigin, ledgerUrl: ledger, source: async () => snapshot, coordinator }) });
+    process.on("exit", () => { coordinator.close(); rmSync(scratch, { recursive: true, force: true }); });
+  }
 }

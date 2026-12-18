@@ -5,3 +5,6 @@ export const publisher = "browser-publisher-fixture-key-local";
 export const deliveryScopes = { chromium: "delivery-desktop", firefox: "delivery-phone" };
 export const fixtureThread = "0f000000-0000-4000-8000-000000000001";
 export const deliveryCredential = (scope: string) => "browser-device-fixture-key-" + scope;
+export const coordinatorUrl = (browser: string) => `http://127.0.0.1:${Number(new URL(url).port) + (browser === "firefox" ? 2 : 1)}`;
+export const coordinatorOwner = "factory-owner@example.invalid";
+export const coordinatorCredential = "a".repeat(64);

@@ -1857,7 +1857,7 @@ function reconcileArchivedWorkers(current: ReturnType<typeof workItems>, archive
 }
 
 export function prepareMarkdownReport(body: string, context: MarkdownReportContext, observations?: ForgeReference[],
-    historyMarkdown?: string) {
+    historyMarkdown?: string, blockedQuestions?: Set<string>) {
   const { workspaceId, workstreamId, source, observedAt, ledgerUrl } = context;
   const { entries, subSessions, decisions } = workstreamSections(body);
   const repository = ledgerRepository(ledgerUrl);
@@ -1866,10 +1866,11 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
   const archivedItems = archivedLines ? workItems(archivedLines, repository)
     .filter(({ session }) => archivedActivity(plain(session.activity))) : [];
   const imported = archivedItems.length ? reconcileArchivedWorkers(items, archivedItems) : [];
-  const questions = ownerQuestions(decisions, items, repository).map(({ replyProblem: _replyProblem, ...question }, index) => ({
-    ...question, id: "question-" + (index + 1),
-    options: question.options.map((option, choice) => ({ ...option, id: "choice-" + (choice + 1) })),
-  }));
+  const questions = ownerQuestions(decisions, items, repository).map(({ replyProblem, ...question }, index) => {
+    const id = "question-" + (index + 1);
+    if (replyProblem) blockedQuestions?.add(id);
+    return { ...question, id, options: question.options.map((option, choice) => ({ ...option, id: "choice-" + (choice + 1) })) };
+  });
   const cutoff = new Date(observedAt).toISOString();
   const { history, merged } = recorded(entries, cutoff, ledgerUrl, true);
   const references = observedReferences(repository, subSessions, items.map(({ rawActivity }) => rawActivity),

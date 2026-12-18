@@ -1,8 +1,37 @@
 import { expect, test } from "@playwright/test";
-import { url, owner, viewer, publisher, deliveryCredential, deliveryScopes, fixtureThread } from "./browser-fixture";
+import { url, owner, viewer, publisher, deliveryCredential, deliveryScopes, fixtureThread, coordinatorUrl, coordinatorOwner, coordinatorCredential } from "./browser-fixture";
 import type { FactoryReport } from "../src/view";
 
 test.use({ httpCredentials: { username: "owner", password: owner } });
+
+test("an owner sends a live acceptance from Canvas and sees the durable coordinator receipt", async ({ page, browserName }) => {
+  const origin = coordinatorUrl(browserName);
+  await page.setExtraHTTPHeaders({ "Tailscale-User-Login": coordinatorOwner });
+  await page.goto(origin + "/#canvas/ticket%3A168");
+  if (browserName === "firefox") await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Review decision", exact: true }).click();
+  const fieldset = page.getByRole("group", { name: "Choose a reply", exact: true });
+  await fieldset.getByRole("radio", { name: "Accept this revision" }).check();
+  await fieldset.getByRole("button", { name: "Review and send" }).click();
+  const dialog = page.getByRole("dialog", { name: "Confirm decision reply" });
+  await expect(dialog.getByText("I accept revision 89e772f6 for issue #168.", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Fixture orchestrator · Codex on Mac", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  const adapter = (action: string, data = {}) => page.request.post(origin + `/api/v1/local/mac/coordinator/${action}`, {
+    headers: { authorization: `Bearer ${coordinatorCredential}` }, data,
+  });
+  expect(await (await adapter("poll")).json()).toEqual({ waiting: true });
+  await fieldset.getByRole("button", { name: "Review and send" }).click();
+  await dialog.getByRole("button", { name: "Send reply" }).click();
+  await expect(dialog).toBeHidden();
+  const attempt = await (await adapter("poll")).json();
+  expect(attempt).toMatchObject({ thread: fixtureThread, reply: "I accept revision 89e772f6 for issue #168." });
+  expect((await adapter("ack", { id: attempt.id, key: attempt.key })).status()).toBe(200);
+  await page.goto(origin + "/#decisions/hold-168");
+  await page.reload();
+  await expect(page.getByText("Queued in the Codex orchestrator chat", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy draft" })).toHaveCount(0);
+});
 
 test("work filters persist between Board, List, Canvas and Runs and recover from an empty result", async ({ page }) => {
   const errors: string[] = [];

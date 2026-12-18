@@ -10,11 +10,12 @@ import { dispatchJournal } from "./dispatch";
 import { rehearseReply, rehearsalChoices } from "./rehearsal";
 import { decisionEvidence, readContext, type ContextInventory } from "./context";
 import { projectCanvas } from "./canvas-projection";
+import { coordinatorConfig, coordinatorInbox } from "./coordinator-inbox";
 
 type ServerConfig = {
   origin: URL;
   assetRoot: string;
-  source?: () => Promise<HubReport>;
+  source?: (fresh?: boolean) => Promise<HubReport>;
   ledgerUrl?: string;
   repository?: string;
   privateApi?: (request: Request) => Promise<Response>;
@@ -24,6 +25,7 @@ type ServerConfig = {
   clock?: () => number;
   rehearsalOrigin?: string;
   context?: ContextInventory;
+  coordinator?: ReturnType<typeof coordinatorInbox>;
 };
 
 const scope = "/api/v1/local/mac";
@@ -75,9 +77,49 @@ export function factoryHandler(config: ServerConfig) {
     const origin = request.headers.get("origin");
     const site = request.headers.get("sec-fetch-site");
     const navigation = requestUrl.pathname === "/" && request.method === "GET" && request.headers.get("sec-fetch-mode") === "navigate";
-    const rehearsal = config.rehearsalOrigin && requestUrl.pathname === "/api/v1/rehearsal";
+    const rehearsal = !config.coordinator && config.rehearsalOrigin && requestUrl.pathname === "/api/v1/rehearsal";
     if (requestUrl.host !== config.origin.host || (origin && origin !== (rehearsal ? config.rehearsalOrigin : config.origin.origin)) ||
         (!navigation && site !== null && site !== "same-origin" && site !== "none")) return response("Forbidden", "text/plain", 403);
+    const coordinator = config.coordinator;
+    if (coordinator && requestUrl.pathname.startsWith(scope + "/coordinator/")) {
+      const action = requestUrl.pathname.slice((scope + "/coordinator/").length);
+      if (request.method !== "POST") return response("Method not allowed", "text/plain", 405);
+      if (action === "confirm") {
+        if (origin !== config.origin.origin || !coordinator.owner(request) || request.headers.get("X-Factory-Coordinator-Confirm") !== "yes")
+          return response("Forbidden", "text/plain", 403);
+      } else if (!coordinator.adapter(request)) return response("Forbidden", "text/plain", 403);
+      try {
+        if (!request.headers.get("content-type")?.startsWith("application/json")) return response("JSON required", "text/plain", 422);
+        const reader = request.body?.getReader();
+        if (!reader) return response("JSON required", "text/plain", 422);
+        let body = "";
+        const decoder = new TextDecoder("utf-8", { fatal: true });
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          body += decoder.decode(part.value, { stream: true });
+          if (body.length > 4096) { await reader.cancel(); return response("Too large", "text/plain", 413); }
+        }
+        body += decoder.decode();
+        const data = JSON.parse(body) as Record<string, unknown>;
+        if (!data || typeof data !== "object" || Array.isArray(data)) return response("Invalid request", "text/plain", 422);
+        if (action === "ack") {
+          const receipt = coordinator.ack(data.key, data.id);
+          return Response.json(receipt ?? { error: "unknown_attempt" }, { status: receipt ? 200 : 409, headers });
+        }
+        if (action === "poll" && !coordinator.hasPending()) return Response.json({ waiting: true }, { headers });
+        if (!config.source || !["confirm", "poll"].includes(action)) return response("Not found", "text/plain", 404);
+        // Confirm and release against a fresh source observation, even if a cached browser report is still fresh.
+        const report = await config.source(true);
+        if (action === "confirm") {
+          const receipt = coordinator.confirm(report, data.key, data.choiceId);
+          return Response.json(receipt ?? { error: "decision_changed" }, { status: receipt ? 200 : 409, headers });
+        }
+        return Response.json(coordinator.take(report) ?? { waiting: true }, { headers });
+      } catch {
+        return Response.json({ error: "coordinator_unavailable" }, { status: 503, headers });
+      }
+    }
     if (rehearsal) {
       if (origin !== config.rehearsalOrigin) return response("Forbidden", "text/plain", 403);
       if (request.method !== "POST") return response("Method not allowed", "text/plain", 405);
@@ -125,7 +167,7 @@ export function factoryHandler(config: ServerConfig) {
       case "/dashboard.css": return response(Bun.file(join(config.assetRoot, "src/public/dashboard.css")), "text/css; charset=utf-8");
       case "/dashboard.js": return response(Bun.file(join(config.assetRoot, "dist/dashboard.js")), "text/javascript; charset=utf-8");
       case "/dashboard-config.js": return response(`window.workstreamHub = ${JSON.stringify({ scope: selectedScope ?? scope, repository,
-        ledger: config.ledgerUrl, preview: !config.privateApi, rehearsal: config.rehearsalOrigin && rehearsalChoices })};`,
+        ledger: config.ledgerUrl, preview: !config.privateApi, rehearsal: !config.coordinator && config.rehearsalOrigin && rehearsalChoices })};`,
         "text/javascript; charset=utf-8");
       case scope + "/view": {
         if (!retained) await update();
@@ -135,6 +177,7 @@ export function factoryHandler(config: ServerConfig) {
         const inventory = config.context ?? readContext(undefined, retained.report.workstreamId);
         const view: PrivateView = { schemaVersion: 1, storeId: "factory-preview", grantId: null, revision: retained.revision,
           report: retained.report, pairings: [], state: remainingMs ? "fresh" : "stale", remainingMs,
+          ...(coordinator?.owner(request) ? { coordinator: coordinator.view(retained.report, Boolean(remainingMs)) } : {}),
           context: { ...decisionEvidence(retained.report, inventory, clock()),
             canvas: projectCanvas(retained.report, inventory, clock(), config.ledgerUrl) } };
         return Response.json(view, { headers });
@@ -213,8 +256,18 @@ if (import.meta.main) {
   }
   const privateApi = streams && storePath && privateWorkspace(reportStore(storePath), { streams, origin: origin.origin, journal }) || undefined;
   const first = streams?.[0];
+  const coordinatorPath = env.FACTORY_COORDINATOR_CONFIG;
+  const coordinatorJournal = env.FACTORY_COORDINATOR_JOURNAL;
+  const coordinatorMarker = env.FACTORY_COORDINATOR_MARKER;
+  let coordinator: ReturnType<typeof coordinatorInbox> | undefined;
+  if (coordinatorPath || coordinatorJournal || coordinatorMarker) {
+    if (!ledgerUrl || !coordinatorPath || !coordinatorJournal || !coordinatorMarker || origin.protocol !== "https:" ||
+        resolve(coordinatorJournal) === resolve(coordinatorMarker)) throw new Error("Coordinator requires the enrolled HTTPS ledger, journal and marker");
+    const enrollment = coordinatorConfig(await Bun.file(coordinatorPath).json(), ledgerUrl);
+    coordinator = coordinatorInbox(enrollment, coordinatorJournal, coordinatorMarker);
+  }
   const server = Bun.serve({ hostname: env.FACTORY_BIND ?? "127.0.0.1", port,
-    fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password, repository, privateApi, rehearsalOrigin, context,
+    fetch: factoryHandler({ assetRoot: env.FACTORY_ASSET_ROOT ?? process.cwd(), source, origin, ledgerUrl, password, repository, privateApi, rehearsalOrigin, context, coordinator,
       privateScope: first && `/api/v1/${first.workspace}/${first.workstream}` }) });
   console.log(`Factory listening on ${server.hostname}:${server.port}`);
 }

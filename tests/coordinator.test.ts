@@ -1,0 +1,93 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, copyFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { coordinatorDecisions, coordinatorInbox, type CoordinatorConfig } from "../src/coordinator-inbox";
+import { dispatchJournal } from "../src/dispatch";
+import { factoryHandler } from "../src/server";
+import { prepareMarkdownReport } from "../src/markdown-ledger";
+
+const origin = new URL("https://factory.example");
+const ledger = "https://github.com/example/work/issues/179";
+const config: CoordinatorConfig = { ledger, ownerLogin: "owner@example.invalid", credential: "a".repeat(64),
+  thread: "00000000-0000-4000-8000-000000000001", device: "Mac", label: "Workstream orchestrator" };
+const markdown = `## Queue
+
+- [#168 SEO measurement](https://github.com/example/work/issues/168) reviewed draft 89e772f6 awaits acceptance.
+
+## Open decisions
+
+- [#318](https://github.com/example/work/issues/318) authorize one AC-03-only review at \`da519f7b\` with Codex.
+
+## Sub-sessions
+
+| Feature | State | Next step |
+| --- | --- | --- |
+`;
+function report(body = markdown) {
+  const blocked = new Set<string>();
+  return { ...prepareMarkdownReport(body, { workspaceId: "local", workstreamId: "mac", source: "Workstream", observedAt: new Date().toISOString(), ledgerUrl: ledger }, undefined, undefined, blocked),
+    blockedCoordinatorQuestions: [...blocked] };
+}
+
+test("live owner acceptance is revision-bound, durable, scoped and released to the enrolled coordinator once", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "factory-coordinator-test-"));
+  const journal = join(scratch, "journal.sqlite"), marker = join(scratch, "marker.sqlite");
+  dispatchJournal(journal, true, marker).close();
+  const oldJournal = join(scratch, "old.sqlite");
+  copyFileSync(journal, oldJournal);
+  let inbox = coordinatorInbox(config, journal, marker);
+  let source = report();
+  let fresh = true;
+  const handler = () => factoryHandler({ assetRoot: ".", origin, ledgerUrl: ledger, source: async (verify) => {
+    if (verify && !fresh) throw new Error("Unavailable"); return source;
+  }, coordinator: inbox });
+  let route = handler();
+  const call = (path: string, method = "GET", body?: object, identity = config.ownerLogin, token?: string) => route(new Request(new URL(`/api/v1/local/mac/${path}`, origin), {
+    method, headers: { "Tailscale-User-Login": identity, ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body ? { "Content-Type": "application/json", Origin: origin.origin, "X-Factory-Coordinator-Confirm": "yes" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  }));
+  try {
+    expect((await (await call("view", "GET", undefined, "other@example.invalid")).json()).coordinator).toBeUndefined();
+    const view = (await (await call("view")).json()).coordinator;
+    const decision = view.decisions.find(({ subject }: { subject: string }) => subject === "hold-168");
+    const question = view.decisions.find(({ subject }: { subject: string }) => subject === "question-1");
+    expect(decision.choices[0].reply).toBe("I accept revision 89e772f6 for issue #168.");
+    expect(question.choices[0].reply).toContain("authorize one AC-03-only review");
+    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" }, "other@example.invalid")).status).toBe(403);
+    expect((await call("coordinator/poll", "POST", {}, "", "incorrect")).status).toBe(403);
+    fresh = false;
+    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" })).status).toBe(503);
+    fresh = true;
+    source = report(markdown.replace("89e772f6", "12345678"));
+    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" })).status).toBe(409);
+    source = report();
+    const confirmed = await (await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" })).json();
+    expect(confirmed).toMatchObject({ state: "queued", reply: decision.choices[0].reply });
+    expect((await (await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "accept" })).json()).id).toBe(confirmed.id);
+    expect((await call("coordinator/confirm", "POST", { key: decision.key, choiceId: "revise" })).status).toBe(409);
+    inbox.close();
+    inbox = coordinatorInbox(config, journal, marker);
+    route = handler();
+    const claim = await (await call("coordinator/poll", "POST", {}, "", config.credential)).json();
+    expect(claim).toMatchObject({ id: confirmed.id, key: decision.key, thread: config.thread, reply: decision.choices[0].reply });
+    expect(await (await call("coordinator/poll", "POST", {}, "", config.credential)).json()).toEqual({ waiting: true });
+    expect((await call("coordinator/ack", "POST", { key: claim.key, id: claim.id }, "", config.credential)).status).toBe(200);
+    expect((await (await call("view")).json()).coordinator.receipts[0]).toMatchObject({ state: "accepted", id: confirmed.id });
+    expect(() => coordinatorInbox(config, oldJournal, marker)).toThrow("does not cover");
+    const next = await (await call("coordinator/confirm", "POST", { key: question.key, choiceId: "approve" })).json();
+    source = report(markdown.replace("authorize one AC-03-only review", "authorize two reviews"));
+    expect(await (await call("coordinator/poll", "POST", {}, "", config.credential)).json()).toEqual({ waiting: true });
+    route = handler();
+    expect((await (await call("view")).json()).coordinator.receipts.find(({ id }: { id: string }) => id === next.id)).toMatchObject({ state: "superseded", subject: "" });
+  } finally { inbox.close(); rmSync(scratch, { recursive: true, force: true }); }
+});
+
+test("malformed or undeclared reply choices gain no coordinator send authority and reorder does not duplicate a request", () => {
+  const original = report();
+  const one = coordinatorDecisions(original, ledger).find(({ subject }) => subject === "question-1")!;
+  expect(coordinatorDecisions({ ...original, blockedCoordinatorQuestions: ["question-1"] }, ledger).some(({ subject }) => subject === "question-1")).toBe(false);
+  const changed = { ...original, questions: original.questions.map((question) => ({ ...question, id: "question-2" })) };
+  expect(coordinatorDecisions(changed, ledger).find(({ subject }) => subject === "question-2")?.key).toBe(one.key);
+});

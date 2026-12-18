@@ -7,6 +7,7 @@ import { defaultFilters, facets, matchesFilters, readFilters, reportDevice, togg
 import { historyTimeline, ownerHolds } from "./history";
 import { setupCanvas } from "./canvas";
 import type { DecisionEvidence } from "./context";
+import type { CoordinatorChoice, CoordinatorDecision, CoordinatorReceipt } from "./coordinator-inbox";
 
 const escapeCharacters: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const text = (value: string | number) => String(value).replace(/[&<>"']/g, (character) => escapeCharacters[character]);
@@ -521,6 +522,7 @@ function privateDashboard(config: BrowserConfig) {
   const send = element("factory-confirm-send") as HTMLButtonElement;
   const cancel = element("factory-confirm-cancel") as HTMLButtonElement;
   let pendingOffer: DeliveryOffer | undefined;
+  let pendingCoordinator: { decision: CoordinatorDecision; choice: CoordinatorChoice } | undefined;
   let pendingSample: NonNullable<BrowserConfig["rehearsal"]>[number] | undefined;
   let rehearsalReceipt = "";
   let canvasReply: string | undefined;
@@ -530,17 +532,20 @@ function privateDashboard(config: BrowserConfig) {
   confirmDialog.addEventListener("cancel", (event) => { if (submitting) event.preventDefault(); });
   confirmDialog.addEventListener("close", () => {
     pendingOffer = undefined;
+    pendingCoordinator = undefined;
     pendingSample = undefined;
     send.textContent = "Send reply";
   });
   send.addEventListener("click", () => {
     if (submitting) return;
     if (pendingOffer) void confirmReply(pendingOffer);
+    if (pendingCoordinator) void confirmCoordinator(pendingCoordinator);
     if (pendingSample) void confirmRehearsal(pendingSample);
   });
   let currentView: View = "overview";
   const filterKey = "factory.filters:" + config.scope;
   const draftSelections = new Map<string, DraftChoice>();
+  const coordinatorSelections = new Map<string, string>();
   const filterBar = element("factory-filters");
   const filterHome = document.createComment("shared work filters");
   filterBar.before(filterHome);
@@ -898,6 +903,26 @@ function privateDashboard(config: BrowserConfig) {
     </fieldset>`;
   }
 
+  function coordinatorStatus(receipt: CoordinatorReceipt) {
+    return { queued: "Saved · waiting for the orchestrator host", claimed: "Delivery in progress", accepted: "Queued in the Codex orchestrator chat",
+      unconfirmed: "Delivery unconfirmed · check the enrolled chat", expired: "Delivery expired", superseded: "The source decision changed before delivery" }[receipt.state];
+  }
+
+  function coordinatorMarkup(subject: string) {
+    const inbox = retained?.coordinator;
+    if (!inbox) return;
+    const receipt = inbox.receipts.find((item) => item.subject === subject);
+    if (receipt) return `<section class="decision-evidence" data-coordinator-receipt><h4>${text(coordinatorStatus(receipt))}</h4>
+      <strong>${text(receipt.choice)}</strong><p>${text(receipt.reply)}</p><small>${text(receipt.destination)} · Receipt ${text(receipt.id.slice(0, 8))}</small></section>`;
+    const decision = inbox.decisions.find((item) => item.subject === subject);
+    if (!decision) return state !== "fresh" ? '<p class="decision-note">Refresh the workstream to answer this decision.</p>' : undefined;
+    const selected = coordinatorSelections.get(decision.key);
+    return `<fieldset class="acceptance-draft" data-coordinator-key="${text(decision.key)}"><legend>Choose a reply</legend>
+      ${decision.choices.map(({ id, label }) => `<label class="draft-choice"><input type="radio" name="coordinator-${text(decision.key)}" value="${text(id)}"${id === selected ? " checked" : ""}><strong>${text(label)}</strong></label>`).join("")}
+      <div class="draft-actions"><button type="button" class="decision-primary" data-send-coordinator${selected && state === "fresh" ? "" : " disabled"}>Review and send</button></div>
+      <small class="decision-note">${text(inbox.destination)} · ${inbox.online ? "Connected" : "Offline · replies stay queued"}</small></fieldset>`;
+  }
+
   function renderQuestions(report: HubReport, unfiltered: HubReport) {
     const list = inbox;
     const names = new Map(unfiltered.sessions.map(({ id, name }) => [id, name]));
@@ -931,7 +956,7 @@ function privateDashboard(config: BrowserConfig) {
       ${question.recommendation
         ? `<p><strong>Recommendation</strong> ${forgeText(question.recommendation)}</p>` : ""}
       ${renderDecisionEvidence(retained?.context?.questions[question.id])}
-      ${question.options.length ? `<h4 class="decision-section-label">Choose a reply</h4><ul class="ask-options">${question.options.map((option) => `
+      ${coordinatorMarkup(question.id) ?? (question.options.length ? `<h4 class="decision-section-label">Choose a reply</h4><ul class="ask-options">${question.options.map((option) => `
         <li class="choice-row${option.recommended ? " recommended-option" : ""}" data-delivery-choice="${text(option.id)}">
           <div class="choice-summary"><div class="choice-heading"><strong>${forgeText(option.label)}</strong>
             ${option.recommended ? '<span class="recommendation-label">Recommended</span>' : ""}</div>
@@ -946,7 +971,7 @@ function privateDashboard(config: BrowserConfig) {
             <span class="native-guidance" id="choice-guidance-${text(question.id)}-${text(option.id)}" data-choice-guidance hidden>Check the active conversation in the Claude terminal before replying.</span>
           </div>
           <div class="choice-delivery" data-delivery-options></div>
-        </li>`).join("")}</ul>` : draft ? renderDraft(draft, question.id) : '<p class="decision-note">Reply choices have not been published for this request.</p>'}
+        </li>`).join("")}</ul>` : draft ? renderDraft(draft, question.id) : '<p class="decision-note">Reply choices have not been published for this request.</p>')}
       <p data-delivery-status class="native-guidance" role="status" hidden></p>
       <p class="native-guidance" data-native-fallback>Find the original question in native chat.</p>
     </article>`;
@@ -961,7 +986,7 @@ function privateDashboard(config: BrowserConfig) {
           <div class="decision-links">${issue || ""}</div><p class="decision-reason">${draft ? `Accept reviewed revision <code>${text(draft.revision)}</code>` : "Awaiting owner review"}</p></header>
           ${hold.next ? `<details class="decision-context"><summary>Reported context</summary><p>${forgeText(hold.next)}</p></details>` : ""}
           ${renderDecisionEvidence(retained?.context?.holds[hold.number])}
-          ${draft ? renderDraft(draft, "hold-" + hold.number, false) : '<p class="decision-note">Use the issue to review this hold.</p>'}</article>`;
+          ${coordinatorMarkup(`hold-${hold.number}`) ?? (draft ? renderDraft(draft, "hold-" + hold.number, false) : '<p class="decision-note">Use the issue to review this hold.</p>')}</article>`;
       }).join("")}</section>`);
     if (config.rehearsal?.length) testReceiver.querySelector("[data-test-receiver-body]")!.innerHTML = rehearsalMarkup(false);
     if (canvasDecision) {
@@ -1020,13 +1045,15 @@ function privateDashboard(config: BrowserConfig) {
     }
     const currentQuestions = new Set(retained?.report?.questions.map(({ id }) => id));
     const closed = retained?.delivery?.statuses.filter(({ questionId }) => !currentQuestions.has(questionId)) ?? [];
+    const coordinatorReceipts = retained?.coordinator?.receipts.filter(({ subject }) => !subject) ?? [];
     const receipts = element("closed-decision-receipts");
-    const markup = closed.length ? `<section class="panel overview-card" aria-labelledby="closed-receipts-title">
+    const markup = closed.length || coordinatorReceipts.length ? `<section class="panel overview-card" aria-labelledby="closed-receipts-title">
       <h3 id="closed-receipts-title">Reply receipts</h3><ul class="receipt-list">${closed.map((status) =>
-        `<li><strong>${text(deliveryCaption(status))}</strong><span>Question ${text(status.questionId)} · Receipt ${text(status.id.slice(0, 8))}</span></li>`).join("")}</ul>
+        `<li><strong>${text(deliveryCaption(status))}</strong><span>Question ${text(status.questionId)} · Receipt ${text(status.id.slice(0, 8))}</span></li>`).join("")}${coordinatorReceipts.map((receipt) =>
+        `<li><strong>${text(coordinatorStatus(receipt))}</strong><span>${text(receipt.title)} · ${text(receipt.choice)} · ${link("Source", receipt.source)} · Receipt ${text(receipt.id.slice(0, 8))}</span></li>`).join("")}</ul>
       </section>` : "";
     if (receipts.innerHTML !== markup) receipts.innerHTML = markup;
-    receipts.hidden = !closed.length;
+    receipts.hidden = !closed.length && !coordinatorReceipts.length;
     const canvasStatus = canvasFilters.querySelector<HTMLElement>("[data-canvas-reply]")!;
     const recent = canvasReply && retained?.delivery?.statuses.find(({ questionId }) => questionId === canvasReply);
     const message = canvasReply && retained?.report ? recent ? deliveryCaption(recent) : "Reply queued for the enrolled chat." : "";
@@ -1052,6 +1079,18 @@ function privateDashboard(config: BrowserConfig) {
   document.addEventListener("click", (event) => {
     const clicked = event.target;
     if (!(clicked instanceof Element) || !clicked.closest("#workstream-questions, [data-canvas-decision]")) return;
+    const coordinatorSend = clicked.closest("[data-send-coordinator]");
+    if (coordinatorSend && !confirmDialog.open && state === "fresh" && linksConfirmed) {
+      const field = coordinatorSend.closest<HTMLElement>("[data-coordinator-key]");
+      const inbox = retained?.coordinator;
+      const decision = inbox?.decisions.find(({ key }) => key === field?.dataset.coordinatorKey);
+      const choice = decision?.choices.find(({ id }) => id === field?.querySelector<HTMLInputElement>("input:checked")?.value);
+      if (inbox && decision && choice) {
+        pendingCoordinator = { decision, choice };
+        openConfirmation(inbox.destination, choice.reply, "Send reply", inbox.thread);
+      }
+      return;
+    }
     const copyDraft = clicked.closest("[data-copy-draft]");
     if (copyDraft) {
       const fields = copyDraft.closest("[data-acceptance-draft]");
@@ -1104,6 +1143,12 @@ function privateDashboard(config: BrowserConfig) {
 
   document.addEventListener("change", (event) => {
     if (!(event.target instanceof HTMLInputElement)) return;
+    const coordinatorField = event.target.closest<HTMLElement>("[data-coordinator-key]");
+    if (coordinatorField) {
+      coordinatorSelections.set(coordinatorField.dataset.coordinatorKey!, event.target.value);
+      coordinatorField.querySelector<HTMLButtonElement>("[data-send-coordinator]")!.disabled = state !== "fresh";
+      return;
+    }
     const fields = event.target.closest("[data-acceptance-draft]");
     const draft = draftFor(fields);
     const choice = draftChoice(event.target.value);
@@ -1176,6 +1221,30 @@ function privateDashboard(config: BrowserConfig) {
     }
   }
 
+  async function confirmCoordinator({ decision, choice }: NonNullable<typeof pendingCoordinator>) {
+    const current = retained?.coordinator?.decisions.find(({ key }) => key === decision.key);
+    if (state !== "fresh" || !linksConfirmed || !current?.choices.some(({ id, reply }) => id === choice.id && reply === choice.reply)) {
+      element("factory-confirm-status").textContent = "The decision changed. Refresh before sending.";
+      return;
+    }
+    submitting = send.disabled = cancel.disabled = true;
+    try {
+      const response = await fetch(config.scope + "/coordinator/confirm", { method: "POST", signal: AbortSignal.timeout(20_000),
+        headers: { "Content-Type": "application/json", "X-Factory-Coordinator-Confirm": "yes" },
+        body: JSON.stringify({ key: decision.key, choiceId: choice.id }) });
+      if (!response.ok) {
+        element("factory-confirm-status").textContent = "The source or delivery is unavailable. Review the current decision before trying again.";
+        void check();
+        return;
+      }
+      confirmDialog.close();
+      void check();
+    } catch {
+      element("factory-confirm-status").textContent = "Check the decision receipt before retrying.";
+      void check();
+    } finally { submitting = send.disabled = cancel.disabled = false; }
+  }
+
   function updateLinks() {
     const active = state === "fresh" && linksConfirmed;
     const pairings = new Map(retained?.pairings.map((pairing) => [`${pairing.questionId}/${pairing.choiceId ?? ""}`, pairing]));
@@ -1211,7 +1280,7 @@ function privateDashboard(config: BrowserConfig) {
         link.removeAttribute("href");
         link.setAttribute("aria-disabled", "true");
         link.tabIndex = -1;
-        fallback.hidden = Boolean(card.querySelector("[data-acceptance-draft]"));
+        fallback.hidden = Boolean(card.querySelector("[data-acceptance-draft], [data-coordinator-key], [data-coordinator-receipt]"));
         guidance.hidden = true;
       }
       let anyChoice = false;
@@ -1774,7 +1843,7 @@ function privateDashboard(config: BrowserConfig) {
       if (current !== sequence) return;
       lastReadAt = new Date().toISOString();
       const different = next.revision !== retained?.revision || next.storeId !== retained?.storeId || next.state !== state ||
-        JSON.stringify(next.context) !== JSON.stringify(retained?.context);
+        JSON.stringify(next.context) !== JSON.stringify(retained?.context) || JSON.stringify(next.coordinator) !== JSON.stringify(retained?.coordinator);
       retained = next;
       state = next.state;
       const sample = { remainingMs: next.remainingMs, elapsedStart, wallStart };
@@ -1796,7 +1865,8 @@ function privateDashboard(config: BrowserConfig) {
       linksConfirmed = false;
       renderStatus();
     } finally {
-      if (current === sequence && document.visibilityState === "visible") refreshTimer = window.setTimeout(check, Math.max(0, 15_000 - (performance.now() - elapsedStart)));
+      const awaitingCoordinator = retained?.coordinator?.receipts.some(({ state }) => state === "queued" || state === "claimed");
+      if (current === sequence && document.visibilityState === "visible") refreshTimer = window.setTimeout(check, Math.max(0, (awaitingCoordinator ? 3000 : 15_000) - (performance.now() - elapsedStart)));
     }
   }
 

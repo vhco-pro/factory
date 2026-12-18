@@ -3,6 +3,7 @@ import type { MarkdownLedger, readMarkdownLedgerView } from "./markdown-ledger";
 import type { Observation, RecordedRun } from "./history";
 import type { DispatchProvider, DispatchState } from "./dispatch";
 import type { DecisionEvidence } from "./context";
+import type { CoordinatorView } from "./coordinator-inbox";
 import type { CanvasGraph } from "./canvas-model";
 
 export type DeliveryOffer = { bindingId: string; questionId: string; choiceId: string; provider: "claude" | "codex";
@@ -40,6 +41,7 @@ export type PrivateView = {
   context?: { questions: Record<string, DecisionEvidence>; holds: Record<string, DecisionEvidence>; canvas: CanvasGraph };
   remainingMs: number;
   pairings: { questionId: string; pairingId: string; provider: "claude" | "codex"; choiceId?: string; label?: string }[];
+  coordinator?: CoordinatorView;
   delivery?: { offers: DeliveryOffer[]; statuses: { questionId: string; id: string; state: DispatchState; choiceId: string; provider: DispatchProvider }[] };
 };
 
