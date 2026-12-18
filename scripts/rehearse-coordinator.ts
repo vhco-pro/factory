@@ -1,6 +1,6 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
 import { dispatchJournal } from "../src/dispatch";
@@ -11,6 +11,10 @@ import { nativeReceiptObserved } from "../src/coordinator-native";
 
 const codex = Bun.which("codex");
 if (!codex) throw new Error("An authenticated Codex installation is required");
+const packagedBridge = Bun.argv[2] && resolve(Bun.argv[2]);
+const revision = Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout.toString().trim();
+if (packagedBridge && ((await Bun.file(join(dirname(packagedBridge), "REVISION")).text()).trim() !== revision ||
+    (await Bun.file(join(dirname(packagedBridge), "BUN_VERSION")).text()).trim() !== Bun.version)) throw new Error("Use the matching candidate bridge archive");
 const profile = process.env.CODEX_HOME ?? join(process.env.HOME!, ".codex");
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "factory-coordinator-native-")));
 const cert = join(scratch, "cert.pem"), key = join(scratch, "key.pem");
@@ -57,7 +61,7 @@ try {
     await expect(dialog).toBeHidden();
     const config = join(scratch, "bridge.json");
     writeFileSync(config, JSON.stringify({ origin, thread, cwd: scratch, profile, credential, codex, state: join(scratch, "bridge") }), { mode: 0o600 });
-    const bridge = Bun.spawn([process.execPath, resolve("scripts/coordinator-bridge.ts"), config, "--once"],
+    const bridge = Bun.spawn([process.execPath, packagedBridge ?? resolve("scripts/coordinator-bridge.ts"), config, "--once"],
       { stdout: "pipe", stderr: "pipe", env: { ...process.env, NODE_EXTRA_CA_CERTS: cert } });
     const [output, error] = await Promise.all([new Response(bridge.stdout).text(), new Response(bridge.stderr).text()]);
     if (await bridge.exited !== 0) throw new Error("Native queue failed: " + error.trim());
@@ -75,6 +79,6 @@ try {
       await Bun.sleep(1000);
     }
     if (!received) throw new Error("The queued native user message was not observed on its exact conversation");
-    console.log(JSON.stringify({ revision: Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout.toString().trim(), thread, exactReply: true, persistedReceipt: true, nativeUserMessageObserved: true }));
+    console.log(JSON.stringify({ revision, thread, packagedBridge: Boolean(packagedBridge), exactReply: true, persistedReceipt: true, nativeUserMessageObserved: true }));
   } finally { await browser.close(); }
 } finally { server?.stop(true); inbox?.close(); rmSync(scratch, { recursive: true, force: true }); }

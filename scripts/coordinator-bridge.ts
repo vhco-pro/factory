@@ -9,7 +9,7 @@ type Intent = { attempt: Attempt; queued: boolean; uncertain?: boolean };
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const digest = /^[a-f0-9]{64}$/;
 const configFile = Bun.argv[2];
-if (!configFile) throw new Error("Supply the private coordinator bridge configuration file");
+if (!configFile) { console.error("Supply the private coordinator bridge configuration file"); process.exit(2); }
 const config = await Bun.file(configFile).json() as BridgeConfig;
 const endpoint = URL.parse(config.origin);
 if (!endpoint || endpoint.origin !== config.origin || endpoint.protocol !== "https:" || !uuid.test(config.thread) ||

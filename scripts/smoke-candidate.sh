@@ -20,6 +20,8 @@ test "$(cat "$scratch/$adapter/REVISION")" = "$revision"
 test "$(cat "$scratch/$adapter/BUN_VERSION")" = "$(bun --version)"
 if bun "$scratch/$adapter/factory-decision.mjs" 2>"$scratch/adapter.stderr"; then exit 1; fi
 grep -Fx "Use wait or ack and --config PRIVATE_FILE" "$scratch/adapter.stderr"
+if bun "$scratch/$adapter/factory-coordinator.mjs" 2>"$scratch/coordinator.stderr"; then exit 1; fi
+grep -Fx "Supply the private coordinator bridge configuration file" "$scratch/coordinator.stderr"
 
 podman load -i "$artifacts/$server"
 image="localhost/factory-stage:$revision"

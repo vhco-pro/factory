@@ -18,6 +18,7 @@ trap 'rm -rf "$stage"' EXIT HUP INT TERM
 package=factory-decision-$revision
 mkdir "$stage/$package"
 bun build src/decision-wait.ts --target bun --format esm --outfile "$stage/$package/factory-decision.mjs"
+bun build scripts/coordinator-bridge.ts --target bun --format esm --outfile "$stage/$package/factory-coordinator.mjs"
 cp LICENSE docs/decision-adapter.md "$stage/$package/"
 printf '%s\n' "$revision" > "$stage/$package/REVISION"
 printf '%s\n' "$bun_version" > "$stage/$package/BUN_VERSION"
