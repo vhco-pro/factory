@@ -921,6 +921,7 @@ function privateDashboard(config: BrowserConfig) {
     if (!decision) return state !== "fresh" ? '<p class="decision-note">Refresh the workstream to answer this decision.</p>' : undefined;
     const selected = coordinatorSelections.get(decision.key);
     return `<fieldset class="acceptance-draft" data-coordinator-key="${text(decision.key)}"><legend>Choose a reply</legend>
+      ${decision.context ? `<details class="decision-context"><summary>Full recorded request</summary><p class="coordinator-source-text">${text(decision.context)}</p></details>` : ""}
       ${decision.choices.map(({ id, label, detail, recommended }) => `<label class="draft-choice"><input type="radio" name="coordinator-${text(decision.key)}" value="${text(id)}"${id === selected ? " checked" : ""}><span><strong>${text(label)}</strong>${recommended ? ' <span class="recommendation-label">Recommended</span>' : ""}${detail ? `<small class="decision-note">${text(detail)}</small>` : ""}</span></label>`).join("")}
       <div class="draft-actions"><button type="button" class="decision-primary" data-send-coordinator${selected && state === "fresh" ? "" : " disabled"}>Review and send</button></div>
       <small class="decision-note">${text(inbox.destination)} · ${inbox.online ? "Connected" : "Offline · replies stay queued"}</small></fieldset>`;

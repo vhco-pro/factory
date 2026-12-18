@@ -9,9 +9,7 @@ export function publicLedger(target: string, fetchPublic: (url: string, init?: R
     const ledger = await (fresh ? source.readLedgerForReply() : source.readLedger());
     if (typeof ledger === "string") throw new Error("Expected issue metadata");
     const archive = await history(ledger.body);
-    const blockedQuestions = new Set<string>();
-    const report = prepareMarkdownReport(ledger.body, { workspaceId: "local", workstreamId: "mac", source: ledger.title,
-      observedAt: ledger.updatedAt, ledgerUrl: source.ledgerUrl }, undefined, archive, blockedQuestions);
-    return Object.defineProperty(report, "blockedCoordinatorQuestions", { value: [...blockedQuestions] });
+    return prepareMarkdownReport(ledger.body, { workspaceId: "local", workstreamId: "mac", source: ledger.title,
+      observedAt: ledger.updatedAt, ledgerUrl: source.ledgerUrl }, undefined, archive);
   };
 }

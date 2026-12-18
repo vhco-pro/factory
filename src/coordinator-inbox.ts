@@ -7,7 +7,7 @@ import { dispatchJournal, type DispatchState } from "./dispatch";
 import type { HubReport } from "./ledger";
 
 export type CoordinatorChoice = { id: string; label: string; reply: string; detail?: string; recommended?: boolean; proof?: string };
-export type CoordinatorDecision = { subject: string; key: string; title: string; source: string; choices: CoordinatorChoice[] };
+export type CoordinatorDecision = { subject: string; key: string; title: string; source: string; context?: string; choices: CoordinatorChoice[] };
 export type CoordinatorReceipt = { subject: string; key: string; title: string; source: string; id: string; choice: string; reply: string;
   state: DispatchState | "superseded"; destination: string };
 export type CoordinatorView = { destination: string; thread: string; online: boolean; decisions: CoordinatorDecision[]; receipts: CoordinatorReceipt[] };
@@ -33,30 +33,43 @@ export function acceptanceReply(revision: string, issue: string, choice: DraftCh
     choice === "revise" ? `I’m requesting changes before accepting ${subject}.` : `I’m deferring the decision on ${subject}.`;
 }
 
-export function coordinatorDecisions(report: HubReport & { blockedCoordinatorQuestions?: string[] }, ledger: string): CoordinatorDecision[] {
+type CoordinatorSource = HubReport & { blockedCoordinatorQuestions?: string[]; coordinatorSourceText?: Record<string, string> };
+const coordinatorSourceAddress = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+(?:#issuecomment-\d+)?$/u;
+const coordinatorChannel = /^(?:codex\s+)?(?:(?:workstream|vh-adlc)\s+)?(?:orchestrator|coordinator)(?:\s+chat)?$/iu;
+
+export function coordinatorDecisions(report: CoordinatorSource, ledger: string): CoordinatorDecision[] {
   const repository = ledger.replace(/\/issues\/\d+$/, "");
   if (report.referenceRepository !== repository) return [];
+  const raw = (subject: string) => report.coordinatorSourceText?.[subject];
+  const validRaw = (value: string | undefined) => !value || value.length <= 10_000 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value);
   function acceptance(subject: string, title: string, draft: NonNullable<ReturnType<typeof acceptanceDraft>>) {
-    return { subject, title, source: draft.address, key: hash(JSON.stringify([ledger, subject.startsWith("hold-") ? "hold" : "question", draft.key])),
+    const context = raw(subject);
+    return { subject, title, source: draft.address, context, key: hash(JSON.stringify([ledger, subject.startsWith("hold-") ? "hold" : "question", draft.key, context])),
       choices: acceptanceChoices.map(({ id, label }) => ({ id, label, reply: acceptanceReply(draft.revision, draft.address, id) })) };
   }
+  const questionIssues = new Set(report.questions.flatMap(({ source }) => {
+    const reference = source && referenceAt(repository, source);
+    return reference && reference.kind === "issue" ? [reference.number] : [];
+  }));
   const decisions = report.questions.flatMap((question): CoordinatorDecision[] => {
-    if (!question.source || referenceAt(repository, question.source)?.kind !== "issue" || report.blockedCoordinatorQuestions?.includes(question.id) || question.channel && !/orchestrat|coordinat/i.test(question.channel)) return [];
+    const context = raw(question.id);
+    if (!question.source || !coordinatorSourceAddress.test(question.source) || referenceAt(repository, question.source)?.kind !== "issue" || !validRaw(context) ||
+      report.blockedCoordinatorQuestions?.includes(question.id) || question.channel && !coordinatorChannel.test(question.channel)) return [];
     const { id: _id, sessionId: _session, ...identity } = question;
     const draft = acceptanceDraft(question, repository);
     if (draft) return [acceptance(question.id, question.title, draft)];
-    // The coordinator owns the ledger's open decisions. Never interpret malformed or cross-channel reply declarations.
+    const decision = { subject: question.id, title: question.title, source: question.source, context,
+      key: hash(JSON.stringify([ledger, identity, context])) };
     if (question.options.length) {
-      if (question.options.some(({ reply }) => !reply || /[\p{Cc}\p{Cf}]/u.test(reply)) ||
+      if (question.options.some(({ reply }) => !reply || reply.length > 12_000 || /[\p{Cc}\p{Cf}]/u.test(reply)) ||
           new Set(question.options.map(({ reply }) => reply)).size !== question.options.length ||
-          question.options.some(({ replyChannel }) => replyChannel && replyChannel !== question.channel)) return [];
-      return [{ subject: question.id, title: question.title, source: question.source,
-        key: hash(JSON.stringify([ledger, identity])), choices: question.options.map(({ id, label, reply, detail, recommended }) =>
-          ({ id, label, reply: reply!, detail, recommended })) }];
+          question.options.some(({ replyChannel }) => replyChannel && (!coordinatorChannel.test(replyChannel) || replyChannel !== question.channel))) return [];
+      return [{ ...decision, choices: question.options.map(({ id, label, reply, detail, recommended }) =>
+        ({ id, label, reply: reply!, detail, recommended })) }];
     }
-    const description = question.title === question.reason ? question.title : `${question.title}\n${question.reason}`;
+    const description = context ?? (question.title === question.reason ? question.title : `${question.title}\n${question.reason}`);
     const explicit = /^\s*\[#\d+\]\([^)]*\)\s+(?:authorize|approve)\b/iu.test(question.title);
-    return [{ subject: question.id, title: question.title, source: question.source, key: hash(JSON.stringify([ledger, identity])), choices: explicit ? [
+    return [{ ...decision, choices: explicit ? [
       { id: "approve", label: "Approve request", reply: `I approve the following recorded request (${question.source}):\n${description}` },
       { id: "decline", label: "Decline request", reply: `I decline the following recorded request (${question.source}):\n${description}` },
       { id: "defer", label: "Defer", reply: `I defer the following recorded request (${question.source}):\n${description}` },
@@ -66,15 +79,19 @@ export function coordinatorDecisions(report: HubReport & { blockedCoordinatorQue
     ] }];
   });
   for (const hold of ownerHolds(report.queue ?? [])) {
+    const subject = `hold-${hold.number}`;
+    const context = raw(subject);
+    if (questionIssues.has(hold.number) || !validRaw(context)) continue;
     const draft = holdAcceptanceDraft(hold, repository);
     const source = `${repository}/issues/${hold.number}`;
-    if (decisions.some((decision) => decision.source === source)) continue;
-    if (draft) decisions.push(acceptance(`hold-${hold.number}`, hold.title, draft));
-    else decisions.push({ subject: `hold-${hold.number}`, key: hash(JSON.stringify([ledger, source, hold.title, hold.next])), title: hold.title, source,
-      choices: [{ id: "clarify", label: "Request exact candidate", reply: `Please present the exact candidate and available choices for ${source} before asking me to authorize this hold:\n${hold.next}` },
-        { id: "defer", label: "Defer", reply: `I defer the recorded hold for ${source}:\n${hold.next}` }] });
+    if (draft) decisions.push(acceptance(subject, hold.title, draft));
+    else decisions.push({ subject, key: hash(JSON.stringify([ledger, source, hold.title, hold.next, context])), title: hold.title, source, context,
+      choices: [{ id: "clarify", label: "Request exact candidate", reply: `Please present the exact candidate and available choices for ${source} before asking me to authorize this hold:\n${context ?? hold.next}` },
+        { id: "defer", label: "Defer", reply: `I defer the recorded hold for ${source}:\n${context ?? hold.next}` }] });
   }
-  return decisions.filter((decision) => decisions.filter(({ key }) => key === decision.key).length === 1);
+  const counts = new Map<string, number>();
+  for (const { key } of decisions) counts.set(key, (counts.get(key) ?? 0) + 1);
+  return decisions.filter(({ key }) => counts.get(key) === 1);
 }
 
 type Metadata = { key: string; body: string; created: number; retired: number };

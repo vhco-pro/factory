@@ -11,7 +11,7 @@ type Ruling = Target & { id: string; title: string; source: ScopedSource; replac
 type Binding = Target & { questionId: string; questionDigest: string; source: ScopedSource };
 type HoldBinding = Target & { issueNumber: number; holdDigest: string; source: ScopedSource };
 export type ContextDependency = { from: string; to: string; title: string;
-  state: "blocked" | "base-available" | "satisfied" | "unverified"; source: ScopedSource };
+  state: "blocked" | "base-available" | "satisfied" | "unverified"; source: ScopedSource; proposalRevision?: string };
 export type ContextInventory = { rulings: Ruling[]; bindings: Binding[]; holdBindings: HoldBinding[]; dependencies: ContextDependency[] };
 export type EvidenceRow = { title: string; revision: string; subject: string; key: string;
   state: "current" | "superseded" | "conflict" | "unverified" | "related"; source: SourceEvidence; replacement?: string; stale?: true };
@@ -117,7 +117,8 @@ export function readContext(input: unknown, scope: string): ContextInventory {
     if (state !== "blocked" && state !== "base-available" && state !== "satisfied" && state !== "unverified") {
       throw new Error("Invalid dependency state");
     }
-    return { from: workItem(entry.from), to: workItem(entry.to), title: line(entry.title, 450), state, source: ownScope(entry.source) };
+    return { from: workItem(entry.from), to: workItem(entry.to), title: line(entry.title, 450), state, source: ownScope(entry.source),
+      ...(entry.proposalRevision === undefined ? {} : { proposalRevision: checked(entry.proposalRevision, /^[a-f0-9]{7,40}$/iu).toLowerCase() }) };
   });
   return { rulings, bindings, holdBindings, dependencies };
 }
@@ -150,13 +151,13 @@ function uniqueRulings(inventory: ContextInventory, report: HubReport, membershi
     const key = JSON.stringify([observations.get(row.id), row.replaces && (observations.get(row.replaces) ?? row.replaces)]);
     const previous = records.get(key);
     aliases.set(row.id, previous?.id ?? row.id);
-    if (!previous || Date.parse(row.source.checkedAt) > Date.parse(previous.source.checkedAt)) {
-      records.set(key, { ...row, id: previous?.id ?? row.id });
-    } else if (Date.parse(row.source.checkedAt) === Date.parse(previous.source.checkedAt)) {
-      const excerpt = row.source.excerpt.length >= previous.source.excerpt.length ? row.source.excerpt : previous.source.excerpt;
-      const expiresAt = Date.parse(row.source.expiresAt) <= Date.parse(previous.source.expiresAt) ? row.source.expiresAt : previous.source.expiresAt;
-      records.set(key, { ...row, id: previous.id, source: { ...row.source, excerpt, expiresAt } });
-    }
+    if (!previous) { records.set(key, row); continue; }
+    const checkedAt = Date.parse(row.source.checkedAt);
+    const previousCheck = Date.parse(previous.source.checkedAt);
+    const latest = checkedAt >= previousCheck ? row : previous;
+    const excerpt = row.source.excerpt.length >= previous.source.excerpt.length ? row.source.excerpt : previous.source.excerpt;
+    const expiresAt = checkedAt === previousCheck && Date.parse(previous.source.expiresAt) < Date.parse(latest.source.expiresAt) ? previous.source.expiresAt : latest.source.expiresAt;
+    records.set(key, { ...latest, id: previous.id, source: { ...latest.source, excerpt, expiresAt } });
   }
   return [...records.values()].map(({ replaces, ...row }) => ({ ...row, replaces: replaces && (aliases.get(replaces) ?? replaces) }));
 }

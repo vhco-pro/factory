@@ -61,9 +61,29 @@ test("replayed observations share one ruling for a question and hold, including 
     expect(evidence.rows).toHaveLength(1);
     expect(evidence.rows[0]).toMatchObject({ state: "current", title: correctedTitle.title, source: { excerpt: expanded.source.excerpt } });
   }
+  const laterCheck = "2026-12-16T19:25:08Z";
+  const shorter = { ...correctedTitle, source: { ...source, checkedAt: laterCheck, excerpt: "Owner accepted" } };
+  for (const rows of [[expanded, shorter], [shorter, expanded]]) {
+    const repeated = decisionEvidence(report, readContext({ rulings: rows }, "mac"), Date.parse(laterCheck));
+    expect(repeated.questions.hold.rows[0]).toMatchObject({ state: "current", source: { checkedAt: laterCheck, excerpt: expanded.source.excerpt } });
+    expect(repeated.holds[318].rows[0]).toMatchObject({ state: "current", source: { checkedAt: laterCheck, excerpt: expanded.source.excerpt } });
+  }
   const replacement = { ...ruling, id: "replacement", replaces: duplicate.id, source: { ...source, digest: "c".repeat(64) } };
   expect(view([ruling, duplicate, replacement]).questions.hold.rows.map(({ state }) => state)).toEqual(["current", "superseded"]);
   expect(view([ruling, { ...replacement, replaces: undefined }]).holds[318].rows.map(({ state }) => state)).toEqual(["conflict", "conflict"]);
+});
+
+test("a satisfied integration edge requires the exact current proposal revision", () => {
+  const original = validateHubReport({ ...report, queue: [{ number: 318, title: "Scratch placement", next: `Reviewed draft ${revision} awaits acceptance.`, sessionId: null }] });
+  const dependency = { from: subject, to: repository + "/pull/340", title: "Integration base", state: "satisfied", source, proposalRevision: revision };
+  const state = (snapshot: typeof original, dependencies: unknown[]) => projectCanvas(snapshot, readContext({ dependencies }, "mac"), Date.parse(checkedAt))
+    .edges.find(({ kind }) => kind === "depends-on")?.state;
+  expect(state(original, [dependency])).toBe("satisfied");
+  expect(state(original, [{ ...dependency, proposalRevision: undefined }])).toBe("unverified");
+  const replacement = validateHubReport({ ...original, queue: [{ ...original.queue![0], next: "Reviewed draft 12345678 awaits acceptance." }], questions: original.questions.map((question) => ({ ...question,
+    reason: "Awaits acceptance at local `12345678`." })) });
+  expect(state(replacement, [dependency])).toBe("unverified");
+  expect(state(replacement, [{ ...dependency, proposalRevision: "12345678" }])).toBe("satisfied");
 });
 
 test("projects a recorded dependency with evidence and bounds a large neighborhood", () => {

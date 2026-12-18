@@ -194,6 +194,7 @@ function ownerQuestions(lines: string[], items: ReturnType<typeof workItems>, re
       ...(revision ? { targetRevision: revision } : {}),
       channel,
       replyProblem: parsed.replyProblem,
+      rawQuestion: source,
       options: parsed.choices.map(({ authorization, replyChannel, ...choice }) => ({
         ...choice, label: displayChoice(choice.label), detail: displayChoice(choice.detail),
         ...(authorization ? { authorization: plain(authorization, Infinity, repository) } : {}),
@@ -1814,7 +1815,7 @@ function retainedHistory(entries: Map<string, string[]>, markdown: string | unde
   return archived.subSessions;
 }
 
-function ticketQueue(lines: string[], repository: string, items: ReturnType<typeof workItems>, references: Map<number, ForgeReference>) {
+function ticketQueue(lines: string[], repository: string, items: ReturnType<typeof workItems>, references: Map<number, ForgeReference>, rawDecisions?: Map<string, string>) {
   const queued = new Map<number, { number: number; title: string; next?: string; sessionId: string | null }>();
   for (const item of listItems(lines)) {
     const [link] = markdownLinks(item);
@@ -1825,6 +1826,7 @@ function ticketQueue(lines: string[], repository: string, items: ReturnType<type
     const sessionId = items.find(({ session, issues }) =>
       !archivedActivity(plain(session.activity)) && issues.has(String(ref.number)))?.session.id ?? null;
     const next = plain(item.slice(link.end), 500, repository);
+    rawDecisions?.set(`hold-${ref.number}`, item);
     queued.set(ref.number, { number: ref.number, title, sessionId, ...(next ? { next } : {}) });
   }
   return [...queued.values()];
@@ -1857,7 +1859,9 @@ function reconcileArchivedWorkers(current: ReturnType<typeof workItems>, archive
 }
 
 export function prepareMarkdownReport(body: string, context: MarkdownReportContext, observations?: ForgeReference[],
-    historyMarkdown?: string, blockedQuestions?: Set<string>) {
+    historyMarkdown?: string) {
+  const blockedQuestions = new Set<string>();
+  const rawDecisions = new Map<string, string>();
   const { workspaceId, workstreamId, source, observedAt, ledgerUrl } = context;
   const { entries, subSessions, decisions } = workstreamSections(body);
   const repository = ledgerRepository(ledgerUrl);
@@ -1866,9 +1870,10 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
   const archivedItems = archivedLines ? workItems(archivedLines, repository)
     .filter(({ session }) => archivedActivity(plain(session.activity))) : [];
   const imported = archivedItems.length ? reconcileArchivedWorkers(items, archivedItems) : [];
-  const questions = ownerQuestions(decisions, items, repository).map(({ replyProblem, ...question }, index) => {
+  const questions = ownerQuestions(decisions, items, repository).map(({ replyProblem, rawQuestion, ...question }, index) => {
     const id = "question-" + (index + 1);
-    if (replyProblem) blockedQuestions?.add(id);
+    rawDecisions.set(id, rawQuestion);
+    if (replyProblem) blockedQuestions.add(id);
     return { ...question, id, options: question.options.map((option, choice) => ({ ...option, id: "choice-" + (choice + 1) })) };
   });
   const cutoff = new Date(observedAt).toISOString();
@@ -1888,7 +1893,7 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
   }
   for (const reference of observations ?? []) references.set(reference.number, reference);
   const queueLines = entries.get("queue");
-  const queue = queueLines ? ticketQueue(queueLines, repository, items, references) : undefined;
+  const queue = queueLines ? ticketQueue(queueLines, repository, items, references, rawDecisions) : undefined;
   const sessions = items.map(({ session, issues }) => {
     const reference = references.get(Number([...issues][0]));
     return { ...session, ...(archivedActivity(plain(session.activity)) ? { archived: true } : {}),
@@ -1898,13 +1903,18 @@ export function prepareMarkdownReport(body: string, context: MarkdownReportConte
     const reference = references.get(Number([...issues][0]));
     sessions.push({ ...session, archived: true, ...(reference ? { reference } : {}) });
   }
-  return validateHubReport({
+  const report = validateHubReport({
     schemaVersion: 1, workspaceId, workstreamId, source, observedAt,
     historyCoverage: entries.has("history") && !archivedLines ? "partial" : "unknown", referenceRepository: repository,
     references: [...references.values()], sessions, questions, ...(queue ? { queue } : {}),
     deliveries: history.flatMap(({ kind, ...record }) => kind === "built" ? [{ ...record, recordedPrecision: "day" }] : []),
     decisions: history.flatMap(({ kind, ...record }) => kind === "decision" ? [record] : []),
   });
+  // Retain full source authority in memory without expanding the versioned report wire format.
+  return Object.defineProperties(report, { blockedCoordinatorQuestions: { value: [...blockedQuestions] },
+    coordinatorSourceText: { value: Object.fromEntries(rawDecisions) } }) as typeof report & {
+    blockedCoordinatorQuestions: string[]; coordinatorSourceText: Record<string, string>;
+  };
 }
 
 export function readMarkdownLedger(ledger: MarkdownLedger, workstreamId: string, url: string) {
@@ -1926,7 +1936,7 @@ export function readMarkdownLedgerView(ledger: MarkdownLedger, workstreamId: str
     publishedAt,
     workstream: { id: workstreamId, title: "Mac workstream", description: plain(ledger.title) },
     sessions: items.map(({ session }) => session),
-    asks: questions.map(({ targetRevision, replyProblem: _replyProblem, ...question }) => {
+    asks: questions.map(({ targetRevision, replyProblem: _replyProblem, rawQuestion: _rawQuestion, ...question }) => {
       const replies = question.options.flatMap(({ reply }) => reply === undefined ? [] : [reply]);
       const canChooseReply = new Set(replies).size === replies.length;
       const common = question.channel;

@@ -5,6 +5,7 @@ import { ownerHolds } from "./history";
 import { reportDevice, type FilterRow } from "./filters";
 import type { FactoryReport } from "./view";
 import type { CanvasNode, CanvasEdge, CanvasGraph } from "./canvas-model";
+import { acceptanceDraft, holdAcceptanceDraft } from "./decision-draft";
 
 export function projectCanvas(report: FactoryReport, context: ContextInventory, now: number, ledgerUrl?: string,
     membership = new Set([report.workstreamId])): CanvasGraph {
@@ -81,11 +82,30 @@ export function projectCanvas(report: FactoryReport, context: ContextInventory, 
     const item = target && issueNodes.get(target);
     edge(key, item || root, item ? "run-for" : "belongs-to");
   }
+  const proposals = new Map<string, Set<string>>();
+  function recordProposal(target: string, revision?: string) {
+    const versions = proposals.get(target) ?? new Set<string>();
+    if (revision) versions.add(revision.toLowerCase());
+    proposals.set(target, versions);
+  }
+  for (const hold of report.queue ?? []) {
+    if (repository && hold.next?.match(/\bawaits (?:owner )?acceptance\b/iu)) {
+      recordProposal(referenceUrl(repository.toLowerCase(), "issue", hold.number), holdAcceptanceDraft(hold, repository)?.revision);
+    }
+  }
+  for (const question of report.questions) {
+    const target = sameRepository(question.source);
+    const revision = acceptanceDraft(question, repository)?.revision ?? question.targetRevision;
+    if (target && revision && /^[a-f0-9]{7,40}$/iu.test(revision)) recordProposal(target, revision);
+  }
   for (const dependency of context.dependencies) {
     const source = localEvidence(dependency.source, workstream, membership);
     const from = issueNodes.get(dependency.from);
     if (!source || !from) continue;
-    const state = observationCurrent(source, now) ? dependency.state : "unverified";
+    const proposal = proposals.get(dependency.from);
+    const exactProposal = !proposal && dependency.proposalRevision === undefined ||
+      proposal?.size === 1 && dependency.proposalRevision !== undefined && proposal.has(dependency.proposalRevision);
+    const state = observationCurrent(source, now) && (dependency.state !== "satisfied" || exactProposal) ? dependency.state : "unverified";
     const to = issueNodes.get(dependency.to) ?? `reference:${dependency.to}`;
     if (!nodes.has(to)) node(to, dependency.title, "reference", "ticket", { source: dependency.to, target: dependency.to }, { status: "queued" });
     edge(from, to, "depends-on", { source, state });

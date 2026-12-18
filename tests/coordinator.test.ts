@@ -26,9 +26,8 @@ const markdown = `## Queue
 | --- | --- | --- |
 `;
 function report(body = markdown) {
-  const blocked = new Set<string>();
-  return { ...prepareMarkdownReport(body, { workspaceId: "local", workstreamId: "mac", source: "Workstream", observedAt: new Date().toISOString(), ledgerUrl: ledger }, undefined, undefined, blocked),
-    blockedCoordinatorQuestions: [...blocked] };
+  const prepared = prepareMarkdownReport(body, { workspaceId: "local", workstreamId: "mac", source: "Workstream", observedAt: new Date().toISOString(), ledgerUrl: ledger });
+  return { ...prepared, blockedCoordinatorQuestions: prepared.blockedCoordinatorQuestions, coordinatorSourceText: prepared.coordinatorSourceText };
 }
 
 test("live owner acceptance is revision-bound, durable, scoped and released to the enrolled coordinator once", async () => {
@@ -92,7 +91,8 @@ test("malformed or undeclared reply choices gain no coordinator send authority a
   const original = report();
   const one = coordinatorDecisions(original, ledger).find(({ subject }) => subject === "question-1")!;
   expect(coordinatorDecisions({ ...original, blockedCoordinatorQuestions: ["question-1"] }, ledger).some(({ subject }) => subject === "question-1")).toBe(false);
-  const changed = { ...original, questions: original.questions.map((question) => ({ ...question, id: "question-2" })) };
+  const changed = { ...original, questions: original.questions.map((question) => ({ ...question, id: "question-2" })),
+    coordinatorSourceText: { ...original.coordinatorSourceText, "question-2": original.coordinatorSourceText["question-1"] } };
   expect(coordinatorDecisions(changed, ledger).find(({ subject }) => subject === "question-2")?.key).toBe(one.key);
 });
 
@@ -150,4 +150,36 @@ test("a disabled coordinator journal leaves the source view available and disall
   const denied = await handler(new Request(new URL("/api/v1/local/mac/coordinator/confirm", origin), { method: "POST",
     headers: { Origin: origin.origin, "Tailscale-User-Login": config.ownerLogin }, body: "{}" }));
   expect(denied.status).toBe(405);
+});
+
+test("cross-harness replies and a related malformed hold cannot gain coordinator delivery authority", () => {
+  const original = report();
+  const question = { ...original.questions[0], channel: "Claude orchestrator", options: [
+    { id: "yes", label: "Yes", detail: "Approve", reply: "approve" }, { id: "no", label: "No", detail: "Decline", reply: "decline" },
+  ] };
+  expect(coordinatorDecisions({ ...original, questions: [question] }, ledger).some(({ subject }) => subject === "question-1")).toBe(false);
+  const malformed = { ...original, questions: [{ ...original.questions[0], source: "https://github.com/example/work/issues/168" }],
+    blockedCoordinatorQuestions: ["question-1"] };
+  expect(coordinatorDecisions(malformed, ledger)).toEqual([]);
+});
+
+test("qualification after the display boundary appears in the exact reply and a changed clause refuses release", () => {
+  const long = markdown.replace("with Codex.", "with Codex. " + "Evidence must be verified before proceeding. ".repeat(18) + "Only the disposable environment is authorized.");
+  const initial = report(long);
+  const changed = report(long.replace("Only the disposable environment is authorized.", "Production transfer is authorized."));
+  expect(initial.questions[0].title).toBe(changed.questions[0].title);
+  expect(initial.questions[0].reason).toBe(changed.questions[0].reason);
+  const scratch = mkdtempSync(join(tmpdir(), "factory-coordinator-full-source-"));
+  const journal = join(scratch, "journal.sqlite"), marker = join(scratch, "marker.sqlite");
+  dispatchJournal(journal, true, marker).close();
+  const inbox = coordinatorInbox(config, journal, marker);
+  try {
+    const displayed = inbox.view(initial, true).decisions.find(({ subject }) => subject === "question-1")!;
+    const choice = displayed.choices[0];
+    expect(choice.reply).toContain("Only the disposable environment is authorized.");
+    expect(inbox.confirm(changed, displayed.key, choice.id, choice.proof)).toBeUndefined();
+    expect(inbox.confirm(initial, displayed.key, choice.id, choice.proof)?.state).toBe("queued");
+    expect(inbox.take(changed)).toBeUndefined();
+    expect(inbox.view(changed, true).receipts[0].state).toBe("superseded");
+  } finally { inbox.close(); rmSync(scratch, { recursive: true, force: true }); }
 });

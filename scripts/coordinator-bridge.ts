@@ -74,7 +74,7 @@ async function tick() {
   const attempt = await call("poll", {}) as Attempt & { waiting?: boolean };
   if (attempt.waiting) return;
   if (!uuid.test(attempt.id) || !digest.test(attempt.key) || attempt.thread !== config.thread || typeof attempt.reply !== "string" ||
-      typeof attempt.source !== "string" || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/.test(attempt.source) ||
+      typeof attempt.source !== "string" || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+(?:#issuecomment-\d+)?$/.test(attempt.source) ||
       attempt.reply.length > 12000) throw new Error("Decision does not match enrolled native conversation");
   const path = join(config.state, `${attempt.id}.pending.json`);
   if (existsSync(path) || existsSync(path.replace(/\.pending\.json$/, ".acknowledged.json"))) return;
