@@ -45,6 +45,7 @@ type Options = {
   setFilters(filters: Filters): void;
   formatNote(note: string): string;
   mountDecision(id: string, host: HTMLElement): void;
+  mountRehearsal?(host: HTMLElement): void;
   unmountDecision(): void;
 };
 
@@ -81,6 +82,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
   pane.innerHTML = `<header class="explorer-heading"><div class="explorer-location"><h2 id="canvas-title" class="sr-only" tabindex="-1">Dependency explorer</h2>
     ${actionIcon("root", "Workstream view", "canvas")}<span data-canvas-crumb class="explorer-crumb"></span><span data-canvas-item class="explorer-crumb-item" hidden>${glyph("chevron")}<span></span></span></div>
     <div class="explorer-controls"><div role="group" aria-label="Canvas view">${actionIcon("graph", "Graph", "canvas")}${actionIcon("list", "List", "list-todo")}</div>
+    ${options.mountRehearsal ? actionIcon("rehearsal", "Test a reply", "message-circle-question-mark") : ""}
     <button type="button" class="explorer-details" data-canvas-action="details" aria-haspopup="dialog">${glyph("side-panel")} Details</button></div></header>
     <p class="explorer-reply-status" data-canvas-reply role="status" hidden></p>
     <div data-canvas-filter-slot></div>
@@ -491,7 +493,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     draw();
   }
 
-  function openDecision(id: string, trigger: HTMLElement) {
+  function openDecision(id: string | undefined, trigger: HTMLElement) {
     if (narrow.matches && !dialog.open) openDetails(trigger);
     const area = dialog.open ? dialog : inspector;
     const host = area.querySelector<HTMLElement>("[data-canvas-decision]")!;
@@ -500,7 +502,8 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     decisionOpener = trigger;
     host.parentElement!.hidden = false;
     area.querySelector<HTMLElement>("[data-canvas-inspector], [data-canvas-drawer]")!.hidden = true;
-    options.mountDecision(id, host);
+    if (id !== undefined) options.mountDecision(id, host);
+    else options.mountRehearsal?.(host);
     area.scrollTop = 0;
     const heading = host.querySelector("h3");
     heading?.setAttribute("tabindex", "-1");
@@ -513,6 +516,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     decisionHost.parentElement!.hidden = true;
     area.querySelector<HTMLElement>("[data-canvas-inspector], [data-canvas-drawer]")!.hidden = false;
     options.unmountDecision();
+    decisionHost.replaceChildren();
     decisionHost = undefined;
     if (restore) {
       const opener = decisionOpener;
@@ -531,6 +535,7 @@ export function setupCanvas(pane: HTMLElement, options: Options) {
     const { canvasAction: action, canvasId: id } = trigger.dataset;
     const node = id && nodes.get(id);
     if (action === "decision" && id) openDecision(id, trigger);
+    else if (action === "rehearsal" && options.mountRehearsal) openDecision(undefined, trigger);
     else if (action === "close-decision") closeDecision(true);
     else if (action === "node" && node) {
       const zone = trigger.closest<HTMLElement>("[data-canvas-list], [data-canvas-results], [data-canvas-graph]");

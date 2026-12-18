@@ -590,6 +590,10 @@ function privateDashboard(config: BrowserConfig) {
       canvasDecision = { id, host };
       if (retained?.report) renderQuestions(filterReport(retained.report), retained.report);
     },
+    mountRehearsal: config.rehearsal?.length ? (host) => {
+      canvasDecision = undefined;
+      host.innerHTML = rehearsalMarkup(true);
+    } : undefined,
     unmountDecision() { canvasDecision?.host.replaceChildren(); canvasDecision = undefined; },
   });
   filterToggle.addEventListener("click", () => {
@@ -957,12 +961,7 @@ function privateDashboard(config: BrowserConfig) {
           ${renderDecisionEvidence(retained?.context?.holds[hold.number])}
           ${draft ? renderDraft(draft, "hold-" + hold.number, false) : '<p class="decision-note">Use the issue to review this hold.</p>'}</article>`;
       }).join("")}</section>`);
-    if (config.rehearsal?.length) testReceiver.querySelector("[data-test-receiver-body]")!.innerHTML = `<section class="panel overview-card reply-rehearsal" aria-labelledby="rehearsal-title">
-      <h3 id="rehearsal-title">Try a reply</h3><p>This sample goes to Factory's test receiver.</p>
-      <ul class="ask-options">${config.rehearsal.map((sample) => `<li class="choice-row"><div class="choice-summary">
-        <strong>${text(sample.label)}</strong><p>${text(sample.detail)}</p></div>
-        <button type="button" class="cockpit-button" data-rehearsal-choice="${text(sample.id)}">Choose ${text(sample.label.toLowerCase())}</button>
-      </li>`).join("")}</ul><p data-rehearsal-result role="status">${text(rehearsalReceipt)}</p></section>`;
+    if (config.rehearsal?.length) testReceiver.querySelector("[data-test-receiver-body]")!.innerHTML = rehearsalMarkup(false);
     if (canvasDecision) {
       const { id, host } = canvasDecision;
       const card = [...list.querySelectorAll<HTMLElement>("[data-hub-question], [data-owner-hold]")].find((item) => decisionId(item) === id);
@@ -980,6 +979,16 @@ function privateDashboard(config: BrowserConfig) {
     }
     updateDelivery();
     updateLinks();
+  }
+
+  function rehearsalMarkup(inCanvas: boolean) {
+    const heading = inCanvas ? "canvas-rehearsal-title" : "rehearsal-title";
+    return `<section class="${inCanvas ? "hub-question" : "panel overview-card"} reply-rehearsal" aria-labelledby="${heading}">
+      <header class="decision-header"><h3 id="${heading}">Try a reply</h3><p class="decision-note">Test receiver · disposable example</p></header>
+      <ul class="ask-options">${(config.rehearsal ?? []).map((sample) => `<li class="choice-row"><div class="choice-summary">
+        <strong>${text(sample.label)}</strong><p>${text(sample.detail)}</p></div>
+        <button type="button" class="decision-primary" data-rehearsal-choice="${text(sample.id)}">Choose ${text(sample.label.toLowerCase())}</button>
+      </li>`).join("")}</ul><p data-rehearsal-result role="status">${text(rehearsalReceipt)}</p></section>`;
   }
 
   const deliveryStatuses = { queued: "Waiting for the enrolled chat", claimed: "The waiting tool claimed the reply. Acknowledgement pending.",
@@ -1124,8 +1133,7 @@ function privateDashboard(config: BrowserConfig) {
       const receipt: { status?: string; attemptId?: string } = await response.json();
       if (receipt.status !== "accepted" || !receipt.attemptId) throw new Error("Receipt missing");
       rehearsalReceipt = `Test receiver accepted ${sample.reply}. Receipt ${receipt.attemptId.slice(0, 8)}.`;
-      const result = questions.querySelector("[data-rehearsal-result]");
-      if (result) result.textContent = rehearsalReceipt;
+      for (const result of document.querySelectorAll("[data-rehearsal-result]")) result.textContent = rehearsalReceipt;
       confirmDialog.close();
     } catch {
       element("factory-confirm-status").textContent = "The test receiver could not confirm the sample. Try again.";

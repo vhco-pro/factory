@@ -542,6 +542,16 @@ test("the sample receiver acknowledges a chosen reply without changing the works
   const after = await (await page.request.get("/api/v1/test/mac/view")).json();
   expect(after.revision).toBe(before.revision);
   expect(after.report.questions).toEqual(before.report.questions);
+  await page.getByRole("navigation", { name: "Workstream views" }).getByRole("link", { name: "Canvas", exact: true }).click();
+  await page.getByRole("button", { name: "Test a reply", exact: true }).click();
+  const sample = page.locator("[data-canvas-decision]:visible").getByRole("region", { name: "Try a reply" });
+  await sample.getByRole("button", { name: "Choose inspect the result" }).click();
+  await expect(confirmation.getByText("rehearsal: inspect", { exact: true })).toBeVisible();
+  await confirmation.getByRole("button", { name: "Confirm test reply" }).click();
+  await expect(sample.getByRole("status")).toContainText("Test receiver accepted rehearsal: inspect.");
+  const canvasAfter = await (await page.request.get("/api/v1/test/mac/view")).json();
+  expect(canvasAfter.revision).toBe(before.revision);
+  expect(canvasAfter.report.questions).toEqual(before.report.questions);
 });
 
 test("owner and viewer see every allowed choice and a separate queue hold", async ({ browser, page }) => {

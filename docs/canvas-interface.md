@@ -21,6 +21,8 @@ When an enrolled destination is available, clicking a reply opens confirmation w
 
 The compact selection list borrows Uzi’s separation of a decision from its surrounding run activity. GitHub’s review flow also keeps exact evidence and the eventual submission distinct. Factory uses VH Midnight and uses Impeccable’s Operate guidance for short control labels, a quiet index and progressive context. [Uzi review gates](https://github.com/vtmocanu/uzi/blob/main/docs/run-activity.md) · [GitHub review flow](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/reviewing-proposed-changes-in-a-pull-request)
 
+The configured preview has a **Test a reply** icon in the Canvas toolbar. It opens the test receiver in the same inspector and uses the existing confirmation dialog. Its sample receipt belongs to the disposable test receiver, separate from the workstream ledger and enrolled conversations.
+
 On a session, offer **View work item** when its structured GitHub reference exactly matches a queue item in the same report. The graph shows the association as **Tracks**, with **Sessions** on the issue’s inspector. The issue keeps its own dependencies and decisions. A shared title or number in prose cannot create the association.
 
 Above overview zoom in small neighborhoods, label individual arrows. On dense graphs and at Fit, show one readable relationship above the map and emphasize its arrow. Select that label to open its evidence, or choose another relationship in the inspector. **Isolate path** dims unrelated nodes and fits the camera to the two endpoints. **Show all paths** restores the previous camera. Direct relationships get space before the surrounding links. A selected path gets a slot when both endpoints are visible.

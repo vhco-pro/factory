@@ -143,3 +143,98 @@ test("the owner confirms one exact waiting CLI gate and the sibling receives no 
     journal.close();
   }
 });
+
+test("restoring an older report cannot replay accepted and unconfirmed replies after reconnect", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "factory-dispatch-restore-"));
+  const reports = join(directory, "reports.sqlite");
+  const dispatch = join(directory, "dispatch.sqlite");
+  const marker = join(directory, "independent-marker.sqlite");
+  const olderReports = join(directory, "backup-reports.sqlite");
+  const olderDispatch = join(directory, "backup-dispatch.sqlite");
+  const origin = "https://factory.example";
+  const scope = "/api/v1/test/restore";
+  let now = Date.now();
+  const owner = "fixture-restore-owner-secret";
+  const publisher = "fixture-restore-publish-secret";
+  const cases: ("accepted" | "unconfirmed")[] = ["accepted", "unconfirmed"];
+  const report = validateHubReport({ schemaVersion: 1, workspaceId: "test", workstreamId: "restore", source: "Restore fixture",
+    observedAt: new Date(now).toISOString(), historyCoverage: "unknown", sessions: [], decisions: [], deliveries: [],
+    questions: cases.map((id) => ({ id, title: "Test " + id, reason: "Synthetic restore test", sessionId: null,
+      options: [{ id: "go", label: "Go", detail: "Fixture choice", reply: "fixture: " + id }] })) });
+  const clients = cases.map((id, index): WaitConfig => ({ origin, workspace: "test", workstream: "restore", bindingId: id,
+    provider: "codex", credential: "fixture-restore-device-" + id, nativeQuestion: "test-" + id,
+    session: "0f000000-0000-4000-8000-00000000000" + (index + 1) }));
+  const grants = clients.map(({ bindingId, credential, session, nativeQuestion }) => ({ id: bindingId, credential, session, nativeQuestion,
+    device: "Test device", account: "test-account", pairing: bindingId }));
+  const pairings = clients.map(({ bindingId, session }, index) => ({ id: bindingId, questionId: bindingId, provider: "codex",
+    url: "codex://threads/" + session, digest: digestValue(JSON.stringify(report.questions[index])) }));
+  const streams = streamConfig([{ workspace: "test", workstream: "restore", epoch: "one", owner, publisher, pairings, delivery: grants }]);
+  let store: ReturnType<typeof reportStore> | undefined;
+  let journal: ReturnType<typeof dispatchJournal> | undefined;
+  function endpoint() {
+    return privateWorkspace(store!, { origin, streams, journal, clock: () => now });
+  }
+  function close() {
+    store?.close();
+    journal?.close();
+    store = journal = undefined;
+  }
+  function call(service: ReturnType<typeof privateWorkspace>, route: string, auth: string, data?: unknown, proof?: string) {
+    return service(new Request(origin + scope + route, { method: data ? "POST" : "GET",
+      headers: { authorization: auth, origin, "content-type": "application/json", ...(proof ? { "x-factory-confirmation": proof } : {}) },
+      ...(data ? { body: JSON.stringify(data) } : {}) }));
+  }
+  const ownerAuth = "Basic " + btoa("owner:" + owner);
+  const view = async (service: ReturnType<typeof privateWorkspace>) => await (await call(service, "/view", ownerAuth)).json() as PrivateView;
+  const adapter = (service: ReturnType<typeof privateWorkspace>, client: WaitConfig, action: string, nonce: string, attemptId?: string) =>
+    waitingRequest(client, { action, nonce, attemptId }, (url, init) => service(new Request(url, init)));
+  try {
+    store = reportStore(reports);
+    journal = dispatchJournal(dispatch, true, marker);
+    expect((await call(endpoint(), "/reports", "Bearer " + publisher, { protocol: 1, epoch: "one", sequence: 1, report })).status).toBe(201);
+    close();
+    copyFileSync(reports, olderReports);
+    copyFileSync(dispatch, olderDispatch);
+    store = reportStore(reports);
+    journal = dispatchJournal(dispatch, false, marker);
+    const active = endpoint();
+    const attempts: string[] = [];
+    for (const [index, client] of clients.entries()) {
+      const nonce = String(index + 1).repeat(64);
+      expect(await adapter(active, client, "poll", nonce)).toEqual({ waiting: true });
+      const offer = (await view(active)).delivery!.offers.find(({ bindingId }) => bindingId === client.bindingId)!;
+      const { bindingId, questionId, choiceId, revision, proof } = offer;
+      expect((await call(active, "/confirm", ownerAuth, { bindingId, questionId, choiceId, revision }, proof)).status).toBe(200);
+      const { attempt } = await adapter(active, client, "poll", nonce) as { attempt: { id: string } };
+      attempts.push(attempt.id);
+      expect(await adapter(active, client, "take", nonce, attempt.id)).toMatchObject({ attempt: { reply: "fixture: " + client.bindingId } });
+      if (index === 0) expect(await adapter(active, client, "ack", nonce, attempt.id)).toMatchObject({ state: "accepted" });
+    }
+    now += 61_000;
+    expect((await view(active)).delivery?.statuses.map(({ state }) => state)).toEqual(cases);
+    expect((await call(active, "/reports", "Bearer " + publisher,
+      { protocol: 1, epoch: "one", sequence: 2, report: { ...report, questions: [] } })).status).toBe(201);
+    close();
+
+    expect(() => dispatchJournal(olderDispatch, false, marker)).toThrow("does not cover");
+    store = reportStore(olderReports);
+    const readOnly = endpoint();
+    expect((await view(readOnly)).report?.questions).toHaveLength(2);
+    expect((await view(readOnly)).delivery).toBeUndefined();
+    await expect(adapter(readOnly, clients[0], "poll", "f".repeat(64))).rejects.toThrow("404");
+    expect((await call(readOnly, "/confirm", ownerAuth, {})).status).toBe(404);
+
+    journal = dispatchJournal(dispatch, false, marker);
+    const recovered = endpoint();
+    expect((await view(recovered)).delivery?.statuses.map(({ state }) => state)).toEqual(cases);
+    expect((await view(recovered)).delivery?.offers).toEqual([]);
+    for (const [index, client] of clients.entries()) {
+      await expect(adapter(recovered, client, "poll", "f".repeat(64))).rejects.toThrow("409");
+      await expect(adapter(recovered, client, "take", String(index + 1).repeat(64), attempts[index])).rejects.toThrow("409");
+    }
+    expect((await view(recovered)).delivery?.offers).toEqual([]);
+  } finally {
+    close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
