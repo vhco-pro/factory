@@ -906,7 +906,7 @@ function privateDashboard(config: BrowserConfig) {
   }
 
   function coordinatorStatus(receipt: CoordinatorReceipt) {
-    return { queued: "Saved · waiting for the orchestrator host", claimed: "Delivery in progress", accepted: "Queued in the Codex orchestrator chat",
+    return { queued: "Saved · waiting for the orchestrator host", claimed: "Awaiting local owner review", accepted: "Queued in the Codex orchestrator chat",
       unconfirmed: "Delivery unconfirmed · check the enrolled chat", expired: "Delivery expired", superseded: "The source decision changed before delivery" }[receipt.state];
   }
 
@@ -923,8 +923,8 @@ function privateDashboard(config: BrowserConfig) {
     return `<fieldset class="acceptance-draft" data-coordinator-key="${text(decision.key)}"><legend>Choose a reply</legend>
       ${decision.context ? `<details class="decision-context"><summary>Full recorded request</summary><p class="coordinator-source-text">${text(decision.context)}</p></details>` : ""}
       ${decision.choices.map(({ id, label, detail, recommended }) => `<label class="draft-choice"><input type="radio" name="coordinator-${text(decision.key)}" value="${text(id)}"${id === selected ? " checked" : ""}><span><strong>${text(label)}</strong>${recommended ? ' <span class="recommendation-label">Recommended</span>' : ""}${detail ? `<small class="decision-note">${text(detail)}</small>` : ""}</span></label>`).join("")}
-      <div class="draft-actions"><button type="button" class="decision-primary" data-send-coordinator${selected && state === "fresh" ? "" : " disabled"}>Review and send</button></div>
-      <small class="decision-note">${text(inbox.destination)} · ${inbox.online ? "Connected" : "Offline · replies stay queued"}</small></fieldset>`;
+      <div class="draft-actions"><button type="button" class="decision-primary" data-send-coordinator${selected && state === "fresh" ? "" : " disabled"}>Review reply</button></div>
+      <small class="decision-note">${text(inbox.destination)} · ${inbox.online ? "Connected" : "Offline · replies stay queued"} · Local review required</small></fieldset>`;
   }
 
   function renderQuestions(report: HubReport, unfiltered: HubReport) {
@@ -1117,7 +1117,7 @@ function privateDashboard(config: BrowserConfig) {
       const choice = decision?.choices.find(({ id }) => id === field?.querySelector<HTMLInputElement>("input:checked")?.value);
       if (inbox && decision && choice) {
         pendingCoordinator = { decision, choice };
-        openConfirmation(inbox.destination, choice.reply, "Send reply", inbox.thread);
+        openConfirmation(inbox.destination, choice.reply, "Queue for local review", inbox.thread);
       }
       return;
     }

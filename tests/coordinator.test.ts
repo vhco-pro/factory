@@ -6,7 +6,7 @@ import { coordinatorDecisions, coordinatorInbox, type CoordinatorConfig } from "
 import { dispatchJournal } from "../src/dispatch";
 import { factoryHandler } from "../src/server";
 import { prepareMarkdownReport } from "../src/markdown-ledger";
-import { nativeReceiptObserved } from "../src/coordinator-native";
+import { nativeReceiptObserved, verifiedNativeDecision } from "../src/coordinator-native";
 
 const origin = new URL("https://factory.example");
 const ledger = "https://github.com/example/work/issues/179";
@@ -105,6 +105,22 @@ test("queue reconciliation requires the exact native user message and ignores as
   expect(nativeReceiptObserved(JSON.stringify({ type: "event_msg", payload: { type: "user_message", message } }), marker, reply)).toBe(true);
   expect(nativeReceiptObserved(response("assistant", message), marker, reply)).toBe(false);
   expect(nativeReceiptObserved(response("user", "Unrelated reply\n" + marker), marker, reply)).toBe(false);
+});
+
+test("the native host independently matches the entire choice to the enrolled ledger and conversation", () => {
+  const snapshot = report();
+  const decision = coordinatorDecisions(snapshot, ledger).find(({ subject }) => subject === "hold-168")!;
+  const choice = decision.choices[0];
+  const attempt = { id: "00000000-0000-4000-8000-000000000002", key: decision.key, thread: config.thread,
+    reply: choice.reply, source: decision.source, title: decision.title };
+  expect(verifiedNativeDecision(attempt, config.thread, ledger, snapshot)?.choice).toEqual(choice);
+  for (const altered of [null, { ...attempt, reply: "Different reply" }, { ...attempt, reply: choice.reply + "\nExtra text" },
+    { ...attempt, source: ledger }, { ...attempt, title: "Different request" }, { ...attempt, key: "0".repeat(64) },
+    { ...attempt, thread: "00000000-0000-4000-8000-000000000003" }]) {
+    expect(verifiedNativeDecision(altered, config.thread, ledger, snapshot)).toBeUndefined();
+  }
+  expect(verifiedNativeDecision(attempt, config.thread, ledger, report(markdown.replace("89e772f6", "12345678")))).toBeUndefined();
+  expect(verifiedNativeDecision(attempt, config.thread, "https://github.com/example/other/issues/179", snapshot)).toBeUndefined();
 });
 
 test("replacing the owner or enrolled destination invalidates unclaimed replies", () => {

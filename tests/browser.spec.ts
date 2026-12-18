@@ -12,7 +12,7 @@ test("an owner sends a live acceptance from Canvas and sees the durable coordina
   await page.getByRole("button", { name: "Review decision", exact: true }).click();
   const fieldset = page.getByRole("group", { name: "Choose a reply", exact: true });
   await fieldset.getByRole("radio", { name: "Accept this revision" }).check();
-  await fieldset.getByRole("button", { name: "Review and send" }).click();
+  await fieldset.getByRole("button", { name: "Review reply" }).click();
   const dialog = page.getByRole("dialog", { name: "Confirm decision reply" });
   await expect(dialog.getByText("I accept revision 89e772f6 for issue #168.", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Fixture orchestrator · Codex on Mac", { exact: true })).toBeVisible();
@@ -21,8 +21,8 @@ test("an owner sends a live acceptance from Canvas and sees the durable coordina
     headers: { authorization: `Bearer ${coordinatorCredential}` }, data,
   });
   expect(await (await adapter("poll")).json()).toEqual({ waiting: true });
-  await fieldset.getByRole("button", { name: "Review and send" }).click();
-  await dialog.getByRole("button", { name: "Send reply" }).click();
+  await fieldset.getByRole("button", { name: "Review reply" }).click();
+  await dialog.getByRole("button", { name: "Queue for local review" }).click();
   await expect(dialog).toBeHidden();
   const attempt = await (await adapter("poll")).json();
   expect(attempt).toMatchObject({ thread: fixtureThread, reply: "I accept revision 89e772f6 for issue #168." });
