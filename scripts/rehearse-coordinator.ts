@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -11,7 +11,7 @@ import { validateHubReport } from "../src/ledger";
 const codex = Bun.which("codex");
 if (!codex) throw new Error("An authenticated Codex installation is required");
 const profile = process.env.CODEX_HOME ?? join(process.env.HOME!, ".codex");
-const scratch = mkdtempSync(join(tmpdir(), "factory-coordinator-native-"));
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "factory-coordinator-native-")));
 const cert = join(scratch, "cert.pem"), key = join(scratch, "key.pem");
 const credential = randomBytes(32).toString("hex");
 const ownerLogin = "fixture-owner@example.invalid";
