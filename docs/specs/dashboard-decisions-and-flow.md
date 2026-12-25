@@ -348,3 +348,139 @@ None.
 
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-25 | R-1 | spec | `c8be2ed7` | gpt-6.2-sol | procedural | 18 should-fix and 1 nit. GitHub Copilot CLI route while Codex is out of quota |
+
+### R-1
+
+FINDING: F-01
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Canvas; Design > Concurrency, failure and upgrade; Test Plan
+EVIDENCE: The spec says a failed read leaves the last view in place and stale cards remain copyable. `src/dashboard.ts:1868-1885` instead discards the retained view on 401, 403 or 404. Following the stated failure rule literally could leave private decision text, history and Flow data visible after access is revoked.
+PROPOSAL: Retain the last authorized view only on transient failures. Require the new surfaces and copy controls to clear on authorization loss, and prove both paths in the browser.
+
+FINDING: F-02
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Canvas; Acceptance Criteria AC-18; Test Plan AC-18
+EVIDENCE: The proposed fixture cannot be published through the private report API. `src/ledger.ts:91-97,148` rejects a non-HTTPS question source, and `src/private-api.ts:319-333` returns 422. A correct renderer never sees that report. Conversely, a renderer that escapes only Overview question titles but mishandles reply text, Timeline titles or Flow titles could pass the stated DOM assertions.
+PROPOSAL: Publish valid reports with inert markup-like text in fields rendered by all three surfaces and assert literal text in each. Verify allowed HTTPS links and rejected source schemes at their respective boundaries.
+
+FINDING: F-03
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Canvas; Acceptance Criteria AC-10, AC-11; Test Plan AC-10, AC-11
+EVIDENCE: `tests/browser-server.ts:44-48` supplies reciprocal dependencies between #318 and #319. No correct layout can put both prerequisites strictly left of their respective dependents while showing both arrows, as the combined proof requires. The unconditional left-of rule also rejects the specified top-to-bottom phone layout.
+PROPOSAL: Apply the ordering rule between acyclic groups on the appropriate viewport axis. Test the cycle separately for both directed arrows, and verify that the rendered strokes match the legend rather than merely checking its labels.
+
+FINDING: F-04
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Overview; Acceptance Criteria AC-04; Test Plan AC-04
+EVIDENCE: A correct clipboard-denial fallback selects the reply without writing to the clipboard, so it fails the literal criterion; calling it “Copied” would also misstate the result. On success, a silent copy that shifts content elsewhere passes the planned clipboard and next-card assertions. A correct implementation could also fail a blanket no-request assertion when the existing `/view` poll fires (`src/dashboard.ts:1913-1916`).
+PROPOSAL: Specify and assert distinct success and denial feedback, compare layout around the changed control, and distinguish requests caused by copying from independent dashboard reads.
+
+FINDING: F-05
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Overview; Acceptance Criteria AC-01, AC-02, AC-03; Test Plan AC-01, AC-02, AC-03
+EVIDENCE: The triage fixture's sole reported question has `options: []`; #168 appears only on assigned triage streams (`tests/browser-server.ts:75-85`). The lab fixture also has no optioned question (`lab/dashboard-design/scenarios.ts:142-147`). As written, the row can miss a renderer that drops recorded recommendations, omits the draft disclaimer or displays the wrong prior-ruling state.
+PROPOSAL: Name a dedicated fixture that combines a genuinely optioned question, the #168 hold and the prior ruling. Assert the card's target, question, recommendation and choices, the three exact drafts and disclaimer, and the ruling's state as well as its text and link.
+
+FINDING: F-06
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Overview; Acceptance Criteria AC-01; Test Plan AC-01
+EVIDENCE: The report permits a question with no session, target or source, and a recorded choice without reply text (`src/ledger.ts:110-149`). The lab shows “For the whole workstream” and only offers Copy reply when a reply exists (`lab/dashboard-design/shared.ts:221-239`). The spec instead requires a work item on every card and exact reply text for every choice, which a correct renderer cannot supply for those records.
+PROPOSAL: Define the whole-workstream and missing-reply states explicitly. Keep a choice readable without inventing a reply or showing a copy control, and cover both cases in the fixture.
+
+FINDING: F-07
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Canvas; Acceptance Criteria AC-14; Test Plan AC-14
+EVIDENCE: The named browser test starts on `test/mac`, whose fixture contains no #319 (`tests/browser.spec.ts:36-76`, `tests/browser-server.ts:19-47,75-85`). Its hidden finished session has no dependency to put it in Flow, so a Flow implementation that ignores filters could pass the absence check, while a correct implementation could not find #319 there.
+PROPOSAL: Use a triage fixture where both nodes are eligible for Flow before filtering. Assert one disappears and returns as the filter changes, then select #319 from search and assert its mark.
+
+FINDING: F-08
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Scope; Design > Canvas; Acceptance Criteria AC-12, AC-14; Test Plan AC-12, AC-14
+EVIDENCE: Canvas search includes sessions, runs and references across the authorized graph (`src/canvas.ts:438-450`). Flow can omit those nodes or fold them into a ticket or stack, so some valid search results and prior Graph selections have no box to mark. Reported blockers also have no selectable Canvas ID. The lab handles these differently: blocker boxes are not buttons, and hold and stack selections resolve to a work item (`lab/dashboard-design/graph.ts:69-89`, `lab/dashboard-design/variants/e3.ts:72-79`). A test using only an ordinary ticket passes without resolving any of these cases.
+PROPOSAL: Define which Flow boxes are selectable and how each maps to the existing address, inspector and selection mark. Include a folded result and a result with no Flow representation in the selection proof.
+
+FINDING: F-09
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Overview; Acceptance Criteria AC-01; Test Plan AC-01
+EVIDENCE: The spec names a single reply channel below each card. The existing fixture sends “Wait” to Claude planner and “Go ahead” to Codex worker, with “Orchestrator” as the question-level channel (`tests/browser-server.ts:27-30`). Decisions displays the effective channel per choice (`src/dashboard.ts:941,972-974`). Overview could tell the owner to paste both replies into the wrong conversation and still pass the proposed text-only check.
+PROPOSAL: Show each choice's own recorded channel when it differs, use the question channel as a fallback, and say when no channel is recorded. Assert the destinations alongside the exact reply text.
+
+FINDING: F-10
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design reference; Design > Terms and Overview; Acceptance Criteria AC-01, AC-02, AC-05; Test Plan AC-01, AC-02, AC-05
+EVIDENCE: The spec deduplicates a hold only when a question covers the same item and revision. The lab drops any hold for an item that has a question naming a revision, without comparing the hold's revision (`lab/dashboard-design/shared.ts:150-162`). Also, `holdAcceptanceDraft` does not recognize the revision in #318's reported hold wording (`src/decision-draft.ts:39-44`, `tests/browser-server.ts:77-85`). Porting the lab would hide a different-revision hold while tile, badge and card count still agree.
+PROPOSAL: Define how to compare item and revision identities, and what happens when the hold revision cannot be established. Prove that matching revisions count once and different revisions remain separately visible.
+
+FINDING: F-11
+KIND: judgement
+SEVERITY: should-fix
+WHERE: Scope; Design > Terms and Overview; Acceptance Criteria AC-05, AC-06, AC-07; Test Plan AC-05, AC-06, AC-07
+EVIDENCE: `docs/specs/factory-workspace.md:68-70` makes Overview summaries follow shared filters, with a separately defined always-available decision count. The new spec requires the card count and badge to agree but does not say which rule the replacement follows. It also does not say whether that total is derived from the retained report or from `/attention`, which excludes stale questions (`src/private-api.ts:220-230`). The planned checks can pass with the wrong filter or stale behavior, and the blocker link check can pass on text that does not navigate to Canvas.
+PROPOSAL: State which new counts and cards follow filters, which are workstream totals, and how retained and stale reports affect them. Check exact totals with a filter active and after changing only a sibling workstream's decisions; follow the blocked-count link to Canvas.
+
+FINDING: F-12
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design reference > Counts; Design > Terms and Canvas; Acceptance Criteria AC-06; Test Plan AC-06
+EVIDENCE: The lab's count is not the stated count for every valid report. Its classifier records a textual blocker as `text` but does not use that state to classify an item as stuck; it also folds sessions by projected `session-for` edges (`lab/dashboard-design/shared.ts:108-133,165-180`). Those edges are built from matching references, while queue records also have `sessionId` (`src/canvas-projection.ts:39-55`). A failed session and its blocked ticket can be counted twice if the unit cases exercise each cause only in isolation.
+PROPOSAL: Define the folding rule when the ticket assignment and projected reference association differ. Assert exact totals for a stuck ticket and its stuck session together, and for an otherwise queued or active item whose only blocker is a report without a verified endpoint.
+
+FINDING: F-13
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Canvas; Acceptance Criteria AC-13, AC-14; Test Plan AC-13, AC-14
+EVIDENCE: Tickets have separate display `status` and filter `row.status` fields (`src/canvas-projection.ts:39-43`). Canvas filters use the latter, and the dashboard builds status choices from its own ticket rows (`src/canvas.ts:114-125`, `src/dashboard.ts:1698-1712`). A patch can make the projection and inspector say Blocked while List or Flow still says Queued, or while the shared status filter still treats the ticket as Queued, and pass the proposed proof.
+PROPOSAL: State whether Blocked changes filter membership as well as the label, and keep the relevant status fields consistent with that choice. Assert the visible label in all three Canvas surfaces and check the chosen filter behavior.
+
+FINDING: F-14
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Overview, Runs and Concurrency, failure and upgrade; Acceptance Criteria AC-08; Test Plan AC-08
+EVIDENCE: Existing Runs can combine authorized workstreams and retained reports, but `HistoryReport` and `/history` omit recorded decisions (`src/view.ts:50-51`, `src/private-api.ts:237-258`). The lab Timeline instead uses the selected report only. A five-entry fixture cannot distinguish those scopes or catch missing disclosure, coverage and undated handling. It also misses day-precision deliveries being moved to the previous local day, which existing history avoids (`src/dashboard.ts:768-771,1562-1563`).
+PROPOSAL: Name the Timeline's source and scope explicitly, including how it relates to the existing Runs filters. Prove the day grouping across a date boundary, and include an undated run, a day-precision delivery, incomplete coverage and enough entries to exercise the disclosure.
+
+FINDING: F-15
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Canvas; Acceptance Criteria AC-09; Test Plan AC-09
+EVIDENCE: The proposed new assertion checks the pressed state only on arrival. An implementation that leaves Graph and Flow pressed together after switching, or forgets Flow when the owner leaves and returns during the same visit, can still pass. The lab has a separate assertion while Flow is active (`lab/dashboard-design/shots.ts:146-153`).
+PROPOSAL: Check the sole pressed button and visible surface after each switch, after navigating away and back during the same visit, and after a fresh load.
+
+FINDING: F-16
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Styling corrections; Acceptance Criteria AC-15; Test Plan AC-15
+EVIDENCE: A padded, un-underlined list with no heading, the wrong count, or no bordered rows passes the proposed assertions. The lab constructs the count separately from the links (`lab/dashboard-design/overlay.ts:19-24`).
+PROPOSAL: Assert the heading and its exact count, one visibly bordered row per sibling decision, and the stated spacing and underline behavior.
+
+FINDING: F-17
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Canvas and Styling corrections; Acceptance Criteria AC-16, AC-17; Test Plan AC-16, AC-17
+EVIDENCE: A Flow map that clips desktop columns at phone width can keep document width equal to viewport width. The nearest-solid-background calculation can miss low contrast on the translucent surfaces it skips, and an idle animation snapshot misses motion triggered by interaction (`lab/dashboard-design/shots.ts:27-56,199-209`). The pinned frontend guide also calls for 44-by-44 targets on phone layouts, while the criterion accepts 24-by-24.
+PROPOSAL: Assert that the phone layout actually reorders without clipping and uses the pinned touch target sizes. Measure contrast against the rendered background and exercise keyboard focus and reduced motion during the affected interactions, including the pinned standard's zoom and visual checks.
+
+FINDING: F-18
+KIND: factual
+SEVERITY: should-fix
+WHERE: Design > Overview and Concurrency, failure and upgrade; Acceptance Criteria AC-03; Test Plan AC-03
+EVIDENCE: Existing Decisions downgrades a “Current” ruling when its own evidence expires or the view becomes stale (`src/dashboard.ts:861-873,1839-1843`). Overview is told to show the ruling state and keep the card readable on stale views, but has no equivalent rule. Copying the last rendered state can present expired guidance as current, and the proposed fixture tests only the title, excerpt and link.
+PROPOSAL: Reuse the existing freshness treatment for prior rulings on Overview. Check that a current ruling becomes last-checked evidence when its source expires or the retained view goes stale.
+
+FINDING: F-19
+KIND: factual
+SEVERITY: nit
+WHERE: Context > Background; Design reference > Styling
+EVIDENCE: `src/public/dashboard.css:1002` sets `gap` and `align-items` as well as `display` on `.hold-count`. In `lab/dashboard-design/variants/e.css:1-29`, the first block sets palette variables; the second contains the spacing and link fixes.
+PROPOSAL: Say that `.hold-count` lacks padding, and point to the lab stylesheet's “Fixes to the shipped page” block.
