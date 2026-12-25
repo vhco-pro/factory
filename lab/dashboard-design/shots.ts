@@ -103,7 +103,7 @@ async function radial(page: any, label: string, scope = "body", frame = "#chains
 
 // E and E2 are the shipped page with additions. The checks cover what the lab added and the page as a
 // whole for sideways scroll and console errors. The shipped parts are not audited here.
-async function shippedImproved(engineName: string, variant: "e" | "e2") {
+async function shippedImproved(engineName: string, variant: "e" | "e2" | "e3") {
   const added = "[data-e], dialog[open], #other-workstream-attention";
   for (const stream of mode === "quick" ? ["busy"] : ["busy", "fixture", "quiet", "stale", "empty"]) {
     for (const size of engineName ? ["phone", "laptop"] as const : Object.keys(sizes) as (keyof typeof sizes)[]) {
@@ -131,12 +131,41 @@ async function shippedImproved(engineName: string, variant: "e" | "e2") {
           tile: Number(document.getElementById("overview-decision-count")?.textContent), badge: Number(document.getElementById("decision-count")?.textContent),
           raw: [...document.querySelectorAll<HTMLElement>("#workstream-view a")].filter((link) =>
             link.getClientRects().length && link.closest("#other-workstream-attention, .hold-count") && getComputedStyle(link).textDecorationLine.includes("underline")).length }));
-        // E shows every decision. E2 shows at most three and links to the rest.
-        if (state.cards !== (variant === "e" ? state.tile : Math.min(3, state.tile))) problems.push(`${label}: Needs you says ${state.tile} and shows ${state.cards} decisions`);
+        // E and E3 show every decision. E2 shows at most three and links to the rest.
+        if (state.cards !== (variant === "e2" ? Math.min(3, state.tile) : state.tile)) problems.push(`${label}: Needs you says ${state.tile} and shows ${state.cards} decisions`);
         if (state.tile && state.tile !== state.badge) problems.push(`${label}: sidebar says ${state.badge} and the tile says ${state.tile}`);
         if (state.raw) problems.push(`${label}: ${state.raw} raw underlined links remain`);
       }
-      if (stream === "busy") {
+      if (stream === "busy" && variant === "e3") {
+        // The Overview line leads to the Canvas page. The shipped canvas is there, untouched, and Flow is one more view of it.
+        await page.click(".e-line");
+        await page.waitForSelector("[data-e-flow]");
+        const shipped = () => page.evaluate(() => ({ map: Boolean(document.querySelector(".explorer-body svg")?.getClientRects().length),
+          flow: Boolean(document.querySelector(".e-flow-map")?.getClientRects().length) }));
+        const first = await shipped();
+        if (!first.map || first.flow) problems.push(`${label}: the Canvas page opens with map ${first.map} and Flow ${first.flow}`);
+        await page.click("[data-e-flow]");
+        await check("flow");
+        const shown = await shipped();
+        if (shown.map || !shown.flow) problems.push(`${label}: Flow shows map ${shown.map} and Flow ${shown.flow}`);
+        // Selecting a box selects the same item in the shipped canvas, which keeps its selection in the address.
+        await page.click('.e-flow-map .node[data-select="ticket:420"]');
+        await page.waitForTimeout(700);
+        const picked = await page.evaluate(() => ({ hash: location.hash, marked: [...document.querySelectorAll<HTMLElement>('.e-flow-map .node[aria-pressed="true"]')].map((node) => node.dataset.node).join(),
+          pressed: [...document.querySelectorAll('.explorer-controls [role="group"] button[aria-pressed="true"]')].map((button) => button.getAttribute("aria-label")).join() }));
+        if (picked.hash !== "#canvas/ticket%3A420" || picked.marked !== "ticket:420") problems.push(`${label}: selecting #420 in Flow gave ${picked.hash} and ${picked.marked}`);
+        if (picked.pressed !== "Flow") problems.push(`${label}: pressed view buttons are "${picked.pressed}" while Flow shows`);
+        await page.click('[data-canvas-action="graph"]');
+        await page.waitForTimeout(400);
+        const back = await shipped();
+        if (!back.map || back.flow) problems.push(`${label}: Graph shows map ${back.map} and Flow ${back.flow}`);
+        for (const view of ["runs", "decisions"]) {
+          await page.goto(address(view));
+          await page.waitForTimeout(1200);
+          await check(view);
+        }
+      }
+      if (stream === "busy" && variant !== "e3") {
         if (variant === "e2") {
           // The Overview line leads to the Canvas page, where a link to one item still selects it.
           await page.click(".e-line");
@@ -217,7 +246,7 @@ for (const design of designs) {
   await keyboard(design);
 }
 
-for (const variant of ["e2", "e"] as const) if (!process.env.DESIGNS || process.env.DESIGNS.split(",").includes(variant)) await shippedImproved("", variant);
+for (const variant of ["e3", "e2", "e"] as const) if (!process.env.DESIGNS || process.env.DESIGNS.split(",").includes(variant)) await shippedImproved("", variant);
 await browser.close();
 browser = await firefox.launch();
 engine = "firefox-";
@@ -237,7 +266,7 @@ for (const design of designs) {
   }
   await keyboard(design);
 }
-for (const variant of ["e2", "e"] as const) if (!process.env.DESIGNS || process.env.DESIGNS.split(",").includes(variant)) await shippedImproved("firefox-", variant);
+for (const variant of ["e3", "e2", "e"] as const) if (!process.env.DESIGNS || process.env.DESIGNS.split(",").includes(variant)) await shippedImproved("firefox-", variant);
 await browser.close();
 console.log(problems.length ? problems.join("\n") : "No problems found.");
 process.exit(problems.length ? 1 : 0);

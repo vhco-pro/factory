@@ -73,11 +73,13 @@ assets.set("/lab/e.css", { type: "text/css", body: [await file(new URL("variants
 assets.set("/lab/e.js", { type: "text/javascript", body: await bundle(new URL("variants/e.ts", here)) });
 assets.set("/lab/e2.css", { type: "text/css", body: assets.get("/lab/e.css")!.body + "\n" + await file(new URL("variants/e2.css", here)) });
 assets.set("/lab/e2.js", { type: "text/javascript", body: await bundle(new URL("variants/e2.ts", here)) });
+assets.set("/lab/e3.css", { type: "text/css", body: assets.get("/lab/e2.css")!.body + "\n" + await file(new URL("variants/e3.css", here)) });
+assets.set("/lab/e3.js", { type: "text/javascript", body: await bundle(new URL("variants/e3.ts", here)) });
 const isScenario = (value: string | null): value is Scenario => value !== null && Object.hasOwn(scenarios, value);
 
 function index() {
-  const pages = ["e2", "e", ...Object.keys(variants), "current"];
-  const link = (page: string, key: string) => page === "e" || page === "e2" ? (streamsWithReports.includes(key) ? `/lab/${page}?workspace=lab&amp;workstream=${key}` : "")
+  const pages = ["e3", "e2", "e", ...Object.keys(variants), "current"];
+  const link = (page: string, key: string) => page.startsWith("e") ? (streamsWithReports.includes(key) ? `/lab/${page}?workspace=lab&amp;workstream=${key}` : "")
     : `${page === "current" ? "/current" : "/lab/" + page}?scenario=${key}`;
   const rows = Object.entries(scenarios).map(([key, label]) => `<tr><th scope="row">${label}</th>${pages.map((page) =>
     `<td>${link(page, key) ? `<a href="${link(page, key)}">${page === "current" ? "Shipped" : page.toUpperCase()}</a>` : "as shipped"}</td>`).join("")}</tr>`).join("");
@@ -88,7 +90,8 @@ function index() {
 <p>Designs for the workstream page and its Canvas. Each reads the view Factory's own API serves for a report published through it.
 Pages follow your system theme. The bar on top of each page switches design, scenario and theme.</p>
 <ul class="pitch">
-<li><a href="/lab/e2?workspace=lab&amp;workstream=busy"><strong>E2. Shipped, improved, light</strong></a> The one to look at first: today's dashboard with a compact Needs you on Overview, the Flow map and radial view on the Canvas page, the timeline on Runs, and its spacing, link lists and counts fixed.</li>
+<li><a href="/lab/e3?workspace=lab&amp;workstream=busy"><strong>E3. Shipped, improved</strong></a> The one to look at first: today's dashboard with full decision cards on Overview, the shipped radial Canvas kept with the Flow map as one more view, the timeline on Runs, and its spacing, link lists and counts fixed.</li>
+<li><a href="/lab/e2?workspace=lab&amp;workstream=busy"><strong>E2</strong></a> Compact decision rows, and the lab's own radial in place of the shipped canvas. Kept for comparison.</li>
 <li><a href="/lab/e?workspace=lab&amp;workstream=busy"><strong>E. Shipped, improved</strong></a> The same additions, all on Overview. Kept for comparison.</li>
 <li><a href="/lab/d?scenario=busy"><strong>D. Desk</strong></a> The earlier combined design, kept for comparison.</li>
 <li><a href="/lab/a?scenario=busy"><strong>A. Brief</strong></a> A reading page: decisions, blocked work with its chain inline, running, queued, finished.</li>
@@ -109,10 +112,10 @@ const server = Bun.serve({
     const path = url.pathname.replace(/(.)\/$/, "$1");
     const named = url.searchParams.get("scenario");
     const scenario = isScenario(named) ? named : "busy";
-    // The shipped page links to "/?workspace=..&workstream=.." when the owner picks another workstream. Keep those inside E2.
+    // The shipped page links to "/?workspace=..&workstream=.." when the owner picks another workstream. Keep those inside E3.
     const stream = url.searchParams.get("workstream") ?? (named && streamsWithReports.includes(named) ? named : "busy");
-    if (path === "/") return new Response(null, { status: 302, headers: { ...headers, Location: `/lab/e2?workspace=lab&workstream=${streamsWithReports.includes(stream) ? stream : "busy"}` } });
-    if (path === "/lab/e" || path === "/lab/e2") {
+    if (path === "/") return new Response(null, { status: 302, headers: { ...headers, Location: `/lab/e3?workspace=lab&workstream=${streamsWithReports.includes(stream) ? stream : "busy"}` } });
+    if (path === "/lab/e" || path === "/lab/e2" || path === "/lab/e3") {
       const name = path.slice(5);
       if (!url.searchParams.get("workstream")) return new Response(null, { status: 302, headers: { ...headers, Location: `${path}?workspace=lab&workstream=${stream}` } });
       const page = await forward(`/?workspace=lab&workstream=${streamsWithReports.includes(stream) ? stream : "busy"}`, true);

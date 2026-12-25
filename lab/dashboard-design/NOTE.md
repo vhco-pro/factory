@@ -2,11 +2,11 @@
 
 A lab for the workstream page and its Canvas. It changes no file under `src/` and no spec. The designs
 read the `PrivateView` that Factory's own private API serves, and the shipped dashboard runs beside them,
-unchanged, on the same data. The default view, E2, is the shipped dashboard itself with additions.
+unchanged, on the same data. The default view, E3, is the shipped dashboard itself with additions.
 
 ```sh
 bun install --frozen-lockfile
-bun lab/dashboard-design/serve.ts                                   # http://127.0.0.1:8983/, opens E2
+bun lab/dashboard-design/serve.ts                                   # http://127.0.0.1:8983/, opens E3
 bun lab/dashboard-design/shots.ts http://127.0.0.1:8983 <output directory>
 ```
 
@@ -28,7 +28,39 @@ bun lab/dashboard-design/shots.ts http://127.0.0.1:8983 <output directory>
 
 The lab is read-only. It forwards only GET requests, sends no reply, and its draft choices copy text.
 
-## E2: the shipped dashboard, improved and light (the default)
+## E3: the shipped dashboard, improved (the default)
+
+The owner's feedback on E2 (relayed by the orchestrator, 25 December 2026): the approach is fine, with two
+changes. The lab's radial is worse than the shipped one, so the shipped radial canvas stays as it is and
+the Flow map is added beside it. And the full decision cards from E were better than E2's compact rows.
+E3 is that set. Like E and E2 it is the product's own page with one style sheet and one script
+(`variants/e3.ts`) added.
+
+| Page | What E3 shows | What an implementation changes |
+| --- | --- | --- |
+| Overview, **Needs you** | The full decision cards from E: target, reason, prior ruling, recommendation, and one row per choice with the exact reply and **Copy reply**. The card spans the row. | `renderOverview` in `src/dashboard.ts`: cards from the open questions and `ownerHolds` instead of `list(items...)` and the `hold-count` link. |
+| Overview, one line | "6 blocked items, see what waits on what", a link to the Canvas page. | One link after `.overview-columns`, with the corrected blocked count. |
+| Overview, **Latest** | The last three history entries under Next steps, with **Full history** to Runs. | A small card fed by deliveries, decisions and recorded runs. |
+| Canvas | The shipped radial canvas, unchanged: its map, camera, overview map, search, filters, List and inspector. **Flow** is a third button beside Graph and List. It shows the Flow map where the radial map is and leaves everything around it in place. | One more view in `setupCanvas` (`src/canvas.ts`), drawn by `graph.ts`. |
+| Runs | The **Timeline** card above the shipped list, as in E2. | A card in the Runs view. |
+
+How Flow sits in the shipped Canvas:
+
+- The button is a copy of the product's Graph button in the same group, so it looks and focuses like its
+  neighbours.
+- Selecting a box in Flow selects that item in the shipped canvas, through the address the product already
+  uses (`#canvas/ticket%3A420`), so the shipped inspector shows it. A decision box selects the question,
+  and a stack selects the item whose prerequisites it folds.
+- Flow marks whatever the shipped canvas has selected when it opens. Graph and List return to the shipped
+  views with that selection kept.
+- The shipped inspector, breadcrumb, search and filter controls stay visible in Flow. Search and filters
+  do not narrow the Flow map yet.
+
+No styling bug was found in the shipped radial canvas itself, so E3 changes nothing in it. One thing there
+is data, not styling, and is left alone: an item with blocking dependencies is labelled Queued in the
+inspector. The lab's own radial (`radial.ts`) is not used by E3. It remains in B, D, E and E2.
+
+## E2: compact rows and the lab radial (kept for comparison)
 
 The owner's feedback on E (relayed by the orchestrator, 25 December 2026): the additions are right, but
 Overview now carries too much. E2 keeps every addition and every fix and spreads them over the shipped
@@ -194,12 +226,14 @@ pixels, sideways scrolling, a layout shift above 0.02 after first paint or when 
 (Chromium only), a keyboard stop without a 2 pixel focus ring, a console error, or an animation running
 under `prefers-reduced-motion`.
 
-For E and E2 the same checks run on what the lab added, in both engines, on the busy, fixture, quiet, stale
+For E, E2 and E3 the same checks run on what the lab added, in both engines, on the busy, fixture, quiet, stale
 and empty workstreams, with more: the Needs you tile, the sidebar badge and the number of decisions shown
 agree (E2 shows at most three); no bare underlined link remains in the cross-workstream list; and a
 selection made in Radial is the selection in Flow. For E2 they also follow the Overview line to the Canvas
 page, confirm that no part of the old canvas still shows, audit Runs and Decisions, and open a link to one
-item. The shipped parts of the page are not audited.
+item. For E3 they confirm that the Canvas page opens on the shipped map, that Flow replaces only the map,
+that selecting a box changes the address and the marked box, that Flow is the only pressed view button
+while it shows, and that Graph brings the shipped map back. The shipped parts of the page are not audited.
 
 Not covered: pan and zoom (no design needs a camera, because each bounds what it shows), search and
 filters, sending a reply, and a screen reader pass.

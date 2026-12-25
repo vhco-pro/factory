@@ -1,0 +1,5 @@
+/* E3. Loaded after e.css and e2.css. The shipped Canvas stays; Flow is one more view of it. */
+.e-flow-map { display: none; padding: 1rem; min-height: 24rem; }
+#cockpit-canvas.e-flow .explorer-body > :not([data-e]) { display: none !important; }
+#cockpit-canvas.e-flow .e-flow-map { display: block; }
+.e-flow-map .node { font: inherit; }
