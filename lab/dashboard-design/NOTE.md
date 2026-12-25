@@ -2,11 +2,11 @@
 
 A lab for the workstream page and its Canvas. It changes no file under `src/` and no spec. The designs
 read the `PrivateView` that Factory's own private API serves, and the shipped dashboard runs beside them,
-unchanged, on the same data. The default view, E, is the shipped dashboard itself with additions.
+unchanged, on the same data. The default view, E2, is the shipped dashboard itself with additions.
 
 ```sh
 bun install --frozen-lockfile
-bun lab/dashboard-design/serve.ts                                   # http://127.0.0.1:8983/, opens E
+bun lab/dashboard-design/serve.ts                                   # http://127.0.0.1:8983/, opens E2
 bun lab/dashboard-design/shots.ts http://127.0.0.1:8983 <output directory>
 ```
 
@@ -28,7 +28,31 @@ bun lab/dashboard-design/shots.ts http://127.0.0.1:8983 <output directory>
 
 The lab is read-only. It forwards only GET requests, sends no reply, and its draft choices copy text.
 
-## E: the shipped dashboard, improved (the default)
+## E2: the shipped dashboard, improved and light (the default)
+
+The owner's feedback on E (relayed by the orchestrator, 25 December 2026): the additions are right, but
+Overview now carries too much. E2 keeps every addition and every fix and spreads them over the shipped
+pages. Like E it is the product's own page with one style sheet (`e.css` plus `variants/e2.css`) and one
+script (`variants/e2.ts`) added. `overlay.ts` holds what E and E2 share. The owner also confirmed that the
+dashboard is per workstream, which is the rule the corrected counts follow.
+
+| Page | What E2 shows | What an implementation changes |
+| --- | --- | --- |
+| Overview, **Needs you** | Back at its shipped size beside In motion. Each decision is one row: the question (a link to it in Decisions), the item it is for, the recommended choice and how many others there are, the exact reply and a **Copy reply** button. At most three rows, then **All decisions**. A decision with several choices and none recommended shows **Choose**, which opens it in Decisions. An acceptance hold offers its accept draft. | `renderOverview` in `src/dashboard.ts`: rows from the open questions and `ownerHolds` instead of `list(items...)` and the `hold-count` link. |
+| Overview, one line | "6 blocked items, see what waits on what", a link to the Canvas page. It reads "Nothing is blocked" when that is so. | One link after `.overview-columns`, with the corrected blocked count. |
+| Overview, **Latest** | The last three history entries under Next steps, with **Full history** to Runs. | A small card fed by deliveries, decisions and recorded runs. |
+| Canvas | The Flow map and the radial view, with the Flow and Radial switch, the shared selection, the shared legend and the inspector, in place of today's canvas. A link to one item (`#canvas/ticket%3A438`) still selects it, and on a narrow screen opens its detail. | `setupCanvas` in `src/canvas.ts` is replaced by `graph.ts`, `radial.ts` and the inspector. The lab hides the shipped canvas with CSS and leaves its code running. |
+| Runs | A **Timeline** card above the shipped list: runs, deliveries and recorded decisions together by day. Runs is where the shipped navigation already keeps history, so there is no new page. | A card in the Runs view. The shipped list below it repeats the runs and deliveries; the owner can choose to keep one of the two. |
+
+Not in E2 because the shipped Canvas page does not have them either way: search and filters do not act on
+the new canvases yet, and the camera controls are gone because neither canvas needs a camera.
+
+**Sending replies is future work.** The owner confirmed that sending a reply from the dashboard is the
+goal. It is not built, so every reply control in the lab copies the exact text and says so. When sending
+exists, the same button should open the product's existing confirmation with the exact reply and its
+destination.
+
+## E: the same additions, all on Overview (kept for comparison)
 
 The owner's correction (relayed by the orchestrator, 25 December 2026): the goal is good information,
 properly displayed, not a restyle. The existing design stays: the original cards, the Board, the Inbox,
@@ -170,10 +194,12 @@ pixels, sideways scrolling, a layout shift above 0.02 after first paint or when 
 (Chromium only), a keyboard stop without a 2 pixel focus ring, a console error, or an animation running
 under `prefers-reduced-motion`.
 
-For E the same checks run on what the lab added, in both engines, on the busy, fixture, quiet, stale and
-empty workstreams, with three more: the Needs you tile, the sidebar badge and the number of decision cards
-agree; no bare underlined link remains in the cross-workstream list; and a selection made in Radial is the
-selection in Flow. The shipped parts of the page are not audited.
+For E and E2 the same checks run on what the lab added, in both engines, on the busy, fixture, quiet, stale
+and empty workstreams, with more: the Needs you tile, the sidebar badge and the number of decisions shown
+agree (E2 shows at most three); no bare underlined link remains in the cross-workstream list; and a
+selection made in Radial is the selection in Flow. For E2 they also follow the Overview line to the Canvas
+page, confirm that no part of the old canvas still shows, audit Runs and Decisions, and open a link to one
+item. The shipped parts of the page are not audited.
 
 Not covered: pan and zoom (no design needs a camera, because each bounds what it shows), search and
 filters, sending a reply, and a screen reader pass.

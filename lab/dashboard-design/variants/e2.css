@@ -1,0 +1,27 @@
+/* E2. Loaded after e.css. */
+.lab-e2 .overview-card.inbox { grid-column: auto; }
+.e-rows { margin: 0; padding: 0; list-style: none; }
+.e-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .3rem .9rem; padding: .6rem .95rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.e-row:first-child { border-top: 0; }
+.e-row-text { display: grid; gap: .1rem; min-width: 0; }
+.e-row-title { color: var(--text); font-size: .9375rem; font-weight: 650; line-height: 1.3; text-decoration: none; }
+a.e-row-title { min-height: 1.5rem; }
+a.e-row-title:hover { color: var(--accent); }
+.e-row-for { color: var(--muted); font-size: .8125rem; }
+.e-row-for strong { color: var(--text); }
+.e-row-reply { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; max-width: 22rem; }
+.e-row-reply code { min-width: 0; padding: .15rem .4rem; border: 1px solid var(--line); border-radius: .3rem; background: var(--background); white-space: pre-wrap; }
+.e-row-open { display: inline-flex; align-items: center; text-decoration: none; }
+.e-more { display: inline-flex; align-items: center; gap: .3rem; min-height: 1.5rem; margin: .2rem .95rem .8rem; font-size: .8125rem; font-weight: 600; text-decoration: none; }
+.e-more:hover, .e-line:hover span { text-decoration: underline; }
+.e-line { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; margin-top: .9rem; padding: .5rem .95rem; color: var(--text); text-decoration: none; }
+.e-line > .i:first-child { color: var(--blocked); }
+.e-line > .i:last-child { margin-inline-start: auto; color: var(--accent); }
+.e-line strong { color: var(--blocked); }
+.e-recent { margin-top: .9rem; }
+@container (max-width: 34rem) { .e-row { grid-template-columns: minmax(0, 1fr); } .e-row-reply { justify-content: flex-start; max-width: none; } .e-row-open { justify-self: start; } }
+.lab-e2 .overview-card { container-type: inline-size; }
+/* Canvas: the lab's card replaces today's canvas. Runs: the timeline sits above the shipped list. */
+.lab-e2 #cockpit-canvas > :not([data-e]) { display: none; }
+.lab-e2 #cockpit-canvas .e-canvas { margin-top: 0; }
+.lab-e2 #cockpit-runs .e-history { margin-bottom: .9rem; }

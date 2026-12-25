@@ -17,7 +17,7 @@ if (!base || !out) throw new Error("Pass the lab URL and an output directory");
 await mkdir(out, { recursive: true });
 
 const sizes = { phone: { width: 390, height: 844 }, laptop: { width: 1366, height: 800 }, wide: { width: 1920, height: 1080 } };
-const designs = (process.env.DESIGNS ?? "d,a,b,c").split(",").filter((design) => design !== "e");
+const designs = (process.env.DESIGNS ?? "d,a,b,c").split(",").filter((design) => !design.startsWith("e"));
 const states = ["busy", "fixture", "quiet", "empty", "stale", "error"];
 const problems: string[] = [];
 let browser = await chromium.launch();
@@ -101,44 +101,66 @@ async function radial(page: any, label: string, scope = "body", frame = "#chains
   }
 }
 
-// E is the shipped page with additions. The checks cover what the lab added and the page as a whole
-// for sideways scroll, console errors and layout shift. The shipped parts are not audited here.
-async function shippedImproved(engineName: string) {
+// E and E2 are the shipped page with additions. The checks cover what the lab added and the page as a
+// whole for sideways scroll and console errors. The shipped parts are not audited here.
+async function shippedImproved(engineName: string, variant: "e" | "e2") {
   const added = "[data-e], dialog[open], #other-workstream-attention";
   for (const stream of mode === "quick" ? ["busy"] : ["busy", "fixture", "quiet", "stale", "empty"]) {
     for (const size of engineName ? ["phone", "laptop"] as const : Object.keys(sizes) as (keyof typeof sizes)[]) {
       if (stream !== "busy" && size === "wide") continue;
       const context = await browser.newContext({ viewport: sizes[size], colorScheme: "dark" });
       const page = await context.newPage();
-      const label = `${engineName}e-${stream}-${size}`;
+      const label = `${engineName}${variant}-${stream}-${size}`;
+      const address = (view: string) => `${base}/lab/${variant}?workspace=lab&workstream=${stream}#${view}`;
       page.on("console", (message: { type(): string; text(): string }) => { if (message.type() === "error") problems.push(`${label}: console ${message.text()}`); });
       page.on("pageerror", (error: Error) => problems.push(`${label}: ${error.message}`));
-      await page.goto(`${base}/lab/e?workspace=lab&workstream=${stream}#overview-view`);
+      const check = async (name: string) => {
+        await page.waitForTimeout(400);
+        const result = await page.evaluate(audit, added);
+        for (const failure of result.contrast) problems.push(`${label} ${name}: contrast ${failure}`);
+        for (const control of result.small) problems.push(`${label} ${name}: target under 24px ${control}`);
+        if (result.overflow) problems.push(`${label} ${name}: page scrolls sideways`);
+        await page.screenshot({ path: `${out}/${label}-${name}.png`, fullPage: true });
+      };
+      await page.goto(address("overview-view"));
       if (stream === "empty") await page.waitForTimeout(2000);
-      else await page.waitForSelector(".e-canvas", { timeout: 20_000 });
-      await page.waitForTimeout(400);
-      const result = await page.evaluate(audit, added);
-      for (const failure of result.contrast) problems.push(`${label}: contrast ${failure}`);
-      for (const control of result.small) problems.push(`${label}: target under 24px ${control}`);
-      if (result.overflow) problems.push(`${label}: page scrolls sideways`);
+      else await page.waitForSelector("#cockpit-overview [data-e]", { timeout: 20_000 });
+      await check("overview");
       if (stream !== "empty") {
-        const state = await page.evaluate(() => ({ cards: document.querySelectorAll(".e-decisions .ask").length, tile: document.getElementById("overview-decision-count")?.textContent,
-          badge: document.getElementById("decision-count")?.textContent, raw: [...document.querySelectorAll<HTMLElement>("#workstream-view a")].filter((link) =>
+        const state = await page.evaluate(() => ({ cards: document.querySelectorAll(".e-decisions .ask, .overview-card.inbox .e-row").length,
+          tile: Number(document.getElementById("overview-decision-count")?.textContent), badge: Number(document.getElementById("decision-count")?.textContent),
+          raw: [...document.querySelectorAll<HTMLElement>("#workstream-view a")].filter((link) =>
             link.getClientRects().length && link.closest("#other-workstream-attention, .hold-count") && getComputedStyle(link).textDecorationLine.includes("underline")).length }));
-        if (String(state.cards) !== state.tile) problems.push(`${label}: Needs you says ${state.tile} and shows ${state.cards} decisions`);
-        if (state.cards && String(state.cards) !== state.badge) problems.push(`${label}: sidebar says ${state.badge} and Overview shows ${state.cards} decisions`);
+        // E shows every decision. E2 shows at most three and links to the rest.
+        if (state.cards !== (variant === "e" ? state.tile : Math.min(3, state.tile))) problems.push(`${label}: Needs you says ${state.tile} and shows ${state.cards} decisions`);
+        if (state.tile && state.tile !== state.badge) problems.push(`${label}: sidebar says ${state.badge} and the tile says ${state.tile}`);
         if (state.raw) problems.push(`${label}: ${state.raw} raw underlined links remain`);
       }
-      await page.screenshot({ path: `${out}/${label}.png`, fullPage: true });
       if (stream === "busy") {
+        if (variant === "e2") {
+          // The Overview line leads to the Canvas page, where a link to one item still selects it.
+          await page.click(".e-line");
+          await page.waitForSelector("#cockpit-canvas .e-canvas");
+          await check("canvas");
+          const shipped = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#cockpit-canvas > :not([data-e])")].filter((node) => node.getClientRects().length).length);
+          if (shipped) problems.push(`${label}: ${shipped} parts of the old canvas still show`);
+        }
         await radial(page, label, added, ".e-canvas");
         // The radial ends centred on #438. Flow must show the same selection.
         await page.click('[data-view="flow"]');
         const marked = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.node[aria-pressed="true"]')].map((node) => node.dataset.node).join());
         if (marked !== "ticket:438") problems.push(`${label}: Flow marks "${marked}" after selecting #438 in Radial`);
-        await page.goto(`${base}/lab/e?workspace=lab&workstream=${stream}#decisions`);
-        await page.waitForTimeout(1200);
-        await page.screenshot({ path: `${out}/${label}-decisions.png`, fullPage: true });
+        for (const view of variant === "e2" ? ["runs", "decisions"] : ["decisions"]) {
+          await page.goto(address(view));
+          await page.waitForTimeout(1200);
+          await check(view);
+        }
+        if (variant === "e2") {
+          await page.goto(address("canvas/ticket%3A420"));
+          await page.waitForSelector(".detail-title:visible");
+          const title = await page.locator(".detail-title:visible").first().textContent();
+          if (!title?.includes("release notes")) problems.push(`${label}: a link to #420 on the Canvas page opened "${title}"`);
+        }
       }
       await context.close();
     }
@@ -195,7 +217,7 @@ for (const design of designs) {
   await keyboard(design);
 }
 
-if (!process.env.DESIGNS || process.env.DESIGNS.includes("e")) await shippedImproved("");
+for (const variant of ["e2", "e"] as const) if (!process.env.DESIGNS || process.env.DESIGNS.split(",").includes(variant)) await shippedImproved("", variant);
 await browser.close();
 browser = await firefox.launch();
 engine = "firefox-";
@@ -215,7 +237,7 @@ for (const design of designs) {
   }
   await keyboard(design);
 }
-if (!process.env.DESIGNS || process.env.DESIGNS.includes("e")) await shippedImproved("firefox-");
+for (const variant of ["e2", "e"] as const) if (!process.env.DESIGNS || process.env.DESIGNS.split(",").includes(variant)) await shippedImproved("firefox-", variant);
 await browser.close();
 console.log(problems.length ? problems.join("\n") : "No problems found.");
 process.exit(problems.length ? 1 : 0);
