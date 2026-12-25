@@ -1,6 +1,6 @@
 ---
-status: draft
-status_description: "Drafted from the accepted design lab variant E3 and revised after its one spec review. Waiting for the owner's acceptance. Implementation is deferred by the owner."
+status: planned
+status_description: "Accepted by the owner on 25 December 2026. Tasks and implementation are deferred by the owner and tracked in the issue."
 issue: https://github.com/vhco-pro/factory/issues/3
 branch: feature/dashboard-decisions-and-flow
 goal: "On one workstream's dashboard the owner reads each open decision with its replies on Overview, follows what waits on what in a Flow view of the Canvas, and sees counts that match that workstream."
