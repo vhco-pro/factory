@@ -1,6 +1,6 @@
 /* The Rings canvas. */
 .ring { position: relative; width: 100%; aspect-ratio: 1000 / 720; min-width: 44rem; }
-.ring-portrait { aspect-ratio: 360 / 860; min-width: 0; }
+.ring-portrait { aspect-ratio: 360 / 900; min-width: 0; }
 [data-canvas] { overflow-x: auto; }
 .ring-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
 .edge { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
@@ -29,9 +29,9 @@ button.orb:focus-visible { outline-offset: 4px; }
 .sector-row { transform: translate(-50%, -50%); }
 .ring:not(.ring-portrait) .sector-left { transform: translate(calc(-100% + 1.4rem), -50%); }
 .ring:not(.ring-portrait) .sector-right { transform: translate(-1.4rem, -50%); }
-.ring-portrait .orb { width: 6.6rem; }
-.ring-portrait .orb-center { width: 8rem; }
-.ring-portrait .orb-title { font-size: 0.75rem; }
+.ring-portrait .orb { width: 9.6rem; }
+.ring-portrait .orb-title { -webkit-line-clamp: 3; }
+.ring-portrait .orb-center { width: 12rem; }
 
 /* Beside the focus the label sits next to the disc, which keeps a column of neighbours compact. */
 .ring:not(.ring-portrait) .orb-left, .ring:not(.ring-portrait) .orb-right { grid-template-columns: 2.75rem minmax(0, 1fr); grid-template-rows: auto auto; justify-items: start; align-content: center; column-gap: 0.5rem; width: 14rem; text-align: start; transform: translate(-1.375rem, -50%); }
@@ -40,3 +40,12 @@ button.orb:focus-visible { outline-offset: 4px; }
 .ring:not(.ring-portrait) .orb-left .orb-disc { grid-column: 2; }
 .ring:not(.ring-portrait) .orb-left .orb-word, .ring:not(.ring-portrait) .orb-left .orb-title { grid-column: 1; }
 .ring:not(.ring-portrait) .orb-rest .orb-title { grid-row: 1 / 3; align-self: center; }
+.ring:focus { outline: none; }
+.edge-head { fill: var(--line-strong); stroke: none; }
+.edge-head.edge-ask, .edge-head.edge-conflict { fill: var(--you-edge); }
+.edge-head.edge-blocked { fill: var(--blocked-edge); }
+.edge-head.edge-base-available { fill: var(--running-edge); }
+.edge-head.edge-satisfied { fill: var(--done-edge); }
+.sector-caption { align-items: center; gap: 0.1rem; }
+.sector-more { min-height: 1.5rem; margin-inline-start: 0.5rem; padding: 0 0.5rem; border: 1px solid var(--line-strong); border-radius: 1rem; background: var(--surface); color: var(--text); font: inherit; letter-spacing: 0; text-transform: none; cursor: pointer; }
+.sector-empty { opacity: 1; border: 1px dashed var(--line-strong); }

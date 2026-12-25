@@ -43,50 +43,66 @@ export function itemRing(item: Item, model: Model, limit: number): Ring {
 }
 
 /** Deterministic positions: each sector has fixed slots, so a neighbour never moves when another is added. */
-function place(side: Side, index: number, count: number, box: Point, portrait: boolean): Point {
+function place(side: Side, index: number, count: number, box: Point, rows?: Record<Side, number>): Point {
   const offset = index - (count - 1) / 2;
-  if (portrait) {
-    const y = { top: 0.075, left: 0.27, right: 0.7, bottom: 0.885 }[side];
-    return { x: box.x * (0.5 + offset * 0.31), y: box.y * y };
-  }
+  if (rows) return { x: box.x * (0.5 + offset * 0.46), y: rows[side] };
   if (side === "left" || side === "right") return { x: box.x * (side === "left" ? 0.3 : 0.7), y: box.y * (0.5 + offset * 0.1) };
   return { x: box.x * (0.5 + offset * 0.2), y: box.y * (side === "top" ? 0.085 : 0.85) };
 }
 
 export function ringHtml(ring: Ring, portrait: boolean, canFocus: (id: string) => boolean) {
-  const box = portrait ? { x: 360, y: 860 } : { x: 1000, y: 720 };
-  const center = { x: box.x / 2, y: box.y / 2 };
+  // On a phone the sectors are rows in a fixed order, and an empty sector takes no room.
+  const filled = (side: Side) => ring.sectors.some((sector) => sector.side === side && (sector.orbs.length || sector.rest));
+  const rows = { top: 0, left: 0, right: 0, bottom: 0 } as Record<Side, number>;
+  let y = 70;
+  for (const side of ["top", "left"] as Side[]) if (filled(side)) { rows[side] = y; y += 185; }
+  const middle = y + 10;
+  y += 215;
+  for (const side of ["right", "bottom"] as Side[]) if (filled(side)) { rows[side] = y; y += 185; }
+  const box = portrait ? { x: 360, y: y - 50 } : { x: 1000, y: 720 };
+  const center = portrait ? { x: 180, y: middle } : { x: box.x / 2, y: box.y / 2 };
+  const slots = portrait ? rows : undefined;
   let lines = "";
   let orbs = "";
+  // The arrowhead is drawn as its own shape, turned along the end of the curve.
+  const head = (path: string, line: string) => {
+    const [, , cx, cy, x, y] = path.match(/-?[\d.]+/g)!.map(Number);
+    const angle = Math.atan2(y - cy, x - cx) * 180 / Math.PI;
+    return `<path class="edge-head edge-${line}" d="M0 0l-8-4v8z" transform="translate(${x} ${y}) rotate(${angle})"/>`;
+  };
   for (const sector of ring.sectors) {
-    const count = sector.orbs.length + (sector.rest ? 1 : 0);
-    if (!count) continue;
-    const first = place(sector.side, 0, count, box, portrait);
+    // On a phone a row holds two neighbours and the rest is a button in the row's caption.
+    const count = sector.orbs.length + (sector.rest && !portrait ? 1 : 0);
+    if (!sector.orbs.length && !sector.rest && portrait) continue;
+    const first = place(sector.side, 0, Math.max(1, count), box, slots);
     const row = portrait || sector.side === "top" || sector.side === "bottom";
-    const captionAt = row ? { x: box.x / 2, y: first.y - 40 } : { x: first.x, y: first.y - 42 };
-    orbs += `<span class="sector-caption ${row ? "sector-row" : "sector-" + sector.side}" style="left:${captionAt.x / box.x * 100}%;top:${captionAt.y / box.y * 100}%">${esc(sector.caption)}<span class="count">${sector.orbs.length + sector.rest}</span></span>`;
+    const captionAt = row ? { x: box.x / 2, y: first.y - (portrait ? 44 : 40) } : { x: first.x, y: first.y - 42 };
+    const more = sector.rest && portrait ? `<button type="button" class="sector-more" data-rest="${sector.side}" data-key="rest-${sector.side}">+${sector.rest} more</button>` : "";
+    orbs += `<span class="sector-caption${sector.orbs.length || sector.rest ? "" : " sector-empty"} ${row ? "sector-row" : "sector-" + sector.side}" style="left:${captionAt.x / box.x * 100}%;top:${captionAt.y / box.y * 100}%">${esc(sector.caption)}<span class="count">${sector.orbs.length + sector.rest}</span>${more}</span>`;
     sector.orbs.forEach((orb, index) => {
-      const at = place(sector.side, index, count, box, portrait);
+      const at = place(sector.side, index, count, box, slots);
       const [from, to] = orb.toCenter ? [at, center] : [center, at];
       const curve = relationshipCurve(from, to, orb.toCenter ? 30 : 46, orb.toCenter ? 46 : 30, orb.line === "member" ? 0 : 10);
-      lines += `<path class="edge edge-${orb.line}" d="${curve.path}"${orb.line === "member" ? "" : ' marker-end="url(#ring-arrow)"'}/>`;
+      lines += `<path class="edge edge-${orb.line}" d="${curve.path}"/>${orb.line === "member" ? "" : head(curve.path, orb.line)}`;
       const inner = `<span class="orb-disc">${icon(orb.glyph)}</span><span class="orb-word">${esc(orb.word)}</span><span class="orb-title">${esc(orb.title)}</span>`;
       const style = `style="left:${at.x / box.x * 100}%;top:${at.y / box.y * 100}%"`;
       orbs += orb.select ? `<button type="button" class="orb orb-${sector.side} k-${orb.kind}" ${style} data-select="${esc(orb.select)}" ${canFocus(orb.select) ? `data-focus="${esc(orb.select)}"` : ""} data-key="orb-${esc(orb.select)}" aria-pressed="false">${inner}</button>`
         : `<span class="orb orb-${sector.side} k-${orb.kind}" ${style}>${inner}</span>`;
     });
-    if (sector.rest) {
-      const at = place(sector.side, count - 1, count, box, portrait);
+    if (sector.rest && !portrait) {
+      const at = place(sector.side, count - 1, count, box, slots);
       lines += `<path class="edge edge-member" d="${relationshipCurve(center, at, 46, 30, 0).path}"/>`;
       orbs += `<button type="button" class="orb orb-${sector.side} orb-rest k-unknown" style="left:${at.x / box.x * 100}%;top:${at.y / box.y * 100}%" data-rest="${sector.side}" data-key="rest-${sector.side}">
         <span class="orb-disc">+${sector.rest}</span><span class="orb-title">${esc(sector.restLabel)}</span></button>`;
     }
   }
-  return `<div class="ring${portrait ? " ring-portrait" : ""}" data-ring>
+  return `<div class="ring${portrait ? " ring-portrait" : ""}" style="aspect-ratio:${box.x}/${box.y}" data-ring tabindex="-1" role="group" aria-label="Radial canvas centred on ${esc(ring.center.title)}">
     <svg class="ring-lines" viewBox="0 0 ${box.x} ${box.y}" aria-hidden="true" focusable="false">
-      <defs><marker id="ring-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0l8 4-8 4z" fill="context-stroke"/></marker></defs>
 ${lines}</svg>
-    <span class="orb orb-center k-${ring.center.kind}" style="left:50%;top:50%"><span class="orb-disc">${icon(ring.center.glyph)}</span><span class="orb-word">${esc(ring.center.word)}</span><span class="orb-title">${esc(ring.center.title)}</span></span>
+    <span class="orb orb-center k-${ring.center.kind}" style="left:50%;top:${center.y / box.y * 100}%"><span class="orb-disc">${icon(ring.center.glyph)}</span><span class="orb-word">${esc(ring.center.word)}</span><span class="orb-title">${esc(ring.center.title)}</span></span>
     ${orbs}
   </div>`;
 }
+
+/** The line styles a ring uses, for the shared legend. */
+export const ringLines = (ring: Ring) => new Set(ring.sectors.flatMap(({ orbs }) => orbs.map(({ line }) => line as string)).filter((line) => line !== "member"));

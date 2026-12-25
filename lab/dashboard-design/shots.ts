@@ -78,6 +78,29 @@ async function settle(page: { waitForSelector(selector: string, options?: object
   await page.waitForTimeout(250);
 }
 
+// The combined design has a second canvas. Check it centred on the workstream and on one item.
+async function radial(page: any, label: string) {
+  await page.click('[data-view="radial"]');
+  for (const step of ["stream", "item"]) {
+    if (step === "item") {
+      await page.click('.orb[data-select="ticket:438"]');
+      if (await page.locator("dialog[open]").count()) await page.click("dialog [data-close]");
+    }
+    await page.waitForTimeout(150);
+    const result = await page.evaluate(audit);
+    for (const failure of result.contrast) problems.push(`${label} radial ${step}: contrast ${failure}`);
+    for (const control of result.small) problems.push(`${label} radial ${step}: target under 24px ${control}`);
+    if (result.overflow) problems.push(`${label} radial ${step}: page scrolls sideways`);
+    const clipped = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".ring .orb")].filter((orb) => {
+      const box = orb.getBoundingClientRect();
+      const frame = orb.closest(".ring")!.getBoundingClientRect();
+      return box.left < frame.left - 1 || box.right > frame.right + 1;
+    }).length);
+    if (clipped) problems.push(`${label} radial ${step}: ${clipped} neighbours fall outside the canvas`);
+    await page.locator("#chains").screenshot({ path: `${out}/${label}-radial-${step}.png` });
+  }
+}
+
 async function keyboard(design: string) {
   // Keyboard: every stop shows a focus ring, and the first stop is the skip link.
   const keys = await open(design, "busy", "dark", "laptop", { reducedMotion: "reduce" });
@@ -112,6 +135,7 @@ for (const design of designs) {
         const shifts = await page.evaluate(() => (window as unknown as { shifts: number }).shifts);
         if (shifts > 0.02) problems.push(`${label}: layout shift ${shifts.toFixed(3)}`);
         await page.screenshot({ path: `${out}/${label}.png`, fullPage: true });
+        if (design === "d" && scenario === "busy") await radial(page, label);
         await context.close();
       }
     }
@@ -140,6 +164,7 @@ for (const design of designs) {
       for (const control of result.small) problems.push(`${label}: target under 24px ${control}`);
       if (result.overflow) problems.push(`${label}: page scrolls sideways`);
       await page.screenshot({ path: `${out}/${label}.png`, fullPage: true });
+      if (design === "d") await radial(page, label);
       await context.close();
     }
   }

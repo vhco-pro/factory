@@ -88,20 +88,44 @@ click from every relationship.
   is bracketed. On a phone the same graph runs top to bottom with arrows in the margin.
 - **D. Desk** (`variants/d.ts`), the combined design and the default. From A: decisions in full and first,
   the counts as links, the history rail. From C: the Flow map in place of a blocked list, with stacks and
-  line styles. From B: the inspector grouped by meaning with evidence on each relationship, which takes
-  over the rail when a box is selected, and the rule that position and line style carry meaning before
-  any label.
+  line styles. From B: the radial canvas as a second view, and the inspector grouped by meaning with
+  evidence on each relationship, which takes over the rail when something is selected.
+
+### The two canvases in D
+
+The owner chose D with both views of the same data (relayed by the orchestrator, 25 December 2026). **Flow**
+is the default and **Radial** sits beside it behind one switch in the canvas header.
+
+| | Flow | Radial |
+| --- | --- | --- |
+| Shows | Every chain in the workstream at once | One item and its direct neighbours |
+| Answers | What does this answer or fix unblock, and how far does it reach? | What surrounds this item, by kind? |
+| Layout | Columns, prerequisites left, dependents right | Fixed sectors: decisions above, depends on left, blocks right, sessions and runs below |
+| Many neighbours | Four or more similar leaves become one stack | A sector shows its most pressing members and folds the rest into a count |
+| With no selection | All chains | The workstream in the middle: needs you, blocked, running, queued |
+
+Both use the same state colours, the same line style per relationship state and the same legend
+(`legendHtml` in `graph.ts`). One selection serves both: selecting a box in Flow centres Radial on it,
+selecting a neighbour in Radial marks it in Flow, and both open the same inspector. Returning to the
+workstream in Radial, or closing the inspector, clears the selection in both. A decision in either view
+leads to its full card at the top of the page.
+
+On a phone the radial keeps its order and becomes rows: decisions, depends on, the item, blocks, sessions
+and runs. A row holds two neighbours with three lines of title each, the rest is a button in the row's
+caption that lists them in the inspector, and an empty sector takes no room. On wider screens an empty
+sector stays as a dashed caption with a zero, so "blocks nothing" is stated.
 
 The spec records that the owner reviewed a fixed-column build before choosing the radial layout. C and D
-return to columns, with three changes from that build as the spec describes it: the map covers the whole
-workstream instead of one neighbourhood, fan-out is folded, and membership edges are not drawn. B is the
-design that stays with the recorded choice.
+use columns, with three changes from that build as the spec describes it: the map covers the whole
+workstream instead of one neighbourhood, fan-out is folded, and membership edges are not drawn. B stays
+with the recorded choice, and D now carries both.
 
 ## Checks
 
 `shots.ts` captures every design in both themes at 390, 1366 and 1920 pixels in Chromium across the
 busy, fixture, quiet, empty, stale, error and loading scenarios, then repeats the busy scenario in Firefox
-at phone and laptop sizes. It fails on text contrast under 4.5:1 (3:1 for large text), a control under 24
+at phone and laptop sizes. In the combined design it also switches to the radial canvas, centred on the
+workstream and then on one item, and checks that no neighbour falls outside the canvas. It fails on text contrast under 4.5:1 (3:1 for large text), a control under 24
 pixels, sideways scrolling, a layout shift above 0.02 after first paint or when the report arrives
 (Chromium only), a keyboard stop without a 2 pixel focus ring, a console error, or an animation running
 under `prefers-reduced-motion`.

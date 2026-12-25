@@ -1,5 +1,6 @@
 // B. Rings: Factory's radial Canvas, reworked, with a persistent inspector.
-import { itemRing, ringHtml, streamRing, type Ring } from "../radial";
+import { legendHtml } from "../graph";
+import { itemRing, ringHtml, ringLines, streamRing, type Ring } from "../radial";
 import { askCard, badge, esc, groups, historyList, icon, inspector, kinds, mount, reference, waitRow, type Group, type Model } from "../shared";
 import { strip } from "./a";
 
@@ -11,8 +12,7 @@ function render(model: Model, root: HTMLElement) {
         <div class="canvas-bar"><h2 id="canvas-title" tabindex="-1">Canvas</h2><p class="crumb" data-crumb></p></div>
         ${strip(model)}
         <div data-canvas></div>
-        <ul class="legend" aria-label="Line styles">${[["blocked", "Blocking"], ["conflict", "Sources disagree"], ["base-available", "Base available"], ["unverified", "Unverified"], ["satisfied", "Satisfied"]]
-          .map(([line, label]) => `<li><svg class="legend-line" viewBox="0 0 34 8" aria-hidden="true"><path class="edge edge-${line}" d="M1 4H33"/></svg>${label}</li>`).join("")}</ul>
+        <div data-legend></div>
       </section>
       <aside class="pane" aria-label="Inspector" data-pane></aside>
     </div>
@@ -36,6 +36,7 @@ function render(model: Model, root: HTMLElement) {
     const limit = portrait.matches ? 2 : 5;
     ring = item ? itemRing(item, model, limit) : streamRing(model, portrait.matches ? 2 : 4);
     canvas.innerHTML = ringHtml(ring, portrait.matches, (id) => model.byId.has(id) && model.byId.get(id)!.type !== "reference");
+    root.querySelector("[data-legend]")!.innerHTML = legendHtml(ringLines(ring));
     crumb.innerHTML = item ? `<button type="button" class="btn" data-home data-key="home">${icon("back")}${esc(model.report.source)}</button><span>${reference(item)} ${esc(item.title)}</span>` : `<span>${esc(model.report.source)}</span>`;
     if (item) pane.select(item.id, user);
     else pane.select("", false, overview());

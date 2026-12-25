@@ -89,16 +89,20 @@ function box(current: GraphNode) {
   </${tag}></li>`;
 }
 
-export function graphHtml(graph: Graph) {
-  if (!graph.nodes.size) return "";
-  const used = new Set([...graph.nodes.values()].flatMap(({ before }) => before.map(({ line }) => line)));
-  const legend = (["ask", "blocked", "conflict", "base-available", "unverified", "satisfied", "text"] as Line[]).filter((line) => used.has(line)).map((line) =>
+/** One legend for both canvases: a sample of each line style in use, with its meaning. */
+export function legendHtml(used: ReadonlySet<string>) {
+  const items = (["ask", "blocked", "conflict", "base-available", "unverified", "satisfied", "text"] as Line[]).filter((line) => used.has(line)).map((line) =>
     `<li><svg class="legend-line" viewBox="0 0 34 8" aria-hidden="true"><path class="edge edge-${line}" d="M1 4H27"/><path class="edge-head edge-${line}" d="M33 4l-7-4v8z"/></svg>${
       line === "ask" ? "Waits for your decision" : edgeStates[line].label}</li>`).join("");
+  return items ? `<ul class="legend" aria-label="Line styles">${items}</ul>` : "";
+}
+
+export function graphHtml(graph: Graph) {
+  if (!graph.nodes.size) return "";
   return `<div class="graph" data-graph>
     <svg class="edges" aria-hidden="true" focusable="false"></svg>
     ${graph.layers.map((layer, index) => `<ol class="layer" aria-label="Step ${index + 1} of ${graph.layers.length}">${layer.map(box).join("")}</ol>`).join("")}
-  </div><ul class="legend" aria-label="Line styles">${legend}</ul>`;
+  </div>${legendHtml(new Set([...graph.nodes.values()].flatMap(({ before }) => before.map(({ line }) => line))))}`;
 }
 
 /** Draws the arrows and keeps them in place when the canvas resizes. Returns a function that marks a selection. */

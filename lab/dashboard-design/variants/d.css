@@ -32,3 +32,11 @@
 .solo[aria-pressed="true"] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
 @media (hover: hover) { .solo:hover { border-color: var(--text); } }
 .stack-list { margin-top: 0.7rem; }
+.canvas-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 1rem; margin-bottom: 0.4rem; }
+.canvas-bar h2 { margin: 0; }
+.view-switch { display: inline-flex; padding: 0.15rem; border: 1px solid var(--line-strong); border-radius: 0.5rem; background: var(--surface); }
+.view-switch button { min-width: 4.5rem; min-height: 1.9rem; padding: 0.15rem 0.8rem; border: 0; border-radius: 0.35rem; background: none; color: var(--muted); font-size: 0.8125rem; font-weight: 650; cursor: pointer; }
+.view-switch button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-height: 2rem; margin-bottom: 0.4rem; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+.crumb .btn { display: inline-flex; align-items: center; gap: 0.3rem; }
+[data-ring-host] { overflow-x: auto; }

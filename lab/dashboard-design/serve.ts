@@ -56,7 +56,7 @@ const forward = (path: string, navigate = false) => shipped(new Request(origin +
   headers: { authorization: basic, ...(navigate ? { "sec-fetch-mode": "navigate" } : {}) } }));
 
 const shell = await file(new URL("shell.html", here));
-const styles = { a: ["a"], b: ["radial", "b"], c: ["graph", "a", "c"], d: ["graph", "a", "d"] };
+const styles = { a: ["a"], b: ["graph", "radial", "b"], c: ["graph", "a", "c"], d: ["graph", "radial", "a", "d"] };
 const assets = new Map<string, { body: string; type: string }>([["/lab/tokens.css", { body: await file(new URL("tokens.css", here)), type: "text/css" }]]);
 for (const key of Object.keys(variants) as (keyof typeof variants)[]) {
   const sheets = await Promise.all(styles[key].map((name) => file(new URL(["graph", "radial"].includes(name) ? name + ".css" : `variants/${name}.css`, here))));
