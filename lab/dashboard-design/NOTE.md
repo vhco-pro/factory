@@ -1,12 +1,12 @@
 # Dashboard design lab
 
-A lab for the workstream page and its Canvas. It changes no file under `src/` and no spec. Four designs
+A lab for the workstream page and its Canvas. It changes no file under `src/` and no spec. The designs
 read the `PrivateView` that Factory's own private API serves, and the shipped dashboard runs beside them,
-unchanged, on the same data.
+unchanged, on the same data. The default view, E, is the shipped dashboard itself with additions.
 
 ```sh
 bun install --frozen-lockfile
-bun lab/dashboard-design/serve.ts                                   # http://127.0.0.1:8983/, opens the combined design
+bun lab/dashboard-design/serve.ts                                   # http://127.0.0.1:8983/, opens E
 bun lab/dashboard-design/shots.ts http://127.0.0.1:8983 <output directory>
 ```
 
@@ -27,6 +27,46 @@ bun lab/dashboard-design/shots.ts http://127.0.0.1:8983 <output directory>
 | Predecessor | A first lab on `michielvha/vh-adlc`, branch `lab/workstream-dashboard-design`, built on the older `prototype/workstream-page` reader. This lab replaces it. The token set, the checks script and the layered graph were carried over and adapted. |
 
 The lab is read-only. It forwards only GET requests, sends no reply, and its draft choices copy text.
+
+## E: the shipped dashboard, improved (the default)
+
+The owner's correction (relayed by the orchestrator, 25 December 2026): the goal is good information,
+properly displayed, not a restyle. The existing design stays: the original cards, the Board, the Inbox,
+the sidebar and the VH Midnight look. E is therefore not a new page. `/lab/e` is the product's own
+`index.html`, `dashboard.css` and `dashboard.js`, served by `factoryHandler`, with one style sheet
+(`variants/e.css`) and one script (`variants/e.ts`) added. Board, List, Canvas, Decisions, Runs, Devices
+and Settings are exactly the shipped views. A through D stay in the lab for comparison.
+
+### What changed versus the shipped page
+
+Added to Overview, inside the shipped panels (`.panel.overview-card`, `.overview-heading`):
+
+| Addition | Where on the page | What an implementation changes |
+| --- | --- | --- |
+| Decisions with their replies | In the **Needs you** card, which now spans the row. Each question shows its target, reason, prior ruling, recommendation and one row per choice with the exact reply and a copy button. A queue hold that awaits one exact revision shows the three draft choices. It replaces the three-line list and the "N queue holds" link. | `renderOverview` in `src/dashboard.ts`: render the open questions and `ownerHolds` as cards instead of `list(items...)`. In the product the reply control should be the existing confirmation flow from Decisions; the lab can only copy. |
+| History | A card beside **In motion**: runs, deliveries and recorded decisions in one timeline by day, with state, source link and the coverage note. | A new card in `renderOverview`, fed by `report.deliveries`, `report.decisions` and `report.recordedRuns`. |
+| Flow map, "What waits on what" | A card under **Next steps**. | `graph.ts` and `graph.css` as a new module over `context.canvas`. |
+| Radial canvas | The second view of that card, behind a Flow and Radial switch. One selection serves both. | `radial.ts` and `radial.css`. It can replace the layout inside the shipped Canvas view later; here it only sits on Overview. |
+| Inspector | Beside the map from 1280 pixels, a dialog below that. Relationships grouped by meaning, evidence one click away. | The shipped Canvas inspector already has this content; the lab uses its own copy so the shipped view stays untouched. |
+
+Fixed, each with its cause in the shipped source:
+
+| Problem | Cause | Fix in `e.css` or `e.ts` |
+| --- | --- | --- |
+| Bare underlined links under the Decisions panel ("Platform release 0.9 / Rotate the signing key ... Queue hold #412") | `updateAttention` writes `section.owner-holds` with an `h3`, a `ul` and plain links into `#other-workstream-attention`. No rule in `dashboard.css` styles them. | The block gets padding, a divider, the heading "Other workstreams" with a count, and each link becomes a row. |
+| "5 queue holds" as a bare link touching the card's left border | `a.hold-count` has no rule in `dashboard.css`. | Styled and padded. In E it is hidden, because the holds are cards. |
+| "Owner decision" touching the right border of Next steps | `.next-step-list li` has no end padding. | End padding on the row, and the row's start aligned with the heading. |
+| "Decisions" title and its filter row touching the panel's left border | `#workstream-questions-title` and the filters inside `#workstream-questions` have no inline padding. | Padding added. |
+| Needs you says 5 on a workstream with 3 open decisions | `attentionCounts` sums the questions of every workstream the owner can see, and the tile and sidebar badge show that sum under one workstream's name. Holds are counted separately and not added. | The tile and the badge show this workstream's open decisions, questions and acceptance holds together. Other workstreams keep their own list and count. |
+| Blocked says 1 while six items are stuck | `metrics` counts sessions whose state is `blocked`. A work item blocked by a dependency, a failed session and an unknown session are not counted. | Blocked counts work items that have a blocking or conflicting dependency or a reported blocker, plus failed and unknown sessions. |
+| "Open inbox" and similar heading links are 12 pixels tall | `.overview-heading a` sets a 0.75rem font and no minimum height. | A 24 pixel minimum height. |
+
+Seen and left alone, because they are outside what was asked: Queue summary says "Latest delivery: None
+recorded" on a report with four deliveries, and its "Waiting on" prints a raw blocker ID
+("vendor-quota Registry quota from the vendor"). In the lab the "Other workstreams" list repeats one name
+because three lab streams share a report title; that is the lab's data, not the page.
+
+E is dark only, as the shipped page is. The lab's light palette applies to A through D.
 
 ## What is wrong today
 
@@ -129,6 +169,11 @@ workstream and then on one item, and checks that no neighbour falls outside the 
 pixels, sideways scrolling, a layout shift above 0.02 after first paint or when the report arrives
 (Chromium only), a keyboard stop without a 2 pixel focus ring, a console error, or an animation running
 under `prefers-reduced-motion`.
+
+For E the same checks run on what the lab added, in both engines, on the busy, fixture, quiet, stale and
+empty workstreams, with three more: the Needs you tile, the sidebar badge and the number of decision cards
+agree; no bare underlined link remains in the cross-workstream list; and a selection made in Radial is the
+selection in Flow. The shipped parts of the page are not audited.
 
 Not covered: pan and zoom (no design needs a camera, because each bounds what it shows), search and
 filters, sending a reply, and a screen reader pass.

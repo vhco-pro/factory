@@ -17,14 +17,14 @@ if (!base || !out) throw new Error("Pass the lab URL and an output directory");
 await mkdir(out, { recursive: true });
 
 const sizes = { phone: { width: 390, height: 844 }, laptop: { width: 1366, height: 800 }, wide: { width: 1920, height: 1080 } };
-const designs = (process.env.DESIGNS ?? "d,a,b,c").split(",");
+const designs = (process.env.DESIGNS ?? "d,a,b,c").split(",").filter((design) => design !== "e");
 const states = ["busy", "fixture", "quiet", "empty", "stale", "error"];
 const problems: string[] = [];
 let browser = await chromium.launch();
 let engine = "";
 
 // Runs in the page: contrast of each text node against the nearest solid background.
-function audit() {
+function audit(scope = "body") {
   const parse = (value: string) => (value.match(/[\d.]+/g) ?? []).map(Number);
   const luminance = ([r, g, b]: number[]) => [r, g, b].map((channel) => {
     const c = channel / 255;
@@ -34,7 +34,7 @@ function audit() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement!;
-    if (!node.textContent?.trim() || parent.closest(".sr, .lab-bar, script, style, [hidden], dialog:not([open])")) continue;
+    if (!node.textContent?.trim() || !parent.closest(scope) || parent.closest(".sr, .lab-bar, script, style, [hidden], dialog:not([open])")) continue;
     const style = getComputedStyle(parent);
     if (style.visibility === "hidden" || style.display === "none" || !parent.getClientRects().length || parseFloat(style.fontSize) === 0) continue;
     let ground: number[] | undefined;
@@ -50,7 +50,7 @@ function audit() {
   return {
     contrast: [...failures],
     overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    small: [...document.querySelectorAll<HTMLElement>("main button, main a, main summary")]
+    small: [...document.querySelectorAll<HTMLElement>("main button, main a, main summary")].filter((control) => control.closest(scope))
       .filter((control) => control.getClientRects().length && !control.closest("p, li.event, blockquote, .meta, .ask-foot, .detail-status") && (control.getBoundingClientRect().height < 24 || control.getBoundingClientRect().width < 24))
       .map((control) => control.className + " " + control.textContent?.trim().slice(0, 20)),
   };
@@ -79,7 +79,7 @@ async function settle(page: { waitForSelector(selector: string, options?: object
 }
 
 // The combined design has a second canvas. Check it centred on the workstream and on one item.
-async function radial(page: any, label: string) {
+async function radial(page: any, label: string, scope = "body", frame = "#chains") {
   await page.click('[data-view="radial"]');
   for (const step of ["stream", "item"]) {
     if (step === "item") {
@@ -87,7 +87,7 @@ async function radial(page: any, label: string) {
       if (await page.locator("dialog[open]").count()) await page.click("dialog [data-close]");
     }
     await page.waitForTimeout(150);
-    const result = await page.evaluate(audit);
+    const result = await page.evaluate(audit, scope);
     for (const failure of result.contrast) problems.push(`${label} radial ${step}: contrast ${failure}`);
     for (const control of result.small) problems.push(`${label} radial ${step}: target under 24px ${control}`);
     if (result.overflow) problems.push(`${label} radial ${step}: page scrolls sideways`);
@@ -97,7 +97,51 @@ async function radial(page: any, label: string) {
       return box.left < frame.left - 1 || box.right > frame.right + 1;
     }).length);
     if (clipped) problems.push(`${label} radial ${step}: ${clipped} neighbours fall outside the canvas`);
-    await page.locator("#chains").screenshot({ path: `${out}/${label}-radial-${step}.png` });
+    await page.locator(frame).screenshot({ path: `${out}/${label}-radial-${step}.png` });
+  }
+}
+
+// E is the shipped page with additions. The checks cover what the lab added and the page as a whole
+// for sideways scroll, console errors and layout shift. The shipped parts are not audited here.
+async function shippedImproved(engineName: string) {
+  const added = "[data-e], dialog[open], #other-workstream-attention";
+  for (const stream of mode === "quick" ? ["busy"] : ["busy", "fixture", "quiet", "stale", "empty"]) {
+    for (const size of engineName ? ["phone", "laptop"] as const : Object.keys(sizes) as (keyof typeof sizes)[]) {
+      if (stream !== "busy" && size === "wide") continue;
+      const context = await browser.newContext({ viewport: sizes[size], colorScheme: "dark" });
+      const page = await context.newPage();
+      const label = `${engineName}e-${stream}-${size}`;
+      page.on("console", (message: { type(): string; text(): string }) => { if (message.type() === "error") problems.push(`${label}: console ${message.text()}`); });
+      page.on("pageerror", (error: Error) => problems.push(`${label}: ${error.message}`));
+      await page.goto(`${base}/lab/e?workspace=lab&workstream=${stream}#overview-view`);
+      if (stream === "empty") await page.waitForTimeout(2000);
+      else await page.waitForSelector(".e-canvas", { timeout: 20_000 });
+      await page.waitForTimeout(400);
+      const result = await page.evaluate(audit, added);
+      for (const failure of result.contrast) problems.push(`${label}: contrast ${failure}`);
+      for (const control of result.small) problems.push(`${label}: target under 24px ${control}`);
+      if (result.overflow) problems.push(`${label}: page scrolls sideways`);
+      if (stream !== "empty") {
+        const state = await page.evaluate(() => ({ cards: document.querySelectorAll(".e-decisions .ask").length, tile: document.getElementById("overview-decision-count")?.textContent,
+          badge: document.getElementById("decision-count")?.textContent, raw: [...document.querySelectorAll<HTMLElement>("#workstream-view a")].filter((link) =>
+            link.getClientRects().length && link.closest("#other-workstream-attention, .hold-count") && getComputedStyle(link).textDecorationLine.includes("underline")).length }));
+        if (String(state.cards) !== state.tile) problems.push(`${label}: Needs you says ${state.tile} and shows ${state.cards} decisions`);
+        if (state.cards && String(state.cards) !== state.badge) problems.push(`${label}: sidebar says ${state.badge} and Overview shows ${state.cards} decisions`);
+        if (state.raw) problems.push(`${label}: ${state.raw} raw underlined links remain`);
+      }
+      await page.screenshot({ path: `${out}/${label}.png`, fullPage: true });
+      if (stream === "busy") {
+        await radial(page, label, added, ".e-canvas");
+        // The radial ends centred on #438. Flow must show the same selection.
+        await page.click('[data-view="flow"]');
+        const marked = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.node[aria-pressed="true"]')].map((node) => node.dataset.node).join());
+        if (marked !== "ticket:438") problems.push(`${label}: Flow marks "${marked}" after selecting #438 in Radial`);
+        await page.goto(`${base}/lab/e?workspace=lab&workstream=${stream}#decisions`);
+        await page.waitForTimeout(1200);
+        await page.screenshot({ path: `${out}/${label}-decisions.png`, fullPage: true });
+      }
+      await context.close();
+    }
   }
 }
 
@@ -151,6 +195,7 @@ for (const design of designs) {
   await keyboard(design);
 }
 
+if (!process.env.DESIGNS || process.env.DESIGNS.includes("e")) await shippedImproved("");
 await browser.close();
 browser = await firefox.launch();
 engine = "firefox-";
@@ -170,6 +215,7 @@ for (const design of designs) {
   }
   await keyboard(design);
 }
+if (!process.env.DESIGNS || process.env.DESIGNS.includes("e")) await shippedImproved("firefox-");
 await browser.close();
 console.log(problems.length ? problems.join("\n") : "No problems found.");
 process.exit(problems.length ? 1 : 0);

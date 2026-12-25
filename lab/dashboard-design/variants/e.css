@@ -1,0 +1,74 @@
+/* E. Additions to the shipped dashboard, on its own palette and panels. The
+   first block names the lab's state colours in VH Midnight terms. The second is
+   the fixes to the shipped page. The component rules that follow are generated
+   by serve.ts from tokens.css, graph.css and radial.css. */
+body {
+  --bg: var(--background); --sunken: #0c1424; --line-strong: #6f7f9e; --on-accent: #090f1d;
+  --you: var(--attention); --you-tint: #2e2412; --you-edge: #b5842f;
+  --blocked-tint: #331a1c; --blocked-edge: #c35f58;
+  --running: var(--active); --running-tint: #16243f; --running-edge: #4d78c8;
+  --done-tint: #12291f; --done-edge: #3c9a71;
+  --unknown-tint: #1c2536; --unknown-edge: #6f7f9e;
+}
+
+/* Fixes to the shipped page. */
+.next-step-list li { padding-inline-end: .95rem; }
+.next-step-list .work-item-open { padding-inline-start: .95rem; }
+.overview-items > li { padding-inline-start: .55rem; }
+#workstream-questions-title { padding: .85rem 1.1rem .2rem; }
+#workstream-questions .factory-filters { padding-inline: 1.1rem; }
+.overview-heading a { min-height: 1.5rem; }
+.hold-count { display: inline-block; margin: .2rem .95rem .8rem; color: var(--accent); font-size: .8125rem; }
+#other-workstream-attention { margin: 0; padding: .9rem 1.1rem 1.1rem; border-top: 1px solid var(--line); }
+.e-others-title { margin: 0 0 .6rem; color: var(--quiet); font-size: .75rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+#other-workstream-attention .owner-holds { margin-top: .7rem; }
+#other-workstream-attention .owner-holds h3 { margin: 0 0 .3rem; font-size: .9375rem; }
+#other-workstream-attention .owner-holds ul { display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+#other-workstream-attention .owner-holds a { display: block; padding: .45rem .7rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--raised); color: var(--text); font-size: .875rem; text-decoration: none; }
+#other-workstream-attention .owner-holds a:hover { border-color: var(--accent); }
+
+/* The additions, laid out with the shipped cards. */
+.lab-e .overview-card.inbox { grid-column: 1 / -1; }
+.lab-e .overview-card.inbox > .overview-items, .lab-e .overview-card.inbox > .hold-count, .lab-e .overview-card.inbox > .cockpit-empty { display: none; }
+.e-decisions { display: grid; gap: .8rem; padding: .95rem; }
+@media (min-width: 110rem) { .e-decisions { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.e-body { padding: .95rem; min-width: 0; }
+.e-canvas { margin-top: .9rem; }
+.e-canvas .overview-heading { justify-content: flex-start; }
+.e-canvas .overview-heading > a { margin-inline-start: auto; }
+.e-canvas-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+.e-pane { display: none; }
+@media (min-width: 80rem) {
+  .e-canvas-grid:has(.e-pane:not([hidden])) { grid-template-columns: minmax(0, 1fr) 23rem; }
+  .e-pane:not([hidden]) { display: block; padding: .95rem; border-inline-start: 1px solid var(--line); background: var(--surface); }
+}
+.pane-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .7rem; }
+.view-switch { display: inline-flex; padding: .15rem; border: 1px solid var(--line-strong); border-radius: .5rem; background: var(--background); }
+.view-switch button { min-width: 4.25rem; min-height: 1.75rem; padding: .1rem .7rem; border: 0; border-radius: .35rem; background: none; color: var(--muted); font-size: .8125rem; font-weight: 650; }
+.view-switch button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.hint { margin: 0 0 1rem; color: var(--muted); font-size: .875rem; }
+.hint-narrow { display: none; }
+@media (max-width: 47.99rem) { .hint-wide { display: none; } .hint-narrow { display: inline; } }
+.crumb { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-height: 2rem; margin: 0 0 .4rem; color: var(--muted); font-size: .875rem; font-weight: 600; }
+.crumb .btn { display: inline-flex; align-items: center; gap: .3rem; }
+[data-ring-host] { overflow-x: auto; }
+.stack-list { margin-top: .7rem; }
+
+/* Small shared pieces the component rules expect. */
+.i { width: 1rem; height: 1rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.quiet { color: var(--quiet); }
+.ref { color: var(--quiet); font: .8125rem ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: nowrap; }
+.count { margin-inline-start: .4rem; color: var(--quiet); font-weight: 500; font-variant-numeric: tabular-nums; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .75rem; margin: 0; color: var(--quiet); font-size: .8125rem; }
+.meta > span { display: inline-flex; align-items: center; gap: .25rem; }
+.meta .late { color: var(--you); }
+:where([data-e], .sheet) :where(ul, ol) { margin: 0; padding: 0; list-style: none; }
+:where([data-e], .sheet) :where(p, blockquote) { margin-block: 0; }
+:where([data-e], .sheet) :where(h3, h4) { margin: 0; }
+:where([data-e], .sheet) code { font: .8125rem ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+:where([data-e], .sheet) a { color: var(--accent); }
+[data-e] :focus-visible, .sheet :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: .25rem; }
+.ask:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lab-e .orb-word, .lab-e .orb-title, .lab-e .sector-caption { background: var(--surface); }
+.lab-e .orb-center .orb-disc { box-shadow: 0 0 0 5px var(--surface), 0 0 0 6px var(--k-edge); }

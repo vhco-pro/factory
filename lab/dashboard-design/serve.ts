@@ -3,8 +3,9 @@
 //   bun lab/dashboard-design/serve.ts
 //
 // It runs Factory's own private API on an in-memory store, publishes the lab
-// reports through it, and serves four designs that read the resulting
+// reports through it, and serves the designs that read the resulting
 // PrivateView. /current is the shipped dashboard, unchanged, on the same data.
+// /lab/e is that same shipped page with one style sheet and one script added.
 // The lab is read-only: it forwards GET requests only and holds fixture data.
 import { fileURLToPath } from "node:url";
 import { dispatchJournal } from "../../src/dispatch";
@@ -19,6 +20,8 @@ const port = Number(process.env.FACTORY_LAB_PORT ?? 8983);
 const origin = `http://127.0.0.1:${port}`;
 const [owner, publisher] = ["lab-owner-fixture-key-local", "lab-publisher-fixture-key-local"];
 const variants = { d: "Desk", a: "Brief", b: "Rings", c: "Flow" } as const;
+// E is not a page of its own: it is the shipped dashboard with one style sheet and one script added.
+const streamsWithReports = ["busy", "fixture", "quiet", "empty", "stale"];
 const headers = {
   "Cache-Control": "no-store",
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
@@ -63,20 +66,28 @@ for (const key of Object.keys(variants) as (keyof typeof variants)[]) {
   assets.set(`/lab/${key}.css`, { body: sheets.join("\n"), type: "text/css" });
   assets.set(`/lab/${key}.js`, { body: await bundle(new URL(`variants/${key}.ts`, here)), type: "text/javascript" });
 }
+const tokens = assets.get("/lab/tokens.css")!.body;
+const components = tokens.slice(tokens.indexOf("/* State colours always travel"), tokens.indexOf("/* Index page. */"));
+assets.set("/lab/e.css", { type: "text/css", body: [await file(new URL("variants/e.css", here)), components,
+  await file(new URL("graph.css", here)), await file(new URL("radial.css", here))].join("\n") });
+assets.set("/lab/e.js", { type: "text/javascript", body: await bundle(new URL("variants/e.ts", here)) });
 const isScenario = (value: string | null): value is Scenario => value !== null && Object.hasOwn(scenarios, value);
 
 function index() {
-  const pages = [...Object.keys(variants), "current"];
+  const pages = ["e", ...Object.keys(variants), "current"];
+  const link = (page: string, key: string) => page === "e" ? (streamsWithReports.includes(key) ? `/lab/e?workspace=lab&amp;workstream=${key}` : "")
+    : `${page === "current" ? "/current" : "/lab/" + page}?scenario=${key}`;
   const rows = Object.entries(scenarios).map(([key, label]) => `<tr><th scope="row">${label}</th>${pages.map((page) =>
-    `<td><a href="${page === "current" ? "/current" : "/lab/" + page}?scenario=${key}">${page === "current" ? "Shipped" : page.toUpperCase()}</a></td>`).join("")}</tr>`).join("");
+    `<td>${link(page, key) ? `<a href="${link(page, key)}">${page === "current" ? "Shipped" : page.toUpperCase()}</a>` : "as shipped"}</td>`).join("")}</tr>`).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark"><title>Factory dashboard design lab</title><link rel="stylesheet" href="/lab/tokens.css"></head>
 <body class="lab-index"><main>
 <h1>Factory dashboard design lab</h1>
-<p>Four designs for the workstream page and its Canvas. Each reads the view Factory's own API serves for a report published through it.
+<p>Designs for the workstream page and its Canvas. Each reads the view Factory's own API serves for a report published through it.
 Pages follow your system theme. The bar on top of each page switches design, scenario and theme.</p>
 <ul class="pitch">
-<li><a href="/lab/d?scenario=busy"><strong>D. Desk</strong></a> The combined design and the one to look at first.</li>
+<li><a href="/lab/e?workspace=lab&amp;workstream=busy"><strong>E. Shipped, improved</strong></a> The one to look at first: today's dashboard kept as it is, with decisions and replies, History, the Flow map and the radial canvas added to Overview, and its spacing, link lists and counts fixed.</li>
+<li><a href="/lab/d?scenario=busy"><strong>D. Desk</strong></a> The earlier combined design, kept for comparison.</li>
 <li><a href="/lab/a?scenario=busy"><strong>A. Brief</strong></a> A reading page: decisions, blocked work with its chain inline, running, queued, finished.</li>
 <li><a href="/lab/b?scenario=busy"><strong>B. Rings</strong></a> Factory's radial Canvas kept and reworked: sectors by meaning, grouped fan-out, a persistent inspector.</li>
 <li><a href="/lab/c?scenario=busy"><strong>C. Flow</strong></a> A left-to-right dependency map of the whole workstream with evidence on every arrow.</li>
@@ -95,7 +106,15 @@ const server = Bun.serve({
     const path = url.pathname.replace(/(.)\/$/, "$1");
     const named = url.searchParams.get("scenario");
     const scenario = isScenario(named) ? named : "busy";
-    if (path === "/") return new Response(null, { status: 302, headers: { ...headers, Location: "/lab/d?scenario=busy" } });
+    // The shipped page links to "/?workspace=..&workstream=.." when the owner picks another workstream. Keep those inside E.
+    const stream = url.searchParams.get("workstream") ?? (named && streamsWithReports.includes(named) ? named : "busy");
+    if (path === "/") return new Response(null, { status: 302, headers: { ...headers, Location: `/lab/e?workspace=lab&workstream=${streamsWithReports.includes(stream) ? stream : "busy"}` } });
+    if (path === "/lab/e") {
+      if (!url.searchParams.get("workstream")) return new Response(null, { status: 302, headers: { ...headers, Location: `/lab/e?workspace=lab&workstream=${stream}` } });
+      const page = await forward(`/?workspace=lab&workstream=${streamsWithReports.includes(stream) ? stream : "busy"}`, true);
+      const html = (await page.text()).replace("</head>", '  <link rel="stylesheet" href="/lab/e.css">\n</head>').replace("</body>", '  <script type="module" src="/lab/e.js"></script>\n</body>');
+      return reply(html, "text/html", page.status);
+    }
     if (path === "/lab") return reply(index(), "text/html");
     if (path === "/favicon.ico") return new Response(null, { status: 204, headers });
     const asset = assets.get(path);
