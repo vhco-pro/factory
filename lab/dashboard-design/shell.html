@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-variant="{{key}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Factory · {{name}} · design lab</title>
+  <link rel="stylesheet" href="/lab/tokens.css">
+  <link rel="stylesheet" href="/lab/{{key}}.css">
+  <script type="module" src="/lab/{{key}}.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to workstream</a>
+  <nav class="lab-bar" aria-label="Design lab controls">
+    <a href="/lab">Design lab</a>
+    <label>Design <select name="design">
+      <option value="d">D. Desk (combined)</option><option value="a">A. Brief</option><option value="b">B. Rings</option><option value="c">C. Flow</option>
+    </select></label>
+    <label>Scenario <select name="scenario">{{scenarios}}</select></label>
+    <label>Theme <select name="theme"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  </nav>
+  <div class="frame">
+    <aside class="side" aria-label="Factory">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">vh</span><span>Factory<small>Workstreams</small></span></div>
+      <nav aria-label="Workstream views">
+        <a href="#main" aria-current="page">Workstream</a>
+        <a data-current="board" href="/current">Board</a>
+        <a data-current="list" href="/current">List</a>
+        <a data-current="decisions" href="/current">Decisions</a>
+        <a data-current="runs" href="/current">Runs</a>
+        <a data-current="devices" href="/current">Devices</a>
+        <a data-current="settings" href="/current">Settings</a>
+      </nav>
+      <p class="side-note">The other views open the shipped dashboard on the same data.</p>
+    </aside>
+    <div class="page">
+      <header class="top">
+        <div class="top-inner">
+          <p class="status" id="status" role="status"></p>
+          <h1 id="title">Workstream</h1>
+        </div>
+      </header>
+      <main id="main" tabindex="-1">
+        <div id="view" class="view"></div>
+      </main>
+    </div>
+  </div>
+  <dialog id="sheet" class="sheet" aria-label="Details">
+    <div class="sheet-bar"><button type="button" class="btn" data-close>Close</button></div>
+    <div data-sheet-body></div>
+  </dialog>
+  <p class="sr" id="announce" role="status"></p>
+</body>
+</html>

@@ -1,0 +1,32 @@
+/* The Flow canvas. Loaded by the Flow and the Desk. */
+.graph { position: relative; display: flex; align-items: stretch; gap: 3rem; padding: 0.25rem; }
+.edges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.edge { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+.edge-head { fill: var(--line-strong); stroke: none; }
+.edge-ask { stroke: var(--you-edge); } .edge-head.edge-ask { fill: var(--you-edge); }
+.edge-blocked { stroke: var(--blocked-edge); stroke-width: 2.25; } .edge-head.edge-blocked { fill: var(--blocked-edge); }
+.edge-conflict { stroke: var(--you-edge); stroke-width: 2.25; stroke-dasharray: 9 3 2 3; } .edge-head.edge-conflict { fill: var(--you-edge); }
+.edge-base-available { stroke: var(--running-edge); } .edge-head.edge-base-available { fill: var(--running-edge); }
+.edge-unverified, .edge-text { stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.edge-satisfied { stroke: var(--done-edge); stroke-dasharray: 6 4; } .edge-head.edge-satisfied { fill: var(--done-edge); }
+path.edge.edge-hot { stroke: var(--text); stroke-width: 2.5; } path.edge-head.edge-hot { fill: var(--text); }
+.layer { position: relative; display: flex; flex: 1 1 0; flex-direction: column; justify-content: center; gap: 0.7rem; min-width: 0; max-width: 17rem; }
+.node { display: grid; gap: 0.15rem; width: 100%; min-height: 3.5rem; padding: 0.5rem 0.65rem; border: 1px solid var(--k-edge); border-radius: 0.6rem; background: var(--surface); color: var(--text); text-align: start; overflow-wrap: anywhere; }
+button.node { cursor: pointer; }
+.node-ask { background: var(--you-tint); }
+.node-outside { border-style: dashed; }
+.node-stack { box-shadow: 3px 3px 0 var(--surface), 4px 4px 0 var(--k-edge), 7px 7px 0 var(--surface), 8px 8px 0 var(--k-edge); margin-bottom: 0.5rem; }
+.node-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; color: var(--k); font-size: 0.75rem; font-weight: 650; }
+.node-kind .ref { margin-inline-start: auto; font-size: 0.75rem; }
+.node-worker { display: inline-flex; align-items: center; gap: 0.2rem; color: var(--quiet); font-weight: 500; }
+.node-title { font-size: 0.875rem; font-weight: 600; line-height: 1.3; }
+.node-relation { color: var(--quiet); font-size: 0.75rem; }
+.node[aria-pressed="true"] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+@media (hover: hover) { button.node:hover { border-color: var(--text); } }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; margin-top: 0.9rem; color: var(--muted); font-size: 0.75rem; }
+.legend li { display: inline-flex; align-items: center; gap: 0.4rem; }
+.legend-line { width: 2.1rem; height: 0.5rem; overflow: visible; }
+@media (max-width: 47.99rem) {
+  .graph { flex-direction: column; gap: 0.7rem; padding-inline-start: 2.1rem; }
+  .layer { max-width: none; }
+}

@@ -1,0 +1,42 @@
+/* The Rings canvas. */
+.ring { position: relative; width: 100%; aspect-ratio: 1000 / 720; min-width: 44rem; }
+.ring-portrait { aspect-ratio: 360 / 860; min-width: 0; }
+[data-canvas] { overflow-x: auto; }
+.ring-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+.edge { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+.edge-member { stroke: var(--line); stroke-width: 1; }
+.edge-ask { stroke: var(--you-edge); }
+.edge-blocked { stroke: var(--blocked-edge); stroke-width: 2.25; }
+.edge-conflict { stroke: var(--you-edge); stroke-width: 2.25; stroke-dasharray: 9 3 2 3; }
+.edge-base-available { stroke: var(--running-edge); }
+.edge-unverified, .edge-text { stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.edge-satisfied { stroke: var(--done-edge); stroke-dasharray: 6 4; }
+.orb { position: absolute; display: grid; justify-items: center; gap: 0.1rem; width: 9.5rem; padding: 0; border: 0; background: none; color: var(--text); text-align: center; transform: translate(-50%, -1.375rem); overflow-wrap: anywhere; }
+button.orb { cursor: pointer; }
+.orb-disc { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1.5px solid var(--k-edge); border-radius: 50%; background: var(--k-tint); color: var(--k); font-size: 0.8125rem; font-weight: 700; }
+.orb-disc .i { width: 1.25rem; height: 1.25rem; }
+.orb-word { padding: 0 0.3rem; border-radius: 0.3rem; background: var(--sunken); color: var(--k); font-size: 0.6875rem; font-weight: 700; line-height: 1.4; }
+.orb-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding: 0 0.3rem; border-radius: 0.3rem; background: var(--sunken); font-size: 0.8125rem; font-weight: 600; line-height: 1.25; }
+.orb-center { width: 12rem; transform: translate(-50%, -2rem); }
+.orb-center .orb-disc { width: 4rem; height: 4rem; border-width: 2px; box-shadow: 0 0 0 5px var(--sunken), 0 0 0 6px var(--k-edge); }
+.orb-center .orb-disc .i { width: 1.75rem; height: 1.75rem; }
+.orb-center .orb-title { font-size: 0.9375rem; -webkit-line-clamp: 3; }
+.k-stream { --k: var(--accent); --k-tint: var(--surface); --k-edge: var(--accent); }
+.orb[aria-pressed="true"] .orb-disc { box-shadow: 0 0 0 2px var(--sunken), 0 0 0 4px var(--text); }
+@media (hover: hover) { button.orb:hover .orb-disc { border-color: var(--text); } }
+button.orb:focus-visible { outline-offset: 4px; }
+.sector-caption { position: absolute; display: inline-flex; padding: 0.05rem 0.4rem; border-radius: 0.3rem; background: var(--sunken); color: var(--quiet); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; transform: translate(0, -50%); }
+.sector-row { transform: translate(-50%, -50%); }
+.ring:not(.ring-portrait) .sector-left { transform: translate(calc(-100% + 1.4rem), -50%); }
+.ring:not(.ring-portrait) .sector-right { transform: translate(-1.4rem, -50%); }
+.ring-portrait .orb { width: 6.6rem; }
+.ring-portrait .orb-center { width: 8rem; }
+.ring-portrait .orb-title { font-size: 0.75rem; }
+
+/* Beside the focus the label sits next to the disc, which keeps a column of neighbours compact. */
+.ring:not(.ring-portrait) .orb-left, .ring:not(.ring-portrait) .orb-right { grid-template-columns: 2.75rem minmax(0, 1fr); grid-template-rows: auto auto; justify-items: start; align-content: center; column-gap: 0.5rem; width: 14rem; text-align: start; transform: translate(-1.375rem, -50%); }
+.ring:not(.ring-portrait) .orb-left .orb-disc, .ring:not(.ring-portrait) .orb-right .orb-disc { grid-row: 1 / 3; align-self: center; }
+.ring:not(.ring-portrait) .orb-left { grid-template-columns: minmax(0, 1fr) 2.75rem; justify-items: end; text-align: end; transform: translate(calc(-100% + 1.375rem), -50%); }
+.ring:not(.ring-portrait) .orb-left .orb-disc { grid-column: 2; }
+.ring:not(.ring-portrait) .orb-left .orb-word, .ring:not(.ring-portrait) .orb-left .orb-title { grid-column: 1; }
+.ring:not(.ring-portrait) .orb-rest .orb-title { grid-row: 1 / 3; align-self: center; }

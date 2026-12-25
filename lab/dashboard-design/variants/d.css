@@ -1,0 +1,34 @@
+/* D. Desk: the combined design. Loaded after graph.css and a.css. */
+:root { --page: 100rem; }
+.desk { display: grid; gap: 1.5rem; }
+.desk .tally ul { max-width: 52rem; }
+.desk-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem 1.75rem; align-items: start; }
+.desk-main { display: grid; gap: 1.75rem; min-width: 0; }
+.desk-rail { display: grid; gap: 1.25rem; min-width: 0; }
+.pane-card { display: none; }
+@media (min-width: 72rem) {
+  .desk-grid { grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem); }
+  .desk-rail { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
+  .pane-card:not([hidden]) { display: block; border-color: var(--line-strong); }
+}
+.pane-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.7rem; }
+.pane-bar h2 { margin: 0; }
+@media (min-width: 120rem) { .desk .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } .desk .stack > .calm { grid-column: 1 / -1; } }
+.desk .ask:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.canvas, .solo-section { padding: 1.1rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface); }
+.canvas { background: var(--sunken); }
+.canvas:focus, .solo-section:focus { outline: none; }
+.canvas > h2, .solo-section > h2 { margin-bottom: 0.3rem; }
+.hint { margin-bottom: 1rem; color: var(--muted); font-size: 0.875rem; }
+.hint-narrow { display: none; }
+@media (max-width: 47.99rem) { .hint-wide { display: none; } .hint-narrow { display: inline; } }
+.archived { margin-top: 0.8rem; font-size: 0.875rem; }
+.solo-group + .solo-group { margin-top: 0.9rem; }
+.solo-group h3 { margin-bottom: 0.4rem; font-size: 0.875rem; }
+.solo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.45rem; }
+.solo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; width: 100%; min-height: 2.5rem; padding: 0.35rem 0.6rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--bg); color: var(--text); text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.solo .badge { font-size: 0; gap: 0; }
+.solo-name { font-size: 0.875rem; font-weight: 550; }
+.solo[aria-pressed="true"] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+@media (hover: hover) { .solo:hover { border-color: var(--text); } }
+.stack-list { margin-top: 0.7rem; }

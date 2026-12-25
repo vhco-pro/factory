@@ -1,0 +1,28 @@
+/* B. Rings */
+:root { --page: 104rem; }
+.rings { display: grid; gap: 1.25rem; }
+.rings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.pane { display: none; }
+@media (min-width: 72rem) {
+  .rings-grid { grid-template-columns: minmax(0, 1fr) minmax(20rem, 25rem); }
+  .pane { display: block; position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; padding: 1.1rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface); }
+}
+.canvas { padding: 1rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--sunken); min-width: 0; }
+.canvas-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; min-height: 2.25rem; margin-bottom: 0.6rem; }
+.canvas-bar h2:focus { outline: none; }
+.crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+.crumb .btn { display: inline-flex; align-items: center; gap: 0.3rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; margin-top: 0.6rem; color: var(--muted); font-size: 0.75rem; }
+.legend li { display: inline-flex; align-items: center; gap: 0.4rem; }
+.legend-line { width: 2.1rem; height: 0.5rem; overflow: visible; }
+.rings-list, .rings-history { padding: 1.1rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface); }
+.rings-list > h2, .rings-history > h2 { margin-bottom: 0.8rem; }
+.list-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; }
+.list-group h3 { display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.4rem; font-size: 0.875rem; }
+.list-group h3 .i { color: var(--k); }
+.list-group ul { display: grid; gap: 0.25rem; }
+.list-row { display: flex; gap: 0.45rem; align-items: baseline; width: 100%; min-height: 1.75rem; padding: 0.2rem 0.45rem; border: 1px solid transparent; border-radius: 0.4rem; background: none; color: var(--text); font-size: 0.875rem; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.list-row[aria-pressed="true"] { border-color: var(--text); }
+@media (hover: hover) { .list-row:hover { background: var(--sunken); } }
+@media (min-width: 60rem) { .history-columns { columns: 3; column-gap: 2rem; } .history-columns .event, .history-columns .day { break-inside: avoid; } .history-columns .day { break-after: avoid; } .history-columns .events { display: block; } .history-columns .event { margin-bottom: 0.7rem; } }
+.bone-m { height: 9rem; } .bone-xl { height: 30rem; }
