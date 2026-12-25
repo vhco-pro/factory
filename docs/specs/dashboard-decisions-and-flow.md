@@ -437,6 +437,7 @@ None.
 | Date | Review | Kind | Commit | Model | Isolation | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | R-1 | spec | `c8be2ed7` | gpt-6.2-sol | procedural | 18 should-fix and 1 nit. GitHub Copilot CLI route while Codex is out of quota |
+| 2026-12-25 | R-1 | spec | `ae99eefc` | n/a | n/a | accepted by owner |
 
 ### R-1
 
